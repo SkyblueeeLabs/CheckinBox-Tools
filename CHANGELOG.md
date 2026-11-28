@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+### 新增
+
+- 接入 CodeArts（华为码道，客户端 `CodeArts.exe`）：从 Electron `secretStorage`（safeStorage + DPAPI）读取登录态，用华为 `SDK-HMAC-SHA256`（AK/SK + `X-Security-Token`）直连策略中心 `/v1/ops/delivery`、`/v1/ops/claim`、`/v1/ops/confirm`，实现每日签到 50 积分的**自动领取**（本机真机实测：`可领取 → +50 积分 → 今日已签到`）。积分余额走 `snap-manager/v1/statistics/plugin` 的 `usageTotalPackageCredit`（实测显示「共 350 / 剩余 350，50 即将到期」），福利说明标注新用户注册送 300 积分与学生认证活动。
+- 码道登录态自动续期，**不需要一直开着 CodeArts**：STS 临时凭证只有 2 小时，工具在客户端没运行时用文件里的 `refresh_token` + PKCE `code_verifier` + DPoP（ES256）换新凭据，并把新 session 回写 `secretStorage`（客户端下次启动读到的是新 token）。实测：续期后到期时间前移、`refresh_token` 轮换、用新凭据查额度正常。护栏与 Trae / MiniMax 一致：客户端在跑、或进程状态未知时**绝不自行刷新**，只读它的文件。
+- ZCode 支持多账号管理：账号池可同时保存多个 ZCode 账号，各自用池里保存的 jwt 查询额度/套餐（不用切客户端）；切号仍用 ZCode 自带的「设置 → 模型供应商 → Coding Plan → 切换账号」，切完刷新会自动入池（同一账号重新登录会顺带更新 jwt）。写回客户端凭据的自动切号**还没做**。
+- ZCode 福利说明补齐两类福利：「新用户 Start Plan」每日额度（每日 0 点重置、自动到账，有实时数据时报出总额与全部模型）与「周末 WEEKEND BUILD」（周五晚开放领取、一次性 3 亿 Token、需在官方客户端领取），面板与首页各自带「新用户 / 周末」标签。
+
+### 修复
+
+- 修复 ZCode 探测不到周末福利：WEEKEND BUILD 这类限时活动只在营销位接口 `marketing/touch` 下发，`billing/preview` 永远是空的。现在每轮状态查询会先看营销位，命中带 `zcode_plan` 的横幅/弹窗就标「可领取」并推送提醒（用 `billing/balance` 交叉验证是否已领，避免领完还常驻提醒）。
+- 修复 ZCode 可领取活动探测：客户端已升级到 4.0.0，而适配器还写死 3.17.2；并且 `billing/preview` 只认四段版本号（`4.0.0.x`），传三段时服务端返回 `{"code":0}` 且没有 `data` 字段，被当成了「没有可领」。请求头同时补齐客户端同款（`X-Device-Mid`、时区、`X-Title`），缺 device-mid 会直接 400。
+- 修复 ZCode 多模型套餐的额度显示：之前只取第一个 entitlement 的模型名，Start Plan（GLM-5.4 300 万 + GLM-5.3-Flash 500 万）会被显示成单个模型；现在状态、汇总文案与每条发放批次都按模型分别展示。
+
+### 调整
+
+- 移除 ZCode「午夜爽瞪 Tokens」19:00 开放领取的旧文案（活动暂时下线，不再常驻展示）。
+
 ## [0.2.3] - 2026-11-27
 
 ### 新增

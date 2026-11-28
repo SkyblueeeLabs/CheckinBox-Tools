@@ -72,22 +72,27 @@
 | **Trae CN**（字节 TRAE 国内版） | `%APPDATA%\Trae CN\User\globalStorage\storage.json`（tc 加密） | ✅ 每日 100（会员 200；注册 1,500、每月 500 自动到账） | ✅ | ✅ A↔B 实测 | 本机导入 / 浏览器授权 |
 | **豆包**（Doubao） | `%LOCALAPPDATA%\Doubao\User Data\Local State`（多账号 sessionid） | ⚠️ 只展示 + 提醒，不代签（官方活动页风控） | ✅ 额度 / 签到状态 | ❌ | 本机导入 / 内置登录窗 |
 | **妙手**（美团 CatPaw） | `~/.meituan-catpaw/auth.json`（明文） | ❌ 无每日签到（注册送 1,000，每月自动发 200 额度） | ✅ | ✅ | 本机导入 |
-| **ZCode**（智谱 Z.ai） | `~/.zcode/v2/credentials.json`（AES-256-GCM） | ⚠️ 「午夜爽瞪 Tokens」活动暂时下线，恢复后只提醒不代领 | ✅ 余额 / 已用 / 到期 | ❌ | 本机导入 |
+| **ZCode**（智谱 Z.ai） | `~/.zcode/v2/credentials.json`（AES-256-GCM） | ⚠️ 新用户 Start Plan 每日 800 万 Token（自动到账）；周末 WEEKEND BUILD 周五晚开放、需在客户端领取 | ✅ 余额 / 已用 / 到期 | ❌ 客户端内切换，工具只读展示 | 本机导入 |
+| **CodeArts（华为码道）** | `%APPDATA%\codearts\secretStorage`（Electron safeStorage + DPAPI） | ✅ 每日签到 50 积分（自动领取） | ✅ 积分（含即将到期） | ❌ | 本机导入 |
 
 > **为什么分「自动签到 / 需手动领取 / 仅查看额度」三区**（侧栏可手动调整，首页同样按三区展示）：
 >
 > - **自动签到**：WorkBuddy、MiniMax Code、Trae 的免费用户每天都有积分可领；
->   Qoder CN 只有新注册用户限时领取，或付费用户每日领取。
+>   Qoder CN 只有新注册用户限时领取，或付费用户每日领取；华为码道每天 50 积分
+>   （AK/SK 签名直连策略中心）。码道的 STS 登录态只有 2 小时，工具会在客户端
+>   没运行时自己用 `refresh_token` + DPoP 续期并回写客户端登录文件，所以**不需要
+>   一直开着 CodeArts**；客户端在跑时则绝不插手（它自己每小时续期）。
 > - **需手动领取**：豆包的活动页要求官方前端 SDK 生成 `a_bogus` / `msToken` 等风控字段，
 >   纯接口提交固定被 `710010702` 拦截，所以只能去官方页面手动签到；
->   ZCode 的「午夜爽瞪 Tokens」活动暂时下线，当前没有每日可领。
+>   ZCode 的周末 WEEKEND BUILD（周五晚开放，一次性 3 亿 Token）仍要在官方客户端领；
 > - **仅查看额度**：妙手是注册一次性 1,000 积分 + 每月自动发 200 额度，本来就不需要签到。
 
 > **Qoder CN 每日 100 Credits 的适用范围变了**：自 2026-11-19 10:00 起，体验版（免费）用户不再开放领取；
 > 仅试用期、个人付费订阅及会员卡用户可领。详见[官方说明](https://docs.qoder.cn/events/100credits)。
 >
-> **ZCode 为什么只提醒不代领**：每日 3 亿 GLM-5.3-Flash Token 只能在官方客户端领取，
-> 阿里云验证码只在 ZCode 的 Electron 渲染进程里生得出来。所以封面和面板会显示「待领取」，
+> **ZCode 为什么只提醒不代领**：周末 WEEKEND BUILD 的 3 亿 Token（以及每日 0 点重置的
+> 新用户 Start Plan 额度）只能在官方客户端领取/使用，领取要过阿里云验证码，
+> 而验证码只在 ZCode 的 Electron 渲染进程里生得出来。所以面板会显示「可领取」并提醒，
 > 点「去领取」拉起官方客户端，由你自己点。
 
 > 所有上游接口都是**非公开的内部接口**，随时可能变。本工具的原则是失败就如实报错，
