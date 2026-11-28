@@ -12,7 +12,7 @@
     <meta property="og:title" content="CheckinBox — 今日的赛博鸡蛋，领了嘛？" />
     <meta
       property="og:description"
-      content="启动页每个平台一枚蛋，点一下就能领；自动签到、账号续期、换号保留聊天记录。支持 MiniMax Code / Qoder CN / WorkBuddy / 豆包 / 妙手 / ZCode / Trae CN。"
+      content="启动页每个平台一枚蛋，点一下就能领；自动签到、账号续期、换号保留聊天记录。支持 WorkBuddy / MiniMax Code / Trae CN / CodeArts（华为码道）/ 豆包 / ZCode / Qoder CN / 妙手，按「自动签到 / 需手动领取 / 仅查看额度」分区展示。"
     />
     <meta property="og:image" content="https://skyblueeelabs.github.io/CheckinBox-Tools/assets/launch.png" />
     <meta name="theme-color" content="#f7f4ee" />
@@ -131,7 +131,7 @@
 
           <figure class="hero-shot">
             <div class="shot-frame">
-              <img src="assets/launch.png" alt="CheckinBox 启动页：各平台的赛博鸡蛋，显示待领与已领状态" width="2560" height="1600" fetchpriority="high" />
+              <img src="assets/launch.png" alt="CheckinBox 启动页：各平台的赛博鸡蛋，显示待领与已领状态" width="2880" height="1800" fetchpriority="high" />
             </div>
             <span class="float-chip chip-claim"><svg class="icon" aria-hidden="true"><use href="#i-bolt" /></svg>一键领蛋</span>
             <span class="float-chip chip-auto"><svg class="icon" aria-hidden="true"><use href="#i-check" /></svg>自动签到</span>
@@ -155,17 +155,22 @@
               <p>一个平台一枚蛋。已领的是裂壳金蛋，能领的会发光，要手动领的是青圈，没号的是暗蛋。点「领」就领，领完再进主界面。</p>
             </article>
             <article class="card">
+              <span class="card-icon"><svg class="icon" aria-hidden="true"><use href="#i-layers" /></svg></span>
+              <h3>按「能不能自动领」分三区</h3>
+              <p>自动签到 / 需手动领取 / 仅查看额度，侧栏和首页一个口径。把平台拖到别的区，或在它的「设置 → 自动化」里三选一，自动签到跟着改。</p>
+            </article>
+            <article class="card">
               <span class="card-icon"><svg class="icon" aria-hidden="true"><use href="#i-bolt" /></svg></span>
               <h3>到点自己领</h3>
               <p>每个平台有自己的时间窗，账号之间随机错开。晚开软件也会在窗内补跑；签失败就报失败，不会假装已签。</p>
             </article>
             <article class="card">
-              <span class="card-icon"><svg class="icon" aria-hidden="true"><use href="#i-sync" /></svg></span>
+              <span class="card-icon"><svg class="icon" aria-hidden="true"><use href="#i-shield" /></svg></span>
               <h3>账号自己续期</h3>
-              <p>没登在客户端上的账号，token 快过期时会自己刷新。凭据用 Windows DPAPI 加密，只留在这台机器。</p>
+              <p>没登在客户端上的账号，token 快过期时会自己刷新（华为码道连客户端都不用常开）。凭据用 Windows DPAPI 加密，只留在这台机器。</p>
             </article>
             <article class="card">
-              <span class="card-icon"><svg class="icon" aria-hidden="true"><use href="#i-layers" /></svg></span>
+              <span class="card-icon"><svg class="icon" aria-hidden="true"><use href="#i-sync" /></svg></span>
               <h3>换号不丢会话</h3>
               <p>点一下换号：关客户端、备份、写凭据、再启动。WorkBuddy 和 Qoder 的本地聊天记录可以留着，动之前先备份。</p>
             </article>
@@ -178,6 +183,11 @@
               <span class="card-icon"><svg class="icon" aria-hidden="true"><use href="#i-tray" /></svg></span>
               <h3>关窗口也不停</h3>
               <p>关窗口可以缩到托盘，开机也能静默启动。窗口不开，签到和同步照样跑。</p>
+            </article>
+            <article class="card">
+              <span class="card-icon"><svg class="icon" aria-hidden="true"><use href="#i-download" /></svg></span>
+              <h3>导入就能用</h3>
+              <p>直接读本机客户端已经登录好的状态，不用重新登；需要时也能走浏览器授权。凭据 DPAPI 加密后只存在本机。</p>
             </article>
           </div>
         </div>
@@ -193,39 +203,44 @@
 
           <div class="platform-grid">
             <article class="platform">
-              <img src="assets/minimax.png" alt="" width="48" height="48" />
-              <h3>MiniMax Code</h3>
-              <p>每天领，连签有加成</p>
-            </article>
-            <article class="platform">
-              <img src="assets/qoder.png" alt="" width="48" height="48" />
-              <h3>Qoder CN</h3>
-              <p>每天 10:00 领取；新注册用户限时、付费用户每日可领</p>
-            </article>
-            <article class="platform">
               <img src="assets/workbuddy.png" alt="" width="48" height="48" />
               <h3>WorkBuddy</h3>
-              <p>每日 100 签到，注册/月度自动到账</p>
+              <p><b>自动签到</b> · 每日 100，注册 2,000 / 每月 500 自动到账</p>
             </article>
             <article class="platform">
-              <img src="assets/doubao.png" alt="" width="48" height="48" />
-              <h3>豆包</h3>
-              <p>看额度与签到状态；受官方风控限制需手动签到</p>
-            </article>
-            <article class="platform">
-              <img src="assets/miaoshou.png" alt="" width="48" height="48" />
-              <h3>妙手</h3>
-              <p>注册送 1,000 + 每月 200，无需每日签到</p>
-            </article>
-            <article class="platform">
-              <img src="assets/zcode.png" alt="" width="48" height="48" />
-              <h3>ZCode</h3>
-              <p>Tokens 活动暂时下线，只看余额</p>
+              <img src="assets/minimax.png" alt="" width="48" height="48" />
+              <h3>MiniMax Code</h3>
+              <p><b>自动签到</b> · 每天领，连签有加成（基础 400，第 4/7 天 1,000）</p>
             </article>
             <article class="platform">
               <img src="assets/trae.png" alt="" width="48" height="48" />
               <h3>Trae CN</h3>
-              <p>每日 100 签到，会员 200</p>
+              <p><b>自动签到</b> · 每日 100，会员 200</p>
+            </article>
+            <article class="platform">
+              <img src="assets/codearts.png" alt="" width="48" height="48" />
+              <h3>CodeArts（华为码道）</h3>
+              <p><b>自动签到</b> · 每日 50 积分直连接口领取，不用常开客户端</p>
+            </article>
+            <article class="platform">
+              <img src="assets/doubao.png" alt="" width="48" height="48" />
+              <h3>豆包</h3>
+              <p><b>需手动领取</b> · 看额度与签到状态，官方页风控只能自己点</p>
+            </article>
+            <article class="platform">
+              <img src="assets/zcode.png" alt="" width="48" height="48" />
+              <h3>ZCode</h3>
+              <p><b>需手动领取</b> · 新用户 Start Plan 每日额度自动到账；周末 WEEKEND BUILD 在客户端领</p>
+            </article>
+            <article class="platform">
+              <img src="assets/qoder.png" alt="" width="48" height="48" />
+              <h3>Qoder CN</h3>
+              <p><b>仅查看额度</b> · 每天 10:00 领取；体验版免费用户已停发</p>
+            </article>
+            <article class="platform">
+              <img src="assets/miaoshou.png" alt="" width="48" height="48" />
+              <h3>妙手</h3>
+              <p><b>仅查看额度</b> · 注册送 1,000 + 每月 200，无需每日签到</p>
             </article>
           </div>
         </div>
@@ -235,26 +250,32 @@
         <div class="wrap">
           <header class="section-head">
             <p class="eyebrow">界面一览</p>
-            <h2>界面积分信息清晰</h2>
+            <h2>积分、签到记录一屏看清</h2>
             <p class="section-sub">截图使用演示数据，点击可查看高清原图。</p>
           </header>
 
           <div class="shots">
             <figure class="shot wide">
               <a class="shot-link" href="assets/dashboard.png" aria-label="查看首页总览原图">
-                <img src="assets/dashboard.png" alt="CheckinBox 首页总览：剩余积分、今日已签、平台卡片" width="2400" height="1600" loading="lazy" />
+                <img src="assets/dashboard.png" alt="CheckinBox 首页总览：三分区（自动签到 / 需手动领取 / 仅查看额度）、剩余积分、今日已签" width="2880" height="1800" loading="lazy" />
               </a>
-              <figcaption>首页总览</figcaption>
+              <figcaption>首页总览 · 三分区</figcaption>
             </figure>
             <figure class="shot">
               <a class="shot-link" href="assets/agent-panel.png" aria-label="查看平台面板原图">
-                <img src="assets/agent-panel.png" alt="平台面板：账号卡片、积分和签到状态" width="2400" height="1600" loading="lazy" />
+                <img src="assets/agent-panel.png" alt="平台面板：账号卡片、积分批次、签到记录" width="2880" height="1800" loading="lazy" />
               </a>
               <figcaption>平台面板</figcaption>
             </figure>
             <figure class="shot">
+              <a class="shot-link" href="assets/agent-panel-expanded.png" aria-label="查看展开福利详情原图">
+                <img src="assets/agent-panel-expanded.png" alt="平台面板展开：每日/注册/每月福利口径与免费模型清单" width="2880" height="1800" loading="lazy" />
+              </a>
+              <figcaption>展开福利说明</figcaption>
+            </figure>
+            <figure class="shot wide">
               <a class="shot-link" href="assets/checkin-logs.png" aria-label="查看签到记录原图">
-                <img src="assets/checkin-logs.png" alt="签到记录：按平台分组，账号已打码" width="2400" height="1600" loading="lazy" />
+                <img src="assets/checkin-logs.png" alt="签到记录：按平台过滤，账号已打码" width="2320" height="860" loading="lazy" />
               </a>
               <figcaption>签到记录</figcaption>
             </figure>

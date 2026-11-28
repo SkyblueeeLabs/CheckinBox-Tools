@@ -24,6 +24,13 @@
 
 ## 核心能力
 
+### 按「能不能自动领」分三区
+
+- 侧栏与首页同一口径：**自动签到 / 需手动领取 / 仅查看额度**。「今日已签」只统计真正需要签到的平台，妙手这类不签到的不会拉低分子。
+- **换区**：把侧栏平台拖到别的区，或在平台「设置 → 自动化」里三选一；配置落盘（`config.claimModes`），切回「自动签到」会清掉当天已处理标记。
+- **拖拽调序**：同区内按住上下拖，浮动卡 + 骨架槽 + 平滑让位，顺序持久化；隐藏平台不会打乱剩余平台的顺序。
+- 隐藏只影响显示：在侧栏 Agents 旁的眼睛按钮里关掉某平台的侧栏 / 首页卡片 / 封面蛋，自动签到与后台同步照常运行。
+
 ### 自动领取积分
 
 - 每个平台独立的时间窗（Qoder 跟随每天 10:00 的活动刷新，其他平台默认 06:00–08:00），窗内给每个账号分配**确定性随机分钟**——同账号同一天重启也不变，避免同一秒打爆上游接口。
@@ -35,7 +42,7 @@
 
 ### 账号管理
 
-- **两个入口**：点「从本机导入」读取本机客户端登录态（MiniMax / Qoder / 妙手 / WorkBuddy / ZCode / Trae CN）；MiniMax / Qoder / WorkBuddy / Trae CN 也可以点「添加账号」走浏览器授权。
+- **两个入口**：点「从本机导入」读取本机客户端登录态（WorkBuddy / MiniMax Code / Trae CN / CodeArts（华为码道）/ 豆包 / ZCode / Qoder CN / 妙手）；WorkBuddy / MiniMax / Trae CN / Qoder CN / 豆包也可以点「添加账号」走浏览器授权。
 - **账号池里的每个号都是「活的」**：客户端同一时刻只能登一个账号，但 CheckinBox 会给不在客户端的账号自动续期（refresh token 轮换后回写），早上的自动签到照样能签。
 - **一眼分清账号**：账号卡显示「客户端登录」徽标和平台色头像描边；支持设为当前账号、签到、打开/切换客户端、查看明细、刷新积分或额度、移除账号。
 - **侧栏拖拽调序**，顺序持久化；隐藏平台不会打乱剩余平台的顺序。
@@ -64,32 +71,41 @@
 
 ## 支持的平台
 
-| 平台 | 客户端登录态 | 每日签到 | 积分查询 | 客户端换号 | 账号导入方式 |
-|---|---|---|---|---|---|
-| **MiniMax Code** | `~/.minimax/auth/**/auth.json`（明文） | ✅ 每日领取（基础 400，第 4/7 天 1,000） | ✅ | ✅ | 本机导入 / 浏览器设备码授权 |
-| **Qoder CN** | Electron safeStorage（`auth.v1.dat`） | ✅ 活动领取制，每天 10:00 刷新（体验版免费用户已停发） | ✅ | ✅ | 本机导入 / 浏览器授权 |
-| **WorkBuddy**（腾讯 CodeBuddy） | `state.vscdb`（safeStorage） | ✅ 每日 100（注册送 2,000，每月 500 自动到账） | ✅ | ✅ | 本机导入 / 浏览器授权 |
-| **Trae CN**（字节 TRAE 国内版） | `%APPDATA%\Trae CN\User\globalStorage\storage.json`（tc 加密） | ✅ 每日 100（会员 200；注册 1,500、每月 500 自动到账） | ✅ | ✅ A↔B 实测 | 本机导入 / 浏览器授权 |
-| **豆包**（Doubao） | `%LOCALAPPDATA%\Doubao\User Data\Local State`（多账号 sessionid） | ⚠️ 只展示 + 提醒，不代签（官方活动页风控） | ✅ 额度 / 签到状态 | ❌ | 本机导入 / 内置登录窗 |
-| **妙手**（美团 CatPaw） | `~/.meituan-catpaw/auth.json`（明文） | ❌ 无每日签到（注册送 1,000，每月自动发 200 额度） | ✅ | ✅ | 本机导入 |
-| **ZCode**（智谱 Z.ai） | `~/.zcode/v2/credentials.json`（AES-256-GCM） | ⚠️ 新用户 Start Plan 每日 800 万 Token（自动到账）；周末 WEEKEND BUILD 周五晚开放、需在客户端领取 | ✅ 余额 / 已用 / 到期 | ❌ 客户端内切换，工具只读展示 | 本机导入 |
-| **CodeArts（华为码道）** | `%APPDATA%\codearts\secretStorage`（Electron safeStorage + DPAPI） | ✅ 每日签到 50 积分（自动领取） | ✅ 积分（含即将到期） | ❌ | 本机导入 |
+侧栏与首页都按「**能不能自动领**」分成三区。拖拽侧栏里的平台就能换区，也可以在平台「设置 → 自动化」里三选一，自动签到会跟着改。
 
-> **为什么分「自动签到 / 需手动领取 / 仅查看额度」三区**（侧栏可手动调整，首页同样按三区展示）：
->
-> - **自动签到**：WorkBuddy、MiniMax Code、Trae 的免费用户每天都有积分可领；
->   Qoder CN 只有新注册用户限时领取，或付费用户每日领取；华为码道每天 50 积分
->   （AK/SK 签名直连策略中心）。码道的 STS 登录态只有 2 小时，工具会在客户端
->   没运行时自己用 `refresh_token` + DPoP 续期并回写客户端登录文件，所以**不需要
->   一直开着 CodeArts**；客户端在跑时则绝不插手（它自己每小时续期）。
-> - **需手动领取**：豆包的活动页要求官方前端 SDK 生成 `a_bogus` / `msToken` 等风控字段，
->   纯接口提交固定被 `710010702` 拦截，所以只能去官方页面手动签到；
->   ZCode 的周末 WEEKEND BUILD（周五晚开放，一次性 3 亿 Token）仍要在官方客户端领；
-> - **仅查看额度**：妙手是注册一次性 1,000 积分 + 每月自动发 200 额度，本来就不需要签到。
+### 自动签到（工具自己领）
+
+| 平台 | 客户端登录态 | 每日福利 | 积分查询 | 换号 | 账号导入方式 |
+|---|---|---|---|---|---|
+| **WorkBuddy**（腾讯 CodeBuddy） | `state.vscdb`（safeStorage） | 每日 100（注册 2,000、每月 500 自动到账） | ✅ | ✅ | 本机导入 / 浏览器授权 |
+| **MiniMax Code** | `~/.minimax/auth/**/auth.json`（明文） | 每日领取（基础 400，第 4/7 天 1,000） | ✅ | ✅ | 本机导入 / 浏览器设备码授权 |
+| **Trae CN**（字节 TRAE 国内版） | `%APPDATA%\Trae CN\User\globalStorage\storage.json`（tc 加密） | 每日 100（会员 200；注册 1,500、每月 500 自动到账） | ✅ | ✅ A↔B 实测 | 本机导入 / 浏览器授权 |
+| **CodeArts（华为码道）** | `%APPDATA%\codearts\secretStorage`（safeStorage + DPAPI） | 每日 50 积分（AK/SK 签名直连策略中心） | ✅ 含即将到期 | ❌ | 本机导入 |
+
+### 需手动领取（只展示 + 提醒，不代领）
+
+| 平台 | 客户端登录态 | 福利口径 | 积分查询 | 换号 | 账号导入方式 |
+|---|---|---|---|---|---|
+| **豆包**（Doubao） | `%LOCALAPPDATA%\Doubao\User Data\Local State`（多账号 sessionid） | 每日签到要在官方活动页点（前端 SDK 风控字段无法伪造） | ✅ 额度 / 签到状态 | ❌ | 本机导入 / 内置登录窗 |
+| **ZCode**（智谱 Z.ai） | `~/.zcode/v2/credentials.json`（AES-256-GCM） | 新用户 Start Plan 每日额度自动到账；周末 WEEKEND BUILD 周五晚开放、需在客户端领 | ✅ 余额 / 已用 / 到期 | ❌ 客户端内切换，工具只读展示 | 本机导入 |
+
+### 仅查看额度（没有每日签到）
+
+| 平台 | 客户端登录态 | 福利口径 | 积分查询 | 换号 | 账号导入方式 |
+|---|---|---|---|---|---|
+| **Qoder CN** | Electron safeStorage（`auth.v1.dat`） | 活动领取制，每天 10:00 刷新；体验版免费用户已停发 | ✅ | ✅ | 本机导入 / 浏览器授权 |
+| **妙手**（美团 CatPaw） | `~/.meituan-catpaw/auth.json`（明文） | 注册送 1,000，每月自动发 200 额度 | ✅ | ✅ | 本机导入 |
+
+> **分区是「能力」而不是「平台」**：同一个平台换了套餐可能从「自动签到」掉到「仅查看额度」（比如 Qoder CN 的体验版免费用户）。
+> 拖到别的区只是改展示与自动签到行为，账号、积分与历史记录都不动。
+
+> **华为码道不需要一直开着客户端**：它的 STS 登录态只有 2 小时，客户端在跑时自己每小时续期；
+> 客户端没在跑时由工具用 `refresh_token` + PKCE + DPoP 续期并回写客户端登录文件。
+> 客户端在跑或进程状态不明时绝不插手，避免把它的 refresh token 撞废。
 
 > **Qoder CN 每日 100 Credits 的适用范围变了**：自 2026-11-19 10:00 起，体验版（免费）用户不再开放领取；
 > 仅试用期、个人付费订阅及会员卡用户可领。详见[官方说明](https://docs.qoder.cn/events/100credits)。
->
+
 > **ZCode 为什么只提醒不代领**：周末 WEEKEND BUILD 的 3 亿 Token（以及每日 0 点重置的
 > 新用户 Start Plan 额度）只能在官方客户端领取/使用，领取要过阿里云验证码，
 > 而验证码只在 ZCode 的 Electron 渲染进程里生得出来。所以面板会显示「可领取」并提醒，
@@ -100,15 +116,15 @@
 
 ## 界面一览
 
-**首页总览**——所有平台的关键指标和积分，一屏看全：
+**首页总览**——三个分区一眼分开，所有平台的关键指标和积分一屏看全：
 
 ![首页总览](docs/images/dashboard.png)
 
-**Agent 面板**——账号方块卡片按窗口宽度并排展示，卡片直接显示余额：
+**Agent 面板**——账号方块卡片按窗口宽度并排展示，卡片直接显示余额，下面是该平台的签到记录：
 
 ![Agent 面板](docs/images/agent-panel.png)
 
-展开详情（趋势迷你图悬浮可看每次快照的时间和剩余积分）：
+展开福利说明（每日 / 注册 / 每月各自标注领取方式，免费模型清单实时核对）：
 
 ![Agent 面板展开](docs/images/agent-panel-expanded.png)
 
@@ -116,9 +132,7 @@
 
 ![签到记录](docs/images/checkin-logs.png)
 
-**拖拽调序**——按住侧栏任意 agent 上下拖，浮动卡 + 骨架槽 + 平滑让位：
-
-![拖拽调序](docs/images/drag-reorder.png)
+> 侧栏支持按住上下拖动调序（同区内），浮动卡 + 骨架槽 + 平滑让位；顺序会持久化。
 
 ## 下载使用
 
@@ -148,7 +162,7 @@
 
 ### 第一次使用
 
-1. **导入账号**：点「从本机导入」读取本机客户端登录态（MiniMax / Qoder / 妙手 / WorkBuddy / ZCode / Trae CN）；MiniMax / Qoder / WorkBuddy / Trae CN 也可以点「添加账号」走浏览器授权。
+1. **导入账号**：点「从本机导入」读取本机客户端登录态（WorkBuddy / MiniMax Code / Trae CN / CodeArts（华为码道）/ 豆包 / ZCode / Qoder CN / 妙手）；WorkBuddy / MiniMax / Trae CN / Qoder CN / 豆包也可以点「添加账号」走浏览器授权。
 2. **启动页领蛋**：每天打开先看赛博孵化舱，点「一键领蛋」或单个平台的「领」。
 3. **进入主界面**：首页看总览，平台面板管理账号、积分和调度。
 4. **自动签到**：确认总闸和每个平台的时间窗，之后交给托盘常驻。
@@ -294,6 +308,25 @@ npx tsc --noEmit                            # 前端类型检查
 - 一台设备一天只能签一个账号（`9095`），多账号需要各自的签到设备号；设备号不被认可是 `9074`，不能当拥塞重试。两个账号同机签到已实测通过（真机号 + 同源衍生号）。
 - 协议与实测记录见 [docs/trae-hardening.md](docs/trae-hardening.md)。
 
+### 豆包（Doubao）
+
+- 登录态按账号存 `sessionid`（`%LOCALAPPDATA%\Doubao\User Data\Local State`），同机多个号可以分别入池。
+- 领取接口要求官方活动页 SDK 生成 `a_bogus` / `msToken` 等风控字段，纯接口提交固定返回 `710010702`，账号状态不变；隐藏 WebView2 代点也没跑通，所以只展示 + 提醒。
+
+### ZCode（智谱 Z.ai）
+
+- 登录态在 `~/.zcode/v2/credentials.json`（AES-256-GCM，密钥来自 Windows 凭据管理器）。
+- **多账号**：账号池可同时存多个号，各自用池里的 jwt 查额度 / 套餐，不用切客户端。切号走 ZCode 自带的「设置 → 模型供应商 → Coding Plan → 切换账号」，切完刷新自动入池（同一账号重新登录会顺带更新 jwt）。
+- **可领活动要看两个接口**：`billing/preview` 只认四段版本号（`4.0.0.x`）；周末 WEEKEND BUILD 这类限时活动只在营销位 `marketing/touch` 下发，命中带 `zcode_plan` 的横幅/弹窗才标「可领取」，再用 `billing/balance` 交叉验证是否已领。
+- **额度按模型拆开**：Start Plan 的 GLM-5.4 300 万 + GLM-5.3-Flash 500 万会分别展示，不再只取第一个 entitlement。
+
+### CodeArts（华为码道）
+
+- 登录态在 `%APPDATA%\codearts\secretStorage`（Electron safeStorage + DPAPI），解出来是 `{ session, loginContext }`。
+- 福利接口用华为 `SDK-HMAC-SHA256`（AK/SK + `X-Security-Token`）直连策略中心：`/v1/ops/delivery` 查活动、`/v1/ops/claim` 领取、`/v1/ops/confirm` 确认到账，没有验证码，可以自动领。
+- 积分余额取 `snap-manager/v1/statistics/plugin` 的 `usageTotalPackageCredit`（`/api/v1/user/tokens/balance` 对码道账号固定报 `4000 invalid channel, group not found`）。
+- STS 凭证 2 小时过期：客户端没在跑时用 `refresh_token` + PKCE `code_verifier` + DPoP（ES256，密钥在 `loginContext`）续期，并把新 session 回写 `secretStorage`；客户端在跑或进程状态不明时只读文件、绝不刷新。
+
 ### 妙手（美团 CatPaw）
 
 - 鉴权要**同时**带 `X-Auth-Token` 和 `access-token`（同值），少一个返回 4011。
@@ -355,7 +388,8 @@ src-tauri/src/
 │   ├── client_switch.rs    改写客户端登录态实现换号
 │   ├── chat_sync.rs        换号会话处理与备份管理
 │   └── tz.rs               Windows 时区名 → IANA
-├── providers/              minimax.rs / qoder.rs / miaoshou.rs / workbuddy.rs / zcode.rs
+├── providers/              minimax.rs / qoder.rs / miaoshou.rs / workbuddy.rs
+│                           zcode.rs / trae.rs / doubao.rs / codearts.rs
 ├── commands.rs             Tauri 命令层 + 调度器后台循环
 ├── tray.rs                 系统托盘
 ├── selftest.rs             --selftest 自检
