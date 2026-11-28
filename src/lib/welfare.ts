@@ -86,13 +86,26 @@ export const WELFARE_META: Record<string, WelfareMeta> = {
     extraNote: "支持本机导入与内置登录窗多账号；每日签到需在豆包官方活动页完成（风控校验无法代签）",
     docs: { label: "去豆包签到", url: "https://www.doubao.com/pc/agent-explore" },
   },
+  codearts: {
+    unit: "积分",
+    dailyMode: "auto",
+    dailyNote: "每日签到 50 积分",
+    signup: 300,
+    extraNote: "新用户注册自动送 300 积分；学生认证另有 4,000 / 5,000 积分活动（需在华为云完成认证）",
+    docs: {
+      label: "官方活动说明",
+      url: "https://support.huaweicloud.com/offers-codeartsagent/codeartsagent_offers_0004.html",
+    },
+  },
 };
 
 /** 条目类型的固定文案（面板标签 / 首页不重复出现） */
 export const WELFARE_KIND_TEXT: Record<WelfareBenefitKind, string> = {
   daily: "每日",
+  newuser: "新用户",
   signup: "注册",
   monthly: "每月",
+  weekend: "周末",
   bonus: "加成",
 };
 
@@ -130,6 +143,7 @@ export const FREE_MODELS: Record<string, FreeModelInfo> = {
   qoder: { status: "current", live: true, asOf: "2026-11-25" },
   trae: { status: "none", asOf: "2026-11-19" },
   doubao: { status: "current", note: "豆包官方模型免费对话 · 额度按账号套餐/活动发放", asOf: "2026-11-26" },
+  codearts: { status: "none", asOf: "2026-11-28" },
 };
 
 /** 每日开放领取的实时状态（现在可领 / 未到点）。

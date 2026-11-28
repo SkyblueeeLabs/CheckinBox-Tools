@@ -38,6 +38,7 @@ reqwest = { version = "0.12", default-features = false, features = [
 chrono = { version = "0.4", features = ["serde", "clock"] }
 base64 = "0.22"
 sha2 = "0.10"
+hmac = "0.12"
 # Electron safeStorage（OSCrypt v10）加解密：Qoder 客户端登录态 auth.v1.dat
 aes-gcm = "0.10"
 # Trae CN 客户端 storage.json 的 tc 加密（AES-128-CBC）与刷新 token 的 EC P-256 签名

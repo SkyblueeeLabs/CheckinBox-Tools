@@ -129,4 +129,41 @@ mod tests {
         let wrong = [2u8; KEY_LEN];
         assert!(decrypt(&wrong, &blob).is_err());
     }
+
+    /// 诊断用：解一次华为码道（CodeArts）的 secretStorage，只打印字段名，不打值。
+    #[test]
+    #[ignore = "依赖本机 CodeArts 登录态"]
+    fn 诊断码道登录态字段() {
+        let Ok(appdata) = std::env::var("APPDATA") else {
+            return;
+        };
+        let dir = std::path::PathBuf::from(appdata).join("codearts");
+        let key = read_key(&dir.join("Local State")).expect("读 Local State 失败");
+        let Ok(entries) = std::fs::read_dir(dir.join("secretStorage")) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let Ok(text) = std::fs::read_to_string(entry.path()) else {
+                continue;
+            };
+            let Ok(bytes) = BASE64.decode(text.trim()) else {
+                continue;
+            };
+            let Ok(plain) = decrypt(&key, &bytes) else {
+                eprintln!("{} 解密失败", entry.file_name().to_string_lossy());
+                continue;
+            };
+            let value: Value = serde_json::from_slice(&plain).unwrap_or(Value::Null);
+            let mut names: Vec<String> = value
+                .as_object()
+                .map(|o| o.keys().cloned().collect())
+                .unwrap_or_default();
+            names.sort();
+            eprintln!(
+                "{} type={} keys={names:?}",
+                entry.file_name().to_string_lossy(),
+                if value.is_object() { "object" } else { "other" }
+            );
+        }
+    }
 }

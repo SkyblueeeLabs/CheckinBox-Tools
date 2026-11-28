@@ -94,8 +94,25 @@ pub fn detect(provider: &str) -> Result<Option<DetectedAccount>> {
         "qoder" => Ok(detect_qoder()),
         "workbuddy" => Ok(detect_workbuddy()),
         "trae" => Ok(detect_trae()),
+        // ZCode 只做「当前登录是谁」的只读展示：它自带 OAuth 切换账号，
+        // 我们不去改写它的凭据文件（见 providers/zcode.rs 顶部说明）。
+        "zcode" => Ok(detect_zcode()),
+        // 华为码道同理：登录态在 Electron safeStorage 里，切换账号仍走客户端。
+        "codearts" => Ok(detect_codearts()),
         _ => Ok(None),
     }
+}
+
+/// ZCode 当前登录账号：直接读 `~/.zcode/v2/credentials.json` 里的 jwt。
+fn detect_zcode() -> Option<DetectedAccount> {
+    let (account_id, label) = crate::providers::zcode::local_login().ok().flatten()?;
+    Some(DetectedAccount { account_id, label })
+}
+
+/// 码道当前登录账号：读 `%APPDATA%\codearts\secretStorage` 里的 session。
+fn detect_codearts() -> Option<DetectedAccount> {
+    let (account_id, label) = crate::providers::codearts::local_login().ok().flatten()?;
+    Some(DetectedAccount { account_id, label })
 }
 
 /// 切换客户端登录的账号 —— **第一步：关闭客户端**。

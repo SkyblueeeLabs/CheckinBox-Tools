@@ -80,6 +80,13 @@ fn spec_of(provider: &str) -> Option<ClientSpec> {
                 r"C:\Program Files\Doubao\app\Doubao.exe",
             ],
         }),
+        "codearts" => Some(ClientSpec {
+            // 华为码道（客户端名 CodeArts）。进程名必须认出来：它在跑时会自己
+            // 续期并回写 login 文件，我们不能插手，否则会把它的 refresh_token 撞掉。
+            exe_names: &["CodeArts.exe"],
+            dir_keywords: &["codearts"],
+            legacy_paths: &[r"D:\Program Files\CodeArts\CodeArts.exe"],
+        }),
         _ => None,
     }
 }
@@ -819,6 +826,19 @@ mod tests {
         assert_eq!(
             process_state_from_names("unknown-provider", Ok(Vec::new())),
             ClientProcessState::Unknown
+        );
+    }
+
+    #[test]
+    fn 码道进程能认出来才不会误刷它的token() {
+        // 码道在跑时它自己每小时续期；我们要靠这个判断来决定「绝不插手」。
+        assert_eq!(
+            process_state_from_names("codearts", Ok(vec!["codearts.exe".to_string()])),
+            ClientProcessState::Running
+        );
+        assert_eq!(
+            process_state_from_names("codearts", Ok(vec!["explorer.exe".to_string()])),
+            ClientProcessState::Absent
         );
     }
 

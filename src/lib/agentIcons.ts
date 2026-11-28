@@ -5,6 +5,7 @@ import workbuddy from "../assets/agents/workbuddy.png";
 import zcode from "../assets/agents/zcode.png";
 import trae from "../assets/agents/trae.png";
 import doubao from "../assets/agents/doubao.png";
+import codearts from "../assets/agents/codearts.png";
 
 /**
  * 各平台的官方图标（从本机客户端提取）：
@@ -16,6 +17,7 @@ import doubao from "../assets/agents/doubao.png";
  *                  WorkBuddy 的绿色不是同一个图标，别拿错 exe
  *   ZCode        → 客户端 resources/icon_windows.png（1024×1024 → 96×96）
  *   Trae CN      → 客户端 Trae CN.exe 图标资源中的原生 512×512 PNG
+ *   华为码道     → 客户端 resources/build/icon.png（512×512）
  */
 export const AGENT_ICONS: Record<string, string> = {
   minimax,
@@ -25,6 +27,7 @@ export const AGENT_ICONS: Record<string, string> = {
   zcode,
   trae,
   doubao,
+  codearts,
 };
 
 /** 取图标；没有的平台回退到 undefined，由调用方决定兜底显示。 */

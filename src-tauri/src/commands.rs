@@ -64,6 +64,7 @@ impl AppState {
             qoder.clone(),
             Arc::new(crate::providers::miaoshou::MiaoshouProvider::new()),
             Arc::new(crate::providers::zcode::ZcodeProvider::new()),
+            Arc::new(crate::providers::codearts::CodeartsProvider::new()),
         ];
         let (mut store, store_warning) = match AccountStore::load() {
             Ok(store) => (store, None),
@@ -700,6 +701,7 @@ pub async fn overview(state: State<'_, AppState>) -> Result<Overview, String> {
                 supports_discovery: matches!(
                     p.id(),
                     "minimax" | "miaoshou" | "workbuddy" | "zcode" | "qoder" | "trae" | "doubao"
+                        | "codearts"
                 ),
                 supports_oauth: matches!(p.id(), "qoder" | "minimax" | "workbuddy" | "trae" | "doubao"),
                 oauth_ready: true,
