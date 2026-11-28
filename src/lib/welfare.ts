@@ -5,15 +5,21 @@ import { fmtCompact, fmtPoints, formatMinute } from "./api";
  * 各平台「福利」画像（平台面板 / 首页共用同一份条目）。
  *
  * 统一标准：
- *   1. 条目只有四类，固定顺序：每日签到 → 注册送 → 每月 → 周期加成；
- *   2. 领取方式固定：每日 = 自动领取 / 手动领取；注册、每月 = 自动到账；
- *      周期加成跟随签到，不单独标方式；
+ *   1. 条目按固定顺序：每日签到 → 新用户 → 注册送 → 每月 → 周末活动 → 周期加成；
+ *   2. 领取方式固定：每日 = 自动领取 / 手动领取；新用户、注册、每月 = 自动到账；
+ *      周末活动 = 手动领取；周期加成跟随签到，不单独标方式；
  *   3. 数量优先取上游（签到状态 / 额度 / 周期面板）；注册 / 每月这类平台规则
  *      只写在 WELFARE_META 里，避免两处各写一份；
  *   4. 免费模型单独一行：面板给完整清单，首页给紧凑提示。
  */
 
-export type WelfareBenefitKind = "daily" | "signup" | "monthly" | "bonus";
+export type WelfareBenefitKind =
+  | "daily"
+  | "newuser"
+  | "signup"
+  | "monthly"
+  | "weekend"
+  | "bonus";
 export type BenefitMode = "auto" | "manual" | "credit";
 
 export interface WelfareMeta {
@@ -23,7 +29,7 @@ export interface WelfareMeta {
   dailyMode?: "auto" | "manual";
   /** 每日签到的平台说明（开放时间等） */
   dailyNote?: string;
-  /** 领取/生效时段（如 ZCode 的 19:00 开放、23:00 生效） */
+  /** 领取/生效时段（如手动签到平台的分时段开放说明） */
   timing?: string;
   /** 每日开放领取的小时（UTC+8），仅手动领取平台用于实时提示 */
   openHour?: number;
@@ -33,6 +39,10 @@ export interface WelfareMeta {
   monthly?: number;
   /** 不属于「每日/注册/每月/加成」四类的平台福利说明 */
   extraNote?: string;
+  /** 新用户福利说明（自动到账）；有实时 Start Plan 额度时会补上数量与模型 */
+  newUserNote?: string;
+  /** 周末限时活动说明（手动领取，如 ZCode 周五晚的 WEEKEND BUILD） */
+  weekendNote?: string;
   /** 平台规则有变时的官方说明链接（面板里展示） */
   docs?: { label: string; url: string };
 }
@@ -51,8 +61,11 @@ export const WELFARE_META: Record<string, WelfareMeta> = {
   workbuddy: { unit: "积分", dailyMode: "auto", signup: 2000, monthly: 500 },
   zcode: {
     unit: "Token",
-    // 「午夜爽瞪 Tokens」活动暂时下线：不算每日福利，不要再显示「19:00 开放领取」
-    extraNote: "「午夜爽瞪 Tokens」活动暂时下线，当前没有每日可领；恢复后仍需在官方客户端领取",
+    // 新用户 Start Plan：每日 0 点重置（GLM-5.4 300 万 + GLM-5.3-Flash 500 万），自动到账
+    newUserNote: "新用户 Start Plan 每日额度（0 点重置，自动到账）",
+    // 周末 WEEKEND BUILD：周五晚开放领取的一次性 3 亿 Token，必须在官方客户端领
+    weekendNote: "周末 WEEKEND BUILD：周五晚开放领取，一次性 3 亿 Token",
+    extraNote: "新用户额度每天 0 点重置、自动到账；周末福利为限时活动，需在 ZCode 官方客户端领取",
   },
   miaoshou: {
     unit: "积分",
@@ -121,7 +134,7 @@ export const FREE_MODELS: Record<string, FreeModelInfo> = {
 
 /** 每日开放领取的实时状态（现在可领 / 未到点）。
  *
- * 只给**需要手动领取**的平台用（ZCode）：自动领取的平台由工具在时间窗内处理，
+ * 只给**需要手动领取**的平台用：自动领取的平台由工具在时间窗内处理，
  * 时间到了不代表还没领，再显示「现在可领」会误报；其余平台返回 null。
  */
 export function welfareOpenState(
@@ -182,7 +195,7 @@ export function welfareOf(group: AgentGroup): WelfareView {
             group.schedule.endMinute
           )}`
         : "";
-    // 时段说明（ZCode 的 19:00 开放 / 23:00 生效）优先于普通说明
+    // 时段说明优先于普通说明
     note = meta.timing ?? [meta.dailyNote, window].filter(Boolean).join(" · ");
     const modeText = meta.dailyMode === "manual" ? "手动领取" : "自动领取";
 
@@ -242,7 +255,30 @@ export function welfareOf(group: AgentGroup): WelfareView {
     }
   }
 
-  // 2) 注册送（平台规则，自动到账）
+  // 2) 新用户福利（自动到账；数量与模型优先取实时 Start Plan 额度，别只报一个模型）
+  if (meta.newUserNote) {
+    const startQuota = group.accounts
+      .filter((a) => a.status?.message?.toLowerCase().includes("start plan"))
+      .map((a) => a.quota)
+      .find((q) => !!q && q.totalGranted > 0);
+    let label = meta.newUserNote;
+    if (startQuota) {
+      const models = [
+        ...new Set(
+          startQuota.items
+            .map((i) => i.packageName?.trim())
+            .filter((n): n is string => !!n)
+        ),
+      ];
+      label = `新用户 Start Plan：${fmt(startQuota.totalGranted)} ${meta.unit}/日${
+        models.length > 0 ? `（${models.join(" + ")}）` : ""
+      }`;
+    }
+    benefits.push({ kind: "newuser", label, mode: "credit", modeText: "自动到账" });
+    parts.push(`${label}（自动到账）`);
+  }
+
+  // 3) 注册送（平台规则，自动到账）
   if (meta.signup !== undefined) {
     const label = `注册送 ${fmt(meta.signup)} ${meta.unit}`;
     benefits.push({ kind: "signup", label, mode: "credit", modeText: "自动到账" });
@@ -254,6 +290,17 @@ export function welfareOf(group: AgentGroup): WelfareView {
     const label = `每月 +${fmt(meta.monthly)} ${meta.unit}`;
     benefits.push({ kind: "monthly", label, mode: "credit", modeText: "自动到账" });
     parts.push(`${label}（自动到账）`);
+  }
+
+  // 4) 周末限时活动（手动领取，如 ZCode 周五晚的 WEEKEND BUILD）
+  if (meta.weekendNote) {
+    benefits.push({
+      kind: "weekend",
+      label: meta.weekendNote,
+      mode: "manual",
+      modeText: "手动领取",
+    });
+    parts.push(`${meta.weekendNote}（手动领取）`);
   }
 
   if (!meta.dailyMode) parts.push("无每日签到");

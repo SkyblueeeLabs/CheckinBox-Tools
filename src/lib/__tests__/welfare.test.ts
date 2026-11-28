@@ -129,11 +129,59 @@ describe("welfareOf（首页福利画像：单账号每天多少 / 自动还是�
     expect(w.benefits[0].label).toBe("单账号 +100 Credits/日");
   });
 
-  it("ZCode：Tokens 活动暂时下线，不再显示每日额度", () => {
-    const w = welfareOf(group("zcode", false, [account(0, 300_000_000)]));
-    expect(w.benefits).toEqual([]);
-    expect(w.extraNote).toContain("午夜爽瞪 Tokens");
-    expect(w.extraNote).toContain("暂时下线");
+  it("ZCode：新用户 Start Plan 报多模型额度 + 周末福利（周五晚），不再提已下线的午夜活动", () => {
+    const a = account(0, 8_000_000);
+    a.status = {
+      state: "claimed",
+      points: 0,
+      streakDays: 0,
+      message: "已领取 ZCode Start Plan · GLM-5.4 + GLM-5.3-Flash",
+      bonusPoints: 0,
+    };
+    a.quota = {
+      totalGranted: 8_000_000,
+      totalConsumed: 0,
+      totalRemaining: 8_000_000,
+      message: "",
+      items: [
+        {
+          creditType: "plan",
+          granted: 3_000_000,
+          consumed: 0,
+          remaining: 3_000_000,
+          grantedAtMs: 0,
+          expireAtMs: 0,
+          packageName: "GLM-5.4",
+        },
+        {
+          creditType: "plan",
+          granted: 5_000_000,
+          consumed: 0,
+          remaining: 5_000_000,
+          grantedAtMs: 0,
+          expireAtMs: 0,
+          packageName: "GLM-5.3-Flash",
+        },
+      ],
+    };
+    const w = welfareOf(group("zcode", false, [a]));
+    expect(w.benefits.map((b) => b.kind)).toEqual(["newuser", "weekend"]);
+    expect(w.benefits[0].label).toBe(
+      "新用户 Start Plan：800万 Token/日（GLM-5.4 + GLM-5.3-Flash）"
+    );
+    expect(w.benefits[0].modeText).toBe("自动到账");
+    expect(w.benefits[1].label).toContain("周五晚");
+    expect(w.benefits[1].label).toContain("3 亿 Token");
+    expect(w.benefits[1].modeText).toBe("手动领取");
+    expect(w.extraNote).not.toContain("午夜");
+    expect(w.title).toContain("GLM-5.4 + GLM-5.3-Flash");
+  });
+
+  it("ZCode：没拿到 Start Plan 额度时只给规则说明，不凭空报数", () => {
+    const w = welfareOf(group("zcode", false, [account(0)]));
+    expect(w.benefits.map((b) => b.kind)).toEqual(["newuser", "weekend"]);
+    expect(w.benefits[0].label).toBe("新用户 Start Plan 每日额度（0 点重置，自动到账）");
+    expect(w.benefits[0].modeText).toBe("自动到账");
   });
 
   it("妙手：注册送 1,000 + 每月 +200，统一自动到账，无每日签到", () => {

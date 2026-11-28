@@ -28,6 +28,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::cell::OnceCell;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::core::provider::{
     Account, AccountProfile, CheckinStatus, ClaimMode, ClaimOutcome, ClaimState, CreditItem,
@@ -37,7 +38,7 @@ use crate::core::provider::{
 const BASE: &str = "https://zcode.z.ai";
 const BALANCE_PATH: &str = "/api/v1/zcode-plan/billing/balance";
 /// 官方客户端版本号。上游可能按它做兼容判断，客户端大版本升级后需要同步。
-const APP_VERSION: &str = "3.17.2";
+const APP_VERSION: &str = "4.0.0";
 /// `credentials.json` 里 JWT 所在的键（ZCode 自己的命名）。
 const JWT_KEY: &str = "zcodejwttoken";
 const CREDENTIALS_REL: &str = ".zcode/v2/credentials.json";
@@ -46,6 +47,8 @@ const ENC_PREFIX: &str = "enc:v1:";
 const SYSTEM_PREFIX: &str = "enc:v2:";
 const NONCE_LEN: usize = 12;
 const TAG_LEN: usize = 16;
+/// `marketing/touch` 的 `seq` 是客户端的递增查询序号，服务端不校验连续性，进程内自增即可。
+static MARKETING_SEQ: AtomicU64 = AtomicU64::new(1);
 
 // ---------------------------------------------------------------------------
 // 本机登录态读取 + 解密
@@ -307,20 +310,43 @@ fn read_device_mid() -> Option<String> {
         .map(|s| s.to_string())
 }
 
-/// 账号 id：优先 `onboarding-record.json` 的 `decisions[].userId`，
-/// 兜底解 JWT payload。
-fn read_user_id(jwt: &str) -> Option<String> {
-    if let Some(json) = read_onboarding() {
-        if let Some(id) = json["decisions"][0]["userId"].as_str() {
-            if !id.is_empty() {
-                return Some(id.to_string());
-            }
-        }
-    }
+/// `billing/preview` 只认四段版本号：传 `4.0.0` 会返回 `{"code":0}` 且**没有 data**，
+/// 看起来像「没有可领套餐」，其实是被服务端当成无效版本直接忽略了。
+/// 第四段今天不影响结果（`4.0.0.0` 与 `4.0.0.10870` 一致），补 0 即可。
+fn preview_app_version() -> String {
+    format!("{APP_VERSION}.0")
+}
+
+/// 照抄官方客户端的请求头（`buildZCodeSourceHeadersFromContext`）。
+///
+/// 设备号、时区都在里面：服务端会拿它们做活动资格判断，缺了可能直接返回空数据。
+fn client_headers(jwt: &str) -> reqwest::header::HeaderMap {
+    let mut headers = reqwest::header::HeaderMap::new();
+    let tz = crate::core::tz::iana_timezone();
+    let device_mid = read_device_mid().unwrap_or_default();
+    set_header(&mut headers, "content-type", "application/json");
+    set_header(&mut headers, "accept", "application/json");
+    set_header(&mut headers, "anthropic-version", "2023-06-01");
+    set_header(&mut headers, "user-agent", &format!("ZCode/{APP_VERSION}"));
+    set_header(&mut headers, "x-title", &format!("Z Code@{APP_VERSION}"));
+    set_header(&mut headers, "x-zcode-app-version", APP_VERSION);
+    set_header(&mut headers, "x-release-channel", "stable");
+    set_header(&mut headers, "x-client-language", "zh-CN");
+    set_header(&mut headers, "x-client-timezone", &tz);
+    set_header(&mut headers, "x-device-mid", &device_mid);
+    set_header(&mut headers, "x-platform", "win32");
+    set_header(&mut headers, "x-os-category", "windows");
+    set_header(&mut headers, "http-referer", "https://zcode.z.ai/");
+    set_header(&mut headers, "authorization", &format!("Bearer {jwt}"));
+    headers
+}
+
+/// 从 jwt payload 里取账号 id（只认 token 自己，不兜底本机文件）。
+pub fn jwt_user_id(jwt: &str) -> Option<String> {
     let payload = jwt.split('.').nth(1)?;
     let bytes = B64URL.decode(payload).ok()?;
     let v: Value = serde_json::from_slice(&bytes).ok()?;
-    for k in ["sub", "user_id", "userId", "uid"] {
+    for k in ["user_id", "sub", "userId", "uid"] {
         if let Some(s) = v[k].as_str() {
             if !s.is_empty() {
                 return Some(s.to_string());
@@ -328,6 +354,19 @@ fn read_user_id(jwt: &str) -> Option<String> {
         }
     }
     None
+}
+
+/// 账号 id：先解 JWT payload（切号后 `onboarding-record.json` 可能还留着上一个
+/// 账号的 userId，先信它会认错人），再兜底看 onboarding。
+fn read_user_id(jwt: &str) -> Option<String> {
+    if let Some(id) = jwt_user_id(jwt) {
+        return Some(id);
+    }
+    let json = read_onboarding()?;
+    json["decisions"][0]["userId"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string())
 }
 
 /// 账号昵称：解密 OAuth 用户资料。
@@ -413,11 +452,22 @@ fn plan_name(p: &Value) -> String {
     p["name"].as_str().unwrap_or("ZCode 套餐").to_string()
 }
 
+/// 套餐模型名。一个套餐可能挂多个模型（Start Plan 是 GLM-5.4 + GLM-5.3-Flash），
+/// 用 ` + ` 连起来，别只报第一个。
 fn plan_model(p: &Value) -> String {
-    p["entitlements"][0]["show_name"]
-        .as_str()
-        .unwrap_or("GLM-5.3-Flash")
-        .to_string()
+    let mut names: Vec<String> = Vec::new();
+    for e in p["entitlements"].as_array().into_iter().flatten() {
+        if let Some(name) = e["show_name"].as_str() {
+            if !name.is_empty() && !names.iter().any(|n| n == name) {
+                names.push(name.to_string());
+            }
+        }
+    }
+    if names.is_empty() {
+        "GLM-5.3-Flash".to_string()
+    } else {
+        names.join(" + ")
+    }
 }
 
 /// 取套餐首个 entitlement 的发放额度与生效时刻。
@@ -479,6 +529,64 @@ fn parse_claimable(data: &Value) -> Option<CheckinStatus> {
     })
 }
 
+/// 营销位里的可领取套餐（WEEKEND BUILD 这类限时活动走 `marketing/touch`，
+/// **不进 billing/preview**，这是之前探测不到周末福利的原因）。
+///
+/// 返回 `(plan_id, 状态)`；只认带 `claim_zcode_plan` 按钮的 banner / popup。
+fn parse_marketing_claimable(data: &Value) -> Option<(String, CheckinStatus)> {
+    for delivery in data["deliveries"].as_array()?.iter() {
+        for slot in ["banner", "popup"] {
+            let plan = &delivery[slot]["background"]["args"]["zcode_plan"];
+            if plan.is_null() {
+                continue;
+            }
+            let plan_id = plan["plan_id"].as_str().unwrap_or("").trim().to_string();
+            if plan_id.is_empty() {
+                continue;
+            }
+            let name = plan["name"].as_str().unwrap_or("ZCode 活动套餐");
+            let ent = &plan["entitlements"][0];
+            let model = ent["show_name"].as_str().unwrap_or("GLM");
+            let grant = ent["grant_units"].as_i64().unwrap_or(0);
+            return Some((
+                plan_id,
+                CheckinStatus {
+                    state: ClaimState::Claimable,
+                    points: 0,
+                    streak_days: 0,
+                    message: format!(
+                        "可领取 {} · {} {}，点「打开 ZCode 领取」",
+                        name,
+                        model,
+                        fmt_units(grant as f64)
+                    ),
+                    day_index: None,
+                    bonus_points: 0,
+                    days: Vec::new(),
+                },
+            ));
+        }
+    }
+    None
+}
+
+/// 已生效套餐的 plan_id 集合（用来交叉验证营销位是不是「已经领过但没上报动作」）。
+fn active_plan_ids(data: &Value, now: i64) -> Vec<String> {
+    data["plans"]
+        .as_array()
+        .map(|plans| {
+            plans
+                .iter()
+                .filter(|p| {
+                    p["status"].as_str() == Some("active")
+                        && p["ends_at"].as_i64().unwrap_or(0) > now
+                })
+                .filter_map(|p| p["plan_id"].as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// 余额：优先用 `balances[]` 的实时桶；没有桶但有生效套餐时展示发放额度。
 fn parse_quota(data: &Value, now: i64) -> Quota {
     let buckets = data["balances"].as_array().cloned().unwrap_or_default();
@@ -516,7 +624,7 @@ fn parse_quota(data: &Value, now: i64) -> Quota {
     let mut granted_sum = 0.0;
     let mut used_sum = 0.0;
     let mut remaining_sum = 0.0;
-    let mut label = String::new();
+    let mut labels: Vec<String> = Vec::new();
     for b in &buckets {
         let granted = b["total_units"].as_f64().unwrap_or(0.0);
         let used = b["used_units"].as_f64().unwrap_or(0.0);
@@ -524,8 +632,9 @@ fn parse_quota(data: &Value, now: i64) -> Quota {
             .as_f64()
             .or_else(|| b["available_units"].as_f64())
             .unwrap_or(0.0);
-        if label.is_empty() {
-            label = b["show_name"].as_str().unwrap_or("").to_string();
+        let name = b["show_name"].as_str().unwrap_or("").to_string();
+        if !name.is_empty() && !labels.contains(&name) {
+            labels.push(name.clone());
         }
         items.push(CreditItem {
             credit_type: "plan".to_string(),
@@ -539,7 +648,7 @@ fn parse_quota(data: &Value, now: i64) -> Quota {
                     .or_else(|| b["expires_at"].as_i64())
                     .unwrap_or(0),
             ),
-            package_name: String::new(),
+            package_name: name,
             refresh_at_ms: 0,
         });
         granted_sum += granted;
@@ -554,10 +663,10 @@ fn parse_quota(data: &Value, now: i64) -> Quota {
         items,
         message: format!(
             "{} 剩余 {} / 共 {}",
-            if label.is_empty() {
-                "ZCode 额度"
+            if labels.is_empty() {
+                "ZCode 额度".to_string()
             } else {
-                &label
+                labels.join(" + ")
             },
             fmt_units(remaining_sum),
             fmt_units(granted_sum)
@@ -586,25 +695,8 @@ impl ZcodeProvider {
     }
 
     /// 拉一次余额。只读接口，不需要验证码。
-    async fn fetch_balance(&self) -> Result<Value> {
-        let jwt = read_jwt()?;
-        let device_mid = read_device_mid().unwrap_or_default();
-        let tz = crate::core::tz::iana_timezone();
-
-        let mut headers = reqwest::header::HeaderMap::new();
-        set_header(&mut headers, "content-type", "application/json");
-        set_header(&mut headers, "accept", "application/json");
-        set_header(&mut headers, "anthropic-version", "2023-06-01");
-        set_header(&mut headers, "user-agent", &format!("ZCode/{APP_VERSION}"));
-        set_header(&mut headers, "x-zcode-app-version", APP_VERSION);
-        set_header(&mut headers, "x-release-channel", "stable");
-        set_header(&mut headers, "x-client-language", "zh-CN");
-        set_header(&mut headers, "x-client-timezone", &tz);
-        set_header(&mut headers, "x-device-mid", &device_mid);
-        set_header(&mut headers, "x-platform", "win32");
-        set_header(&mut headers, "x-os-category", "windows");
-        set_header(&mut headers, "http-referer", "https://zcode.z.ai/");
-        set_header(&mut headers, "authorization", &format!("Bearer {jwt}"));
+    async fn fetch_balance(&self, jwt: &str) -> Result<Value> {
+        let headers = client_headers(jwt);
 
         let resp = self
             .http
@@ -640,16 +732,12 @@ impl ZcodeProvider {
     ///
     /// 和 `fetch_balance` 的分工：**balance = 已生效的套餐**，
     /// **preview = 现在能领的套餐**（官方 `getManualClaimPlanPreviews`）。
-    async fn fetch_preview(&self) -> Result<Value> {
-        let jwt = read_jwt()?;
-        let mut headers = reqwest::header::HeaderMap::new();
-        set_header(&mut headers, "accept", "application/json");
-        set_header(&mut headers, "authorization", &format!("Bearer {jwt}"));
-        set_header(&mut headers, "x-zcode-app-version", APP_VERSION);
-        set_header(&mut headers, "x-platform", "win32");
+    async fn fetch_preview(&self, jwt: &str) -> Result<Value> {
+        let headers = client_headers(jwt);
 
         let url = format!(
-            "{BASE}/api/v1/zcode-plan/billing/preview?app_version={APP_VERSION}&platform=win32"
+            "{BASE}/api/v1/zcode-plan/billing/preview?app_version={}&platform=win32",
+            preview_app_version()
         );
         let resp = self.http.get(url).headers(headers).send().await?;
         let status = resp.status();
@@ -674,6 +762,57 @@ impl ZcodeProvider {
         }
         Ok(body)
     }
+
+    /// 拉一次营销位（客户端首页活动横幅用的接口）。
+    ///
+    /// 限时活动（如 WEEKEND BUILD 周末福利）**只在这里下发**，
+    /// `billing/preview` 看不到 —— 之前「客户端有横幅、工具探测不到」就是这个原因。
+    async fn fetch_marketing(&self, jwt: &str) -> Result<Value> {
+        let headers = client_headers(jwt);
+        let seq = MARKETING_SEQ.fetch_add(1, Ordering::Relaxed);
+        let resp = self
+            .http
+            .get(format!("{BASE}/api/v1/marketing/touch?seq={seq}"))
+            .headers(headers)
+            .send()
+            .await?;
+        let status = resp.status();
+        let body: Value = resp.json().await.unwrap_or(Value::Null);
+        if !status.is_success() || body["code"].as_i64().unwrap_or(-1) != 0 {
+            return Err(anyhow!(
+                "ZCode 营销位接口返回 HTTP {}：{}",
+                status.as_u16(),
+                body["msg"].as_str().unwrap_or("")
+            ));
+        }
+        Ok(body)
+    }
+}
+
+/// 本机客户端当前登录的账号（只读，给「客户端当前登录」展示用）。
+pub fn local_login() -> Result<Option<(String, String)>> {
+    let Some(credentials) = LocalCredentials::read()? else {
+        return Ok(None);
+    };
+    let Some(jwt) = credentials.jwt()? else {
+        return Ok(None);
+    };
+    let id = read_user_id(&jwt).unwrap_or_else(|| "zcode".to_string());
+    let name = read_user_name(&credentials).unwrap_or_else(|| "ZCode 账号".to_string());
+    Ok(Some((id, name)))
+}
+
+/// 账号池里的 jwt 优先：多账号并行查额度靠它，跟客户端当前登录的是谁无关。
+/// 池里没存 jwt（旧版本导入的账号）才退回本机登录态。
+fn account_jwt(cred: &Value) -> Result<String> {
+    if let Some(jwt) = cred["jwt"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        return Ok(jwt.to_string());
+    }
+    read_jwt()
 }
 
 #[async_trait]
@@ -720,18 +859,34 @@ impl Provider for ZcodeProvider {
         Ok(vec![(account, cred)])
     }
 
-    async fn status(&self, _account: &Account, _cred: &Value) -> Result<CheckinStatus> {
+    async fn status(&self, _account: &Account, cred: &Value) -> Result<CheckinStatus> {
+        let jwt = account_jwt(cred)?;
+        let now = chrono::Utc::now().timestamp();
+        // 限时活动（WEEKEND BUILD 等）只在营销位下发，billing/preview 是空的。
+        // 营销位可能因为没人上报动作而继续下发，所以用 balance 交叉验证是否已经领过。
+        if let Ok(body) = self.fetch_marketing(&jwt).await {
+            if let Some((plan_id, s)) = parse_marketing_claimable(&body["data"]) {
+                let claimed = self
+                    .fetch_balance(&jwt)
+                    .await
+                    .ok()
+                    .map(|b| active_plan_ids(&b["data"], now).contains(&plan_id))
+                    .unwrap_or(false);
+                if !claimed {
+                    return Ok(s);
+                }
+            }
+        }
         // 先看「现在能不能领」（preview）。官方客户端只查 balance，所以
         // 光看 balance 分不出「还没开放领取」和「已经领过了」。
         // preview 查询失败不致命：继续走 balance。
-        if let Ok(body) = self.fetch_preview().await {
+        if let Ok(body) = self.fetch_preview(&jwt).await {
             if let Some(s) = parse_claimable(&body["data"]) {
                 return Ok(s);
             }
         }
         // 没有可领取的：再分「已领取（有生效套餐）」和「现在没得领」
-        let body = self.fetch_balance().await?;
-        let now = chrono::Utc::now().timestamp();
+        let body = self.fetch_balance(&jwt).await?;
         Ok(parse_status(&body["data"], now))
     }
 
@@ -742,13 +897,24 @@ impl Provider for ZcodeProvider {
         ))
     }
 
-    async fn quota(&self, _account: &Account, _cred: &Value) -> Result<Quota> {
-        let body = self.fetch_balance().await?;
+    async fn quota(&self, _account: &Account, cred: &Value) -> Result<Quota> {
+        let jwt = account_jwt(cred)?;
+        let body = self.fetch_balance(&jwt).await?;
         let now = chrono::Utc::now().timestamp();
         Ok(parse_quota(&body["data"], now))
     }
 
-    async fn profile(&self, _account: &Account, _cred: &Value) -> Result<Option<AccountProfile>> {
+    async fn profile(&self, _account: &Account, cred: &Value) -> Result<Option<AccountProfile>> {
+        // 本机昵称只属于**当前客户端登录**的那个账号；池里的旧账号去读会把
+        // 当前账号的昵称写到它头上。
+        let local_jwt = match read_jwt() {
+            Ok(jwt) => jwt,
+            Err(_) => return Ok(None),
+        };
+        let stored = cred["jwt"].as_str().unwrap_or("");
+        if !stored.is_empty() && stored != local_jwt {
+            return Ok(None);
+        }
         let name = LocalCredentials::read()?.as_ref().and_then(read_user_name);
         Ok(name.map(|name| AccountProfile {
             name: Some(name),
@@ -802,6 +968,40 @@ mod tests {
         let s = parse_status(&sample_data(), 4102444900i64);
         assert_eq!(s.state, ClaimState::NotAvailable);
         assert!(s.message.contains("无生效中的套餐"));
+    }
+
+    #[test]
+    fn 多模型套餐同时列出两个模型() {
+        let data = serde_json::json!({
+          "plans": [{
+            "name": "ZCode Start Plan",
+            "status": "active",
+            "ends_at": 1796140799i64,
+            "entitlements": [
+              {"show_name": "GLM-5.4", "grant_units": 3000000, "effective_at": 0},
+              {"show_name": "GLM-5.3-Flash", "grant_units": 5000000, "effective_at": 0}
+            ]
+          }],
+          "balances": [
+            {"show_name": "GLM-5.4", "total_units": 3000000, "used_units": 0,
+             "remaining_units": 3000000, "period_start": 1795708800, "period_end": 1795795199},
+            {"show_name": "GLM-5.3-Flash", "total_units": 5000000, "used_units": 0,
+             "remaining_units": 5000000, "period_start": 1795708800, "period_end": 1795795199}
+          ]
+        });
+        let s = parse_status(&data, 1795793579);
+        assert_eq!(s.state, ClaimState::Claimed);
+        assert!(s.message.contains("ZCode Start Plan"));
+        assert!(s.message.contains("GLM-5.4 + GLM-5.3-Flash"));
+
+        let q = parse_quota(&data, 1795793579);
+        assert_eq!(q.total_granted, 8_000_000.0);
+        assert_eq!(q.total_remaining, 8_000_000.0);
+        assert_eq!(q.items.len(), 2);
+        assert_eq!(q.items[0].package_name, "GLM-5.4");
+        assert_eq!(q.items[1].package_name, "GLM-5.3-Flash");
+        assert!(q.message.contains("GLM-5.4 + GLM-5.3-Flash"));
+        assert!(q.message.contains("800.0万"));
     }
 
     #[test]
@@ -942,6 +1142,70 @@ mod tests {
         assert_eq!(fmt_units(999.0), "999");
     }
 
+    /// 真实营销位返回（截自客户端 WEEKEND BUILD 横幅）。
+    fn marketing_sample() -> Value {
+        serde_json::json!({
+          "deliveries": [{
+            "campaign_id": "2101141259813175296",
+            "resource_position": "banner",
+            "priority": 50,
+            "banner": {
+              "buttons": [
+                {"action": {"type": "close", "args": null}},
+                {"action": {"type": "claim_zcode_plan", "args": {"plan_id": "zcode-v3-start-plan-1127"}}}
+              ],
+              "background": {
+                "args": {"zcode_plan": {
+                  "plan_id": "zcode-v3-start-plan-1127",
+                  "name": "ZCODE WEEKEND BUILD",
+                  "starts_at": 1795777200i64,
+                  "ends_at": 1796000400i64,
+                  "entitlements": [{
+                    "show_name": "GLM-5.3-Flash",
+                    "grant_units": 300000000,
+                    "period": "one_time"
+                  }]
+                }}
+              }
+            }
+          }]
+        })
+    }
+
+    #[test]
+    fn 营销位能解析出周末活动() {
+        let (plan_id, s) = parse_marketing_claimable(&marketing_sample()).expect("应解析出活动");
+        assert_eq!(plan_id, "zcode-v3-start-plan-1127");
+        assert_eq!(s.state, ClaimState::Claimable);
+        assert!(s.message.contains("ZCODE WEEKEND BUILD"));
+        assert!(s.message.contains("3.00亿"));
+    }
+
+    #[test]
+    fn 营销位没有活动时返回none() {
+        assert!(parse_marketing_claimable(&serde_json::json!({"deliveries": []})).is_none());
+        assert!(parse_marketing_claimable(&serde_json::json!({})).is_none());
+        assert!(parse_marketing_claimable(&serde_json::json!({
+          "deliveries": [{"banner": {"buttons": []}}]
+        }))
+        .is_none());
+    }
+
+    #[test]
+    fn 已生效套餐的planid用于交叉验证() {
+        let data = serde_json::json!({
+          "plans": [
+            {"plan_id": "zcode-v3-start-plan-1127", "status": "active", "ends_at": 4102444800i64},
+            {"plan_id": "expired-plan", "status": "expired", "ends_at": 4102444800i64},
+            {"plan_id": "past-plan", "status": "active", "ends_at": 1i64}
+          ]
+        });
+        assert_eq!(
+            active_plan_ids(&data, 1796000000),
+            vec!["zcode-v3-start-plan-1127".to_string()]
+        );
+    }
+
     /// 诊断用：验证导入入口能读取本机登录态，输出仅含断言结果。
     #[tokio::test]
     #[ignore = "依赖本机 ZCode 登录态，手动跑：cargo test -- --ignored 真实凭据能解出"]
@@ -960,7 +1224,8 @@ mod tests {
     #[tokio::test]
     #[ignore = "依赖本机网络 + ZCode 登录态"]
     async fn 真实余额接口能取到() {
-        let body = match ZcodeProvider::new().fetch_balance().await {
+        let jwt = read_jwt().expect("读取本机 ZCode 登录态失败");
+        let body = match ZcodeProvider::new().fetch_balance(&jwt).await {
             Ok(v) => v,
             Err(e) => panic!("余额接口失败：{e}"),
         };
@@ -986,7 +1251,8 @@ mod tests {
     #[tokio::test]
     #[ignore = "依赖本机网络 + ZCode 登录态"]
     async fn 真实预览接口能取到() {
-        let body = match ZcodeProvider::new().fetch_preview().await {
+        let jwt = read_jwt().expect("读取本机 ZCode 登录态失败");
+        let body = match ZcodeProvider::new().fetch_preview(&jwt).await {
             Ok(v) => v,
             Err(e) => panic!("预览接口失败：{e}"),
         };

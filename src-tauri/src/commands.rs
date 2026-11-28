@@ -426,6 +426,9 @@ fn effective_claim_mode(state: &AppState, provider_id: &str, capability: ClaimMo
 /// 汇总所有账号的今日状态。
 #[tauri::command]
 pub async fn overview(state: State<'_, AppState>) -> Result<Overview, String> {
+    // ZCode 切号由客户端自己的 OAuth 完成，我们只能看到本地 jwt 变了：
+    // 每轮概览先对一下，池里没有就把新登录的账号补进去（切完自动入池）。
+    capture_zcode_login_if_new(&state).await;
     let store = state.store.lock().unwrap().clone();
     let config = state.config.lock().unwrap().clone();
     let scheduler = state.scheduler.lock().unwrap().clone();
@@ -1173,6 +1176,8 @@ pub async fn import_client_accounts(
             reuse_workbuddy_pool_id(&store, &mut account);
         } else if provider_id == "qoder" {
             reuse_qoder_pool_id(&store, &mut account);
+        } else if provider_id == "zcode" {
+            merge_zcode_pool_duplicates(&mut store, &account, &cred);
         }
         let already_added = store.contains(&account.provider, &account.id);
         store.upsert(account.clone(), &cred).map_err(|e| e.to_string())?;
@@ -2413,6 +2418,88 @@ fn reuse_qoder_pool_id(store: &AccountStore, account: &mut Account) {
             account.last_used = existing.account.last_used;
         }
         account.id = legacy;
+    }
+}
+
+/// ZCode 切号后自动入池。
+///
+/// 客户端切号走它自己的 OAuth，我们感知不到过程；但切完本地 `credentials.json`
+/// 里的 jwt 就变成新账号了。每轮概览对它一次：池里没有就补进来，有但 jwt 变了
+/// 就更新（同一账号重新登录会换 token，旧 jwt 可能被服务端作废）；
+/// 顺带清掉旧版认错人留下的重复条目。
+async fn capture_zcode_login_if_new(state: &AppState) {
+    let Some(provider) = state.provider("zcode") else {
+        return;
+    };
+    let Ok(found) = provider.discover().await else {
+        return;
+    };
+    for (mut account, cred) in found {
+        let mut store = state.store.lock().unwrap();
+        // 同一个账号可能因为历史 ID 规则留下两条记录：多于一条时才去对账，
+        // 平时（只有一条）不做解密开销。
+        if store.list_of("zcode").len() > 1 {
+            merge_zcode_pool_duplicates(&mut store, &account, &cred);
+        }
+        let existing = store
+            .list_of("zcode")
+            .into_iter()
+            .find(|item| item.id == account.id);
+        // 池里已有这个账号：只有 jwt 变了才写回，保留原来的创建时间 / 最近使用。
+        if let Some(old) = existing {
+            let same_jwt = store
+                .credential("zcode", &account.id)
+                .ok()
+                .and_then(|old_cred| old_cred["jwt"].as_str().map(str::to_string))
+                .is_some_and(|old_jwt| Some(old_jwt.as_str()) == cred["jwt"].as_str());
+            if same_jwt {
+                continue;
+            }
+            account.created_at = old.created_at;
+            account.last_used = old.last_used;
+        }
+        let _ = store.upsert(account, &cred);
+    }
+}
+
+/// ZCode 的池内 ID 以前取本机 onboarding 的 userId，切号后会认错人，
+/// 同一个账号可能留下两个 ID。导入时按 jwt 里的 `user_id` 对齐，
+/// 把重复的旧条目删掉，避免同一个账号出现两张卡。
+fn merge_zcode_pool_duplicates(
+    store: &mut AccountStore,
+    account: &Account,
+    cred: &serde_json::Value,
+) {
+    let Some(user_id) = cred["user_id"]
+        .as_str()
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+    else {
+        return;
+    };
+    let duplicates: Vec<String> = store
+        .list_of("zcode")
+        .into_iter()
+        .filter(|existing| existing.id != account.id)
+        .filter(|existing| {
+            store
+                .credential("zcode", &existing.id)
+                .ok()
+                .and_then(|old| {
+                    // 旧版写进来的 `user_id` 本身就可能是错的（onboarding 兜底），
+                    // 所以优先按凭据里的 jwt 解出真实 user_id。
+                    old["jwt"]
+                        .as_str()
+                        .and_then(crate::providers::zcode::jwt_user_id)
+                        .or_else(|| old["user_id"].as_str().map(str::to_string))
+                })
+                .as_deref()
+                == Some(user_id)
+        })
+        .map(|existing| existing.id)
+        .collect();
+    for id in duplicates {
+        let _ = store.remove("zcode", &id);
     }
 }
 

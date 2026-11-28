@@ -214,15 +214,19 @@ describe("AgentGroupPanel（福利统一口径：默认单行摘要，展开看�
     expect(within(brief).getByText(/核对 2026-11/)).toBeInTheDocument();
   });
 
-  it("ZCode：Tokens 活动暂时下线，福利条只说明原因", () => {
+  it("ZCode：新用户 Start Plan + 周末福利（周五晚），不再显示已下线的午夜活动", () => {
     renderPanel(
       group({ provider: provider({ id: "zcode", name: "ZCode", supportsClaim: false }) })
     );
     const brief = screen.getByRole("note", { name: "ZCode 福利" });
     expandWelfare(brief);
     expect(within(brief).queryByText("每日")).not.toBeInTheDocument();
+    expect(within(brief).getByText("新用户")).toBeInTheDocument();
+    expect(within(brief).getAllByText(/新用户 Start Plan/).length).toBeGreaterThan(0);
+    expect(within(brief).getByText("周末")).toBeInTheDocument();
+    expect(within(brief).getAllByText(/周五晚开放领取/).length).toBeGreaterThan(0);
+    expect(within(brief).queryByText(/午夜爽瞪/)).not.toBeInTheDocument();
     expect(within(brief).queryByText(/19:00 开放领取/)).not.toBeInTheDocument();
-    expect(within(brief).getByText(/午夜爽瞪 Tokens/)).toBeInTheDocument();
     expect(within(brief).getAllByText("暂无免费模型").length).toBeGreaterThan(0);
   });
 
