@@ -29,7 +29,7 @@ const providers: ProviderView[] = [
 ];
 
 describe("VisibilityMenu（平台显示管理）", () => {
-  it("Qoder / ZCode 默认只上首页；显式配置可覆盖，回调只带被改的字段", () => {
+  it("默认三处都显示；显式配置可覆盖，回调只带被改的字段", () => {
     const onChange = vi.fn();
     render(
       <VisibilityMenu
@@ -39,14 +39,14 @@ describe("VisibilityMenu（平台显示管理）", () => {
         onClose={vi.fn()}
       />
     );
-    // Qoder 没配置过 → 按平台默认：侧栏 / 启动页关闭，首页打开
+    // Qoder 没配置过 → 按平台默认：三处都显示
     expect(
       (screen.getByRole("checkbox", { name: "Qoder CN 在侧栏显示" }) as HTMLInputElement).checked
-    ).toBe(false);
+    ).toBe(true);
     expect(
       (screen.getByRole("checkbox", { name: "Qoder CN 在启动页显示" }) as HTMLInputElement).checked
-    ).toBe(false);
-    // ZCode 显式配置了 launch=true，覆盖平台默认
+    ).toBe(true);
+    // ZCode 显式配置了 sidebar=false，覆盖平台默认
     const zcodeSidebar = screen.getByRole("checkbox", {
       name: "ZCode 在侧栏显示",
     }) as HTMLInputElement;
@@ -60,7 +60,7 @@ describe("VisibilityMenu（平台显示管理）", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "Qoder CN 在首页显示" }));
     expect(onChange).toHaveBeenCalledWith("qoder", { home: false });
     fireEvent.click(screen.getByRole("checkbox", { name: "Qoder CN 在启动页显示" }));
-    expect(onChange).toHaveBeenCalledWith("qoder", { launch: true });
+    expect(onChange).toHaveBeenCalledWith("qoder", { launch: false });
   });
 
   it("Esc 与点菜单外关闭；锚点按钮和菜单内部不触发关闭", () => {

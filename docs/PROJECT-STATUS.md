@@ -520,6 +520,10 @@ refreshTokenExpiresAt, user:{id,name,email,phone,avatarUrl}, authenticationConte
 - `feat(codearts)` 接入华为码道：自动领每日 50 积分 + 积分套餐余额 + 登录态自动续期。
 - `feat(zcode)` 多账号池 + 周末福利探测 + 多模型额度。
 - `docs` / `docs(site)` README 与官网按三区分组刷新，截图用真机数据重截。
+- 默认显示改为**所有平台三处都展示**（首页 / 侧栏 / 启动页蛋）：`AgentVisibility::default_for`
+  与前端 `defaultAgentVisibility` 都不再对 Qoder / 妙手 / ZCode 做「只上首页」特例；
+  「自动签到」档位的平台默认开启（`AgentScheduleConfig::default_for` 一直是 true，
+  这次补了单测钉住）。已有用户的自定义显示配置不受影响。
 - 剩下没提交的：`site-qoder/`（部署产物）与 `.agent-kernel/`、`.screenshots/`（临时产物）。
 
 **待用户决策**

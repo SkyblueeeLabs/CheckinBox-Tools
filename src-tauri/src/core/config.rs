@@ -147,10 +147,10 @@ pub enum CloseAction {
     Exit,
 }
 
-/// 单个平台的显示开关（侧栏导航 / 首页卡片）。
+/// 单个平台的显示开关（侧栏导航 / 首页卡片 / 启动页蛋）。
 /// 隐藏只影响显示：自动签到与后台同步照常运行。
-/// 缺省条目按平台取默认值（见 `AgentVisibility::default_for`）：
-/// Qoder / 妙手 / ZCode 只在首页出现，其余平台三处都显示。
+/// 缺省条目三处全显示 —— 所有平台默认都能看到，想收起来由用户在
+/// 「管理平台显示」里手动关（见 `AgentVisibility::default_for`）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentVisibility {
@@ -175,18 +175,13 @@ impl Default for AgentVisibility {
 
 impl AgentVisibility {
     /// 某平台在用户没配置过时的默认显示。
-    /// Qoder / 妙手 / ZCode 默认只上首页：侧栏和启动页不占位置，但仍可在
-    /// 「管理平台显示」里手动打开。
-    pub fn default_for(provider: &str) -> Self {
-        if matches!(provider, "qoder" | "miaoshou" | "zcode") {
-            Self {
-                sidebar: false,
-                home: true,
-                launch: false,
-            }
-        } else {
-            Self::default()
-        }
+    ///
+    /// 2026-11-29 起**所有平台默认三处全显示**（侧栏 / 首页 / 启动页蛋）：
+    /// 新装软件应该能一眼看到自己装了哪些客户端。以前 Qoder / 妙手 / ZCode
+    /// 默认只上首页，容易让人以为「平台没被识别到」。想收起来在
+    /// 「管理平台显示」里关，隐藏只影响展示，不影响签到与同步。
+    pub fn default_for(_provider: &str) -> Self {
+        Self::default()
     }
 }
 
@@ -508,30 +503,53 @@ mod tests {
     #[test]
     fn 显示开关按平台取默认且旧配置兼容() {
         let cfg = AppConfig::default();
-        // 核心三平台：侧栏 / 首页 / 启动页都显示
-        assert_eq!(
-            cfg.visibility_of("workbuddy"),
-            AgentVisibility { sidebar: true, home: true, launch: true }
-        );
-        // Qoder / 妙手 / ZCode：默认只上首页
-        for id in ["qoder", "miaoshou", "zcode"] {
+        // 2026-11-29 起：所有平台默认三处全显示（首页 / 侧栏 / 启动页蛋）
+        for id in [
+            "workbuddy",
+            "minimax",
+            "trae",
+            "codearts",
+            "doubao",
+            "zcode",
+            "qoder",
+            "miaoshou",
+        ] {
             assert_eq!(
                 cfg.visibility_of(id),
-                AgentVisibility { sidebar: false, home: true, launch: false }
+                AgentVisibility { sidebar: true, home: true, launch: true },
+                "{id} 默认应当三处都显示"
             );
         }
         let old: AppConfig = serde_json::from_str(
             r#"{"scheduler":{"enabled":true,"syncEnabled":true,"agents":{}}}"#,
         )
         .unwrap();
-        assert!(!old.visibility_of("qoder").sidebar);
+        assert!(old.visibility_of("qoder").sidebar);
         assert!(old.visibility_of("qoder").home);
-        assert!(!old.visibility_of("qoder").launch);
+        assert!(old.visibility_of("qoder").launch);
         // 只写一个字段时其余保持结构默认显示（整条配置由用户显式写入）
         let partial: AgentVisibility = serde_json::from_str(r#"{"sidebar":false}"#).unwrap();
         assert!(!partial.sidebar);
         assert!(partial.home);
         assert!(partial.launch);
+    }
+
+    #[test]
+    fn 自动签到的平台默认开启且时间窗合法() {
+        // 「自动签到」档位的平台：默认就该是开启的，且时间窗必须落在活动刷新之后
+        for id in ["workbuddy", "minimax", "trae", "codearts"] {
+            let sched = AgentScheduleConfig::default_for(id);
+            assert!(sched.enabled, "{id} 默认应开启自动签到");
+            assert!(sched.is_valid(), "{id} 默认时间窗不合法");
+        }
+        // 其余平台也保留「开启」默认值，只是档位不同（手动 / 仅查看额度）
+        for id in ["qoder", "doubao", "zcode", "miaoshou"] {
+            assert!(AgentScheduleConfig::default_for(id).enabled);
+        }
+        // 总闸与自动同步默认开
+        let cfg = SchedulerConfig::default();
+        assert!(cfg.enabled && cfg.sync_enabled);
+        assert!(cfg.agent("codearts").enabled, "没有配置条目时取平台默认（开启）");
     }
 
     #[test]

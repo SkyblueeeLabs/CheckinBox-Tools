@@ -355,20 +355,13 @@ export interface AgentVisibility {
   launch: boolean;
 }
 
-/** 默认只上首页的平台：侧栏和启动页不占位置，仍可在显示管理里手动打开 */
-export const HOME_ONLY_AGENTS: ReadonlySet<string> = new Set([
-  "qoder",
-  "miaoshou",
-  "zcode",
-]);
-
-/** 用户没配置过时的默认显示（与后端 AgentVisibility::default_for 保持一致） */
-export function defaultAgentVisibility(providerId: string): AgentVisibility {
-  const homeOnly = HOME_ONLY_AGENTS.has(providerId);
+/** 用户没配置过时的默认显示：所有平台在首页、侧栏、启动页封面都显示
+ *  （与后端 AgentVisibility::default_for 保持一致）。想收起来可以在「管理平台显示」里关。 */
+export function defaultAgentVisibility(_providerId: string): AgentVisibility {
   return {
-    sidebar: !homeOnly,
+    sidebar: true,
     home: true,
-    launch: !homeOnly,
+    launch: true,
   };
 }
 

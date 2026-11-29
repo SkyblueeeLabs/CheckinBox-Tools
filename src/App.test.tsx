@@ -197,7 +197,7 @@ describe("桌面窗口", () => {
     expect(vi.mocked(invoke).mock.calls.filter(([command]) => command === "switch_client_account")).toHaveLength(2);
   });
 
-  it("Qoder / ZCode 默认只在首页；从菜单打开侧栏、隐藏首页都会落盘", async () => {
+  it("所有平台默认三处都显示；从菜单关掉某个显示会落盘", async () => {
     const ov: Overview = {
       ...overview,
       providers: [
@@ -246,24 +246,24 @@ describe("桌面窗口", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: /进入 CheckinBox/ }));
     expect(await screen.findByRole("button", { name: "一键全部签到" })).toBeEnabled();
-    // 默认只上首页：首页两张卡，侧栏没有这两个平台
+    // 默认全显示：首页两张卡，侧栏两个平台也都在
     expect(document.querySelectorAll(".dash-agent")).toHaveLength(2);
-    expect(document.querySelector(".sidebar-list")?.textContent).not.toContain("Qoder CN");
-    expect(document.querySelector(".sidebar-list")?.textContent).not.toContain("ZCode");
+    expect(document.querySelector(".sidebar-list")?.textContent).toContain("Qoder CN");
+    expect(document.querySelector(".sidebar-list")?.textContent).toContain("ZCode");
 
     fireEvent.click(screen.getByRole("button", { name: "管理平台显示" }));
     const menu = screen.getByRole("dialog", { name: "平台显示管理" });
     fireEvent.click(within(menu).getByRole("checkbox", { name: "Qoder CN 在侧栏显示" }));
     await waitFor(() =>
-      expect(document.querySelector(".sidebar-list")?.textContent).toContain("Qoder CN")
+      expect(document.querySelector(".sidebar-list")?.textContent).not.toContain("Qoder CN")
     );
-    // 打开侧栏时首页卡片不受影响
+    // 关侧栏不影响首页卡片
     expect(document.querySelectorAll(".dash-agent")).toHaveLength(2);
 
     fireEvent.click(within(menu).getByRole("checkbox", { name: "ZCode 在首页显示" }));
     await waitFor(() => expect(document.querySelectorAll(".dash-agent")).toHaveLength(1));
     expect(invoke).toHaveBeenCalledWith("set_agent_visibility", {
-      providerId: "qoder", sidebar: true, home: null, launch: null,
+      providerId: "qoder", sidebar: false, home: null, launch: null,
     });
     expect(invoke).toHaveBeenCalledWith("set_agent_visibility", {
       providerId: "zcode", sidebar: null, home: false, launch: null,
