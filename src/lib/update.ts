@@ -1,4 +1,5 @@
-export const RELEASE_REPO = "SkyblueeeLabs/CheckinBox-Tools";
+// 国内镜像仓库（Gitee）：清单在 update 分支，安装包按版本放在 Release 附件
+export const GITEE_REPO = "skyblueee_1024/CheckinBox-Tools";
 
 export function compareVersions(left: string, right: string): number {
   const parse = (value: string) =>
@@ -27,11 +28,12 @@ export function isVersionNewer(candidate: string, current: string): boolean {
 }
 
 export function releasePageUrl(): string {
-  return `https://github.com/${RELEASE_REPO}/releases/latest`;
+  // 国内用户打不开 GitHub Release 页，手动下载统一走 Gitee 镜像
+  return `https://gitee.com/${GITEE_REPO}/releases`;
 }
 
 export function portableDownloadUrl(version: string): string {
-  return `https://github.com/${RELEASE_REPO}/releases/download/v${version}/CheckinBox_${version}_portable.exe`;
+  return `https://gitee.com/${GITEE_REPO}/releases/download/v${version}/CheckinBox_${version}_portable.exe`;
 }
 
 export function updateInstallKindLabel(kind: "nsis" | "msi" | "portable"): string {

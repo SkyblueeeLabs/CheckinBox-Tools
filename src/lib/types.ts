@@ -389,9 +389,14 @@ export interface LiveFreeModels {
   error: string | null;
 }
 
+/** 更新源：自动（国内镜像优先、GitHub 兜底）/ 仅国内镜像 / 仅 GitHub */
+export type UpdateSource = "auto" | "gitee" | "github";
+
 export interface UpdateConfig {
   autoCheck?: boolean;
   checkIntervalHours?: number;
+  /** 更新源；缺省按 auto 处理 */
+  source?: UpdateSource;
   skippedVersion?: string;
   lastCheckAt?: number;
   lastRunVersion?: string;
@@ -402,11 +407,22 @@ export interface UpdateConfig {
 export interface UpdateConfigPatch {
   autoCheck?: boolean;
   checkIntervalHours?: number;
+  source?: UpdateSource;
   skippedVersion?: string;
   lastCheckAt?: number;
   lastRunVersion?: string;
   pendingNotesVersion?: string;
   pendingNotes?: string;
+}
+
+/** 后端 check_update 的返回：与插件 check 的 metadata 同构，可直接 new Update(...) */
+export interface UpdateMetadata {
+  rid: number;
+  currentVersion: string;
+  version: string;
+  date?: string;
+  body?: string;
+  rawJson: Record<string, unknown>;
 }
 
 export interface OldInstallInfo {

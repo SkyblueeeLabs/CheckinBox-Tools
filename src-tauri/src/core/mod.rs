@@ -21,4 +21,5 @@ pub mod quota_history;
 pub mod scheduler;
 pub mod store;
 pub mod tz;
+pub mod updater;
 pub mod wb_session;

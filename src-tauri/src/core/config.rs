@@ -195,6 +195,9 @@ pub struct UpdateConfig {
     /// 自动检查间隔（小时，默认 6）
     #[serde(default = "default_update_interval_hours")]
     pub check_interval_hours: u64,
+    /// 更新源：`auto`（Gitee 优先，GitHub 兜底）/ `gitee` / `github`
+    #[serde(default = "default_update_source")]
+    pub source: String,
     /// 用户选择跳过的版本
     #[serde(default)]
     pub skipped_version: String,
@@ -215,11 +218,16 @@ fn default_update_interval_hours() -> u64 {
     6
 }
 
+fn default_update_source() -> String {
+    "auto".to_string()
+}
+
 impl Default for UpdateConfig {
     fn default() -> Self {
         Self {
             auto_check: true,
             check_interval_hours: default_update_interval_hours(),
+            source: default_update_source(),
             skipped_version: String::new(),
             last_check_at: 0,
             last_run_version: String::new(),
@@ -235,6 +243,7 @@ impl Default for UpdateConfig {
 pub struct UpdateConfigPatch {
     pub auto_check: Option<bool>,
     pub check_interval_hours: Option<u64>,
+    pub source: Option<String>,
     pub skipped_version: Option<String>,
     pub last_check_at: Option<i64>,
     pub last_run_version: Option<String>,
@@ -249,6 +258,12 @@ impl UpdateConfig {
         }
         if let Some(value) = patch.check_interval_hours {
             self.check_interval_hours = value.max(1);
+        }
+        if let Some(value) = &patch.source {
+            let normalized = value.trim().to_ascii_lowercase();
+            if matches!(normalized.as_str(), "auto" | "gitee" | "github") {
+                self.source = normalized;
+            }
         }
         if let Some(value) = &patch.skipped_version {
             self.skipped_version = value.clone();

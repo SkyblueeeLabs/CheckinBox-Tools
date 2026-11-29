@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
-import type { AppConfig, CloseAction, Overview } from "../lib/types";
+import type { AppConfig, CloseAction, Overview, UpdateSource } from "../lib/types";
 import { updateInstallKindLabel } from "../lib/update";
 import TimeInput from "./TimeInput";
 import BackupPanel from "./BackupPanel";
@@ -82,10 +82,12 @@ interface Props {
   currentVersion?: string;
   updateChecking?: boolean;
   updateAutoCheck?: boolean;
+  updateSource?: UpdateSource;
   updateSkippedVersion?: string;
   updateLastCheckAt?: number;
   installKind?: "nsis" | "msi" | "portable" | null;
   onUpdateAutoCheck?: (enabled: boolean) => void;
+  onUpdateSourceChange?: (source: UpdateSource) => void;
   onCheckUpdate?: () => void;
   onClearSkippedVersion?: () => void;
   onRefreshInterval: (providerId: string, minutes: number) => void;
@@ -123,10 +125,12 @@ export default function SettingsPanel({
   currentVersion,
   updateChecking,
   updateAutoCheck,
+  updateSource,
   updateSkippedVersion,
   updateLastCheckAt,
   installKind,
   onUpdateAutoCheck,
+  onUpdateSourceChange,
   onCheckUpdate,
   onClearSkippedVersion,
   onRefreshInterval,
@@ -473,7 +477,7 @@ export default function SettingsPanel({
             <div className="set-row-label">
               <span className="set-row-title">自动检查更新</span>
               <span className="set-row-desc">
-                启动后自动检查，之后按间隔检查；默认开启。
+                启动 1 分钟后自动检查一次，之后按间隔（默认 6 小时）检查；默认开启。
               </span>
             </div>
             <div className="set-row-control">
@@ -486,6 +490,28 @@ export default function SettingsPanel({
                 />
                 <span>{autoCheck ? "已开启" : "已关闭"}</span>
               </label>
+            </div>
+          </div>
+          <div className="set-row">
+            <div className="set-row-label">
+              <span className="set-row-title">更新源</span>
+              <span className="set-row-desc">
+                自动：国内镜像（Gitee）优先，失败回退 GitHub；强制档位失败后不再回退，便于排查。
+              </span>
+            </div>
+            <div className="set-row-control">
+              <select
+                className="set-select"
+                aria-label="更新源"
+                value={updateSource ?? "auto"}
+                onChange={(e) =>
+                  onUpdateSourceChange?.(e.target.value as UpdateSource)
+                }
+              >
+                <option value="auto">自动（推荐）</option>
+                <option value="gitee">国内镜像（Gitee）</option>
+                <option value="github">GitHub</option>
+              </select>
             </div>
           </div>
           <div className="set-row">

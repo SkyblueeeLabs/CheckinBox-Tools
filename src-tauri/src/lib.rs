@@ -79,6 +79,7 @@ pub fn run() {
             commands::set_sync_enabled,
             commands::set_catch_up_missed_window,
             commands::patch_update_config,
+            commands::check_update,
             commands::get_install_info,
             commands::set_refresh_interval,
             commands::set_ui_refresh_interval,

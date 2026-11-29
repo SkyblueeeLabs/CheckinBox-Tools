@@ -102,6 +102,8 @@ export const api = {
     invoke<AppConfig>("set_catch_up_missed_window", { enabled }),
   patchUpdateConfig: (patch: import("./types").UpdateConfigPatch) =>
     invoke<AppConfig>("patch_update_config", { patch }),
+  checkUpdate: (source: import("./types").UpdateSource) =>
+    invoke<import("./types").UpdateMetadata | null>("check_update", { source }),
   getInstallInfo: () => invoke<import("./types").InstallInfo>("get_install_info"),
   setRefreshInterval: (providerId: string, minutes: number) =>
     invoke<AppConfig>("set_refresh_interval", { providerId, minutes }),

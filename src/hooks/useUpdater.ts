@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
-import { check, type DownloadEvent, type Update } from "@tauri-apps/plugin-updater";
+import { Update, type DownloadEvent } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { api } from "../lib/api";
 import type { AppConfig, InstallInfo, UpdateConfigPatch } from "../lib/types";
@@ -14,6 +14,11 @@ import {
 import type { AvailableUpdate, UpdateActionState } from "../components/UpdateDialog";
 
 type NoticeKind = "ok" | "warn" | "err";
+
+/** 启动后多久做第一次自动检查：每次进程启动只做一次，不受检查间隔限制 */
+const STARTUP_CHECK_DELAY_MS = 60_000;
+/** 长时间挂机时的心跳：每 30 分钟判断一次是否已经到了检查间隔 */
+const AUTO_CHECK_TICK_MS = 30 * 60 * 1000;
 
 export interface VersionJumpInfo {
   version: string;
@@ -129,12 +134,19 @@ export function useUpdater(
       setChecking(true);
       setError("");
       try {
-        const result = await check({ timeout: 30_000 });
-        if (!result) {
+        // 走自定义命令：插件不支持运行时选更新源
+        const metadata = await api.checkUpdate(
+          configRef.current?.update?.source ?? "auto"
+        );
+        if (!metadata) {
           if (manual) notifyRef.current("ok", "已是最新版本");
           await patchConfig({ lastCheckAt: Math.floor(Date.now() / 1000) });
           return;
         }
+
+        // 后端返回的 metadata 与插件 check 同构，直接还原成 Update 实例，
+        // 后续 downloadAndInstall 仍走插件原生逻辑（签名校验 + 进度事件）
+        const result = new Update(metadata);
 
         pluginUpdateRef.current = result;
         const dto: AvailableUpdate = {
@@ -179,23 +191,31 @@ export function useUpdater(
     [patchConfig]
   );
 
+  // 自动检查更新分两条路径：
+  // 1) 启动检查：进程启动 1 分钟后必查一次，不看上次检查时间 —— 新版本发布后
+  //    重开软件就能发现，不必等满 6 小时间隔（原来的 20 秒 + 间隔闸门会漏掉）；
+  // 2) 挂机心跳：每 30 分钟判断一次是否到了 checkIntervalHours（默认 6 小时）。
+  const autoCheckEnabled = config?.update?.autoCheck !== false;
   useEffect(() => {
-    if (!config || !isTauriRuntime()) return;
-    if (config.update?.autoCheck === false) return;
-    if (!shouldAutoCheck(config.update?.lastCheckAt, config.update?.checkIntervalHours)) {
-      return;
-    }
-    const timer = window.setTimeout(() => {
+    if (!isTauriRuntime() || !autoCheckEnabled) return;
+
+    const startup = window.setTimeout(() => {
       void checkNow(false);
-    }, 20_000);
-    return () => window.clearTimeout(timer);
-  }, [
-    checkNow,
-    config,
-    config?.update?.autoCheck,
-    config?.update?.checkIntervalHours,
-    config?.update?.lastCheckAt,
-  ]);
+    }, STARTUP_CHECK_DELAY_MS);
+
+    const tick = window.setInterval(() => {
+      const updateConfig = configRef.current?.update;
+      if (!shouldAutoCheck(updateConfig?.lastCheckAt, updateConfig?.checkIntervalHours)) {
+        return;
+      }
+      void checkNow(false);
+    }, AUTO_CHECK_TICK_MS);
+
+    return () => {
+      window.clearTimeout(startup);
+      window.clearInterval(tick);
+    };
+  }, [autoCheckEnabled, checkNow]);
 
   const startUpdate = useCallback(async () => {
     const pluginUpdate = pluginUpdateRef.current;
@@ -292,6 +312,17 @@ export function useUpdater(
     [patchConfig]
   );
 
+  const setSource = useCallback(
+    async (source: "auto" | "gitee" | "github") => {
+      try {
+        await patchConfig({ source });
+      } catch (reason) {
+        notifyRef.current("err", `保存更新源失败：${String(reason)}`);
+      }
+    },
+    [patchConfig]
+  );
+
   const openDialog = useCallback(() => {
     if (update) setDialogOpen(true);
   }, [update]);
@@ -337,12 +368,14 @@ export function useUpdater(
     clearSkippedVersion,
     manualDownload,
     setAutoCheck,
+    setSource,
     openDialog,
     closeDialog,
     dismissMigration,
     dismissVersionJump,
     skippedVersion: config?.update?.skippedVersion ?? "",
     autoCheck: config?.update?.autoCheck !== false,
+    updateSource: config?.update?.source ?? "auto",
     lastCheckAt: config?.update?.lastCheckAt ?? 0,
   };
 }

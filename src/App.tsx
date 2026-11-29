@@ -1129,6 +1129,8 @@ export default function App() {
         visibility={config.agentVisibility}
         onVisibilityChange={patchVisibility}
         version={updater.currentVersion}
+        updateChecking={updater.checking}
+        onCheckUpdate={() => void updater.checkNow(true)}
         updateNotice={
           updater.action === "ready" && updater.update
             ? {
@@ -1302,10 +1304,12 @@ export default function App() {
             currentVersion={updater.currentVersion}
             updateChecking={updater.checking}
             updateAutoCheck={updater.autoCheck}
+            updateSource={updater.updateSource}
             updateSkippedVersion={updater.skippedVersion}
             updateLastCheckAt={updater.lastCheckAt}
             installKind={updater.installInfo?.installKind ?? null}
             onUpdateAutoCheck={(enabled) => void updater.setAutoCheck(enabled)}
+            onUpdateSourceChange={(source) => void updater.setSource(source)}
             onCheckUpdate={() => void updater.checkNow(true)}
             onClearSkippedVersion={() => void updater.clearSkippedVersion()}
             onRefreshInterval={patchRefreshInterval}

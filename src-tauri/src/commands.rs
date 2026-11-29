@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use chrono::TimeZone;
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State, Webview};
 
 use crate::core::config::{AppConfig, CloseAction};
 use crate::core::launcher;
@@ -1952,6 +1952,17 @@ pub async fn patch_update_config(
         config.update.apply_patch(&patch);
         Ok(())
     })
+}
+
+/// 按用户选择的更新源检查更新。
+///
+/// 插件本身不支持运行时传 endpoints，这里走 `core::updater` 自己构建。
+#[tauri::command]
+pub async fn check_update(
+    webview: Webview,
+    source: String,
+) -> Result<Option<crate::core::updater::UpdateMetadata>, String> {
+    crate::core::updater::check(webview, crate::core::updater::UpdateSource::parse(&source)).await
 }
 
 #[derive(Debug, Clone, Serialize)]

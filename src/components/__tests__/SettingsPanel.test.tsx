@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import SettingsPanel from "../SettingsPanel";
 import { api } from "../../lib/api";
-import type { AppConfig, Overview } from "../../lib/types";
+import type { AppConfig, Overview, UpdateSource } from "../../lib/types";
 
 vi.mock("../../lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../lib/api")>();
@@ -66,7 +66,9 @@ function renderSettings(
   onCloseAction: (action: "ask" | "tray" | "exit") => void = noop,
   onNotificationsEnabled: (enabled: boolean) => void = noop,
   onUiRefreshInterval: (seconds: number) => void = noop,
-  onCatchUpMissedWindow: (enabled: boolean) => void = noop
+  onCatchUpMissedWindow: (enabled: boolean) => void = noop,
+  updateSource: UpdateSource = "auto",
+  onUpdateSourceChange: (source: UpdateSource) => void = noop
 ) {
   return render(
     <SettingsPanel
@@ -77,6 +79,8 @@ function renderSettings(
       onSchedulerEnabled={noop}
       onSyncEnabled={noop}
       onCatchUpMissedWindow={onCatchUpMissedWindow}
+      updateSource={updateSource}
+      onUpdateSourceChange={onUpdateSourceChange}
       onRefreshInterval={noop}
       onUiRefreshInterval={onUiRefreshInterval}
       onScheduleChange={noop}
@@ -163,6 +167,19 @@ describe("SettingsPanel（设置页 tab）", () => {
 
     fireEvent.click(toggle);
     expect(onNotificationsEnabled).toHaveBeenCalledWith(false);
+  });
+
+  it("「软件更新」里可切换更新源，默认自动", () => {
+    const onSource = vi.fn();
+    renderSettings(noop, noop, noop, noop, "auto", onSource);
+
+    fireEvent.click(screen.getByRole("button", { name: /软件更新/ }));
+
+    const select = screen.getByRole("combobox", { name: "更新源" });
+    expect(select).toHaveValue("auto");
+
+    fireEvent.change(select, { target: { value: "gitee" } });
+    expect(onSource).toHaveBeenCalledWith("gitee");
   });
 
   it("界面自动刷新间隔：预设直接生效，可关闭，自定义秒数钳制到 10–3600", () => {

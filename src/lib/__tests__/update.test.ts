@@ -25,9 +25,11 @@ describe("自动更新工具", () => {
   });
 
   it("更新下载地址与安装形态文案", () => {
-    expect(releasePageUrl()).toContain("SkyblueeeLabs/CheckinBox-Tools/releases/latest");
-    expect(portableDownloadUrl("0.2.0")).toContain(
-      "CheckinBox_0.2.0_portable.exe"
+    expect(releasePageUrl()).toBe(
+      "https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases"
+    );
+    expect(portableDownloadUrl("0.2.0")).toBe(
+      "https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases/download/v0.2.0/CheckinBox_0.2.0_portable.exe"
     );
     expect(updateInstallKindLabel("nsis")).toBe("安装版");
     expect(updateInstallKindLabel("msi")).toBe("MSI 版");
