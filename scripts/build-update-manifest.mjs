@@ -31,6 +31,8 @@ const assetsDir = path.resolve(required(args, "assets-dir"));
 const notesFile = path.resolve(required(args, "notes-file"));
 const publishedAt = required(args, "published-at");
 const output = path.resolve(args.output || "latest.json");
+/// 国内镜像清单：资产 URL 换成镜像源前缀（如 Gitee Release 下载地址）
+const assetBaseUrl = (args["asset-base-url"] || "").replace(/\/+$/, "");
 
 const files = fs.readdirSync(assetsDir);
 const versionTag = version.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -61,7 +63,9 @@ const readSignature = (asset) => {
 };
 
 const assetUrl = (asset) =>
-  `https://github.com/${repo}/releases/download/v${version}/${encodeURIComponent(asset)}`;
+  assetBaseUrl
+    ? `${assetBaseUrl}/${encodeURIComponent(asset)}`
+    : `https://github.com/${repo}/releases/download/v${version}/${encodeURIComponent(asset)}`;
 
 const platforms = {
   "windows-x86_64": {
