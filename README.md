@@ -12,6 +12,9 @@
 > **直接下载**：[GitHub Releases](https://github.com/SkyblueeeLabs/CheckinBox-Tools/releases/latest) ·
 > [Gitee 国内镜像](https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases) ——
 > Windows 安装包、MSI 和免安装便携版。想从源码构建或参与开发，见[从源码构建](#从源码构建开发者)。
+>
+> **主仓库在 GitHub**：开发、Issue、PR 都走 GitHub。Gitee 仓库只是**国内下载 / 自动更新镜像**
+> （由 CI 单向强制同步，不接受 PR）；国内网络打不开 GitHub 时，用上面的 Gitee 镜像或官网镜像站下载。
 
 ![启动页：赛博孵化舱](docs/images/launch.png)
 
@@ -162,6 +165,7 @@
 - **便携版 / MSI 版**：不自动安装，会提示下载新版；账号和配置不会丢。
 - **从 v0.2.4 及更早版本升级**：这些版本没有多源能力，国内无代理时收不到 v0.2.5，需要从 [Gitee 镜像](https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases) 手动下载一次新版；装上 v0.2.5 后，后续版本可自动更新。
 - **维护者发版**：先更新 `CHANGELOG.md` 对应版本段落，再打 `v<version>` tag。Release workflow 会生成 `latest.json`，并自动把 master 与 tag 强制同步到 Gitee（镜像仓库是单向的）、创建 Release、更新 `update` 分支的 `latest-cn.json`；镜像同步成功后才公开 GitHub Release。
+- **Gitee 镜像**：每次 push 到 master 会由 `Gitee Mirror` workflow 单向强制同步到 Gitee（README、官网、公告都会跟着更新）；Gitee 只读，Issue / PR 请走 GitHub。
 - 更新签名使用 Tauri updater 密钥（GitHub Secrets：`TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`），和 Windows Authenticode 是两套东西。
 - 维护细节见 [docs/auto-update.md](docs/auto-update.md)。
 

@@ -114,6 +114,9 @@ Tauri updater 的 `endpoints` 在 `tauri.conf.json` 里配置、**编译进 exe*
 
 ## 4. 发版流程改动
 
+日常同步：`.github/workflows/gitee-mirror.yml` 在每次 push `master` 时单向强制同步 master，
+README / 官网静态资源 / 公告 JSON 会立刻反映到 Gitee（不碰 `update` 分支与 Release）。
+
 `release.yml` 已加入两步（未配置 `GITEE_TOKEN` 时自动跳过，不影响 GitHub 主发布）：
 
 - `Stage Gitee mirror assets`：把安装包 / `.sig` / MSI / 便携版 / 校验和收拢到 `gitee-assets/`；

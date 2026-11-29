@@ -1,0 +1,44 @@
+name: Gitee Mirror
+
+# 每次 master 有提交就把代码单向同步到 Gitee（只同步 master，不碰 update 分支与 Release）。
+# 这样 README、官网静态资源、公告 JSON 能及时反映到国内镜像，而不用等下一次发版。
+
+on:
+  push:
+    branches:
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gitee-mirror
+  cancel-in-progress: true
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@v4
+        with:
+          # 浅克隆推送到 Gitee 会被拒绝（shallow update not allowed）
+          fetch-depth: 0
+
+      - name: Push master to Gitee
+        shell: bash
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          GITEE_OWNER: ${{ secrets.GITEE_OWNER }}
+          GITEE_REPO: ${{ secrets.GITEE_REPO }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GITEE_TOKEN}" ]; then
+            echo "未配置 GITEE_TOKEN，跳过 Gitee 镜像同步"
+            exit 0
+          fi
+          OWNER="${GITEE_OWNER:-skyblueee_1024}"
+          REPO="${GITEE_REPO:-CheckinBox-Tools}"
+          git remote add gitee "https://${OWNER}:${GITEE_TOKEN}@gitee.com/${OWNER}/${REPO}.git"
+          git push --force gitee "HEAD:master"
