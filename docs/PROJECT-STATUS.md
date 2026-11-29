@@ -12,9 +12,9 @@
 - **是什么**：Windows 桌面工具（Tauri 2 + React 18 + Rust），把本机已登录的 AI 编程客户端
   接进来，统一看积分 + 按平台自己的活动刷新时刻自动签到 + 看流水和趋势。
 - **现在能跑**：**8 个平台**接入完成 —— 自动签到：WorkBuddy、MiniMax Code、Trae CN、
-  CodeArts（华为码道）；需手动领取（只展示 + 提醒）：豆包、ZCode；仅查看额度：
-  Qoder CN、妙手。账号接入 / 签到 / 积分 / 趋势 / 流水全部打通，能出独立 exe 和
-  NSIS/MSI 安装包。
+  CodeArts（华为码道）、Qoder CN（排在自动签到区最后，免费老用户已停发但新注册 / 付费
+  用户每日可领）；需手动领取（只展示 + 提醒）：豆包、ZCode；仅查看额度：妙手。
+  账号接入 / 签到 / 积分 / 趋势 / 流水全部打通，能出独立 exe 和 NSIS/MSI 安装包。
 - **未发版改动（2026-11-28~29，已本地提交、未 push）**：CodeArts（华为码道）整条接入
   （自动领每日 50 积分 + 积分套餐余额 + 登录态自动续期 + 改名与图标）；ZCode 多账号、
   周末福利探测、多模型额度；文档与官网截图按三区分组刷新。见 §9 顶部。
@@ -31,9 +31,10 @@
 ## 2. 定位与边界
 
 **做**：本机客户端的登录态复用、每日领取、积分/趋势展示、自动调度、签到流水、
-客户端换号、系统托盘常驻。当前 **8 个平台**接入（自动签到 4：WorkBuddy / MiniMax /
-Trae CN / CodeArts（华为码道）；需手动领取 2：豆包 / ZCode；仅查看额度 2：Qoder CN / 妙手），
-按「能不能自动领」三区分组展示；自动更新（NSIS 安装版，2026-11-18 接入）。
+客户端换号、系统托盘常驻。当前 **8 个平台**接入（自动签到 5：WorkBuddy / MiniMax /
+Trae CN / CodeArts（华为码道）/ Qoder CN（排最后）；需手动领取 2：豆包 / ZCode；
+仅查看额度 1：妙手），按「能不能自动领」三区分组展示；自动更新（NSIS 安装版，
+2026-11-18 接入）。
 
 **不做**（刻意的）：
 
@@ -524,6 +525,9 @@ refreshTokenExpiresAt, user:{id,name,email,phone,avatarUrl}, authenticationConte
   与前端 `defaultAgentVisibility` 都不再对 Qoder / 妙手 / ZCode 做「只上首页」特例；
   「自动签到」档位的平台默认开启（`AgentScheduleConfig::default_for` 一直是 true，
   这次补了单测钉住）。已有用户的自定义显示配置不受影响。
+- Qoder CN 归到**自动签到区最后一位**（`default_agent_order` 固定顺序：workbuddy /
+  minimax / trae / codearts / qoder / doubao / zcode / miaoshou）：免费老用户 2026-11-19
+  起停发每日积分，但新注册 / 付费用户仍每天可领，所以能力上仍是 `ClaimMode::Auto`。
 - 剩下没提交的：`site-qoder/`（部署产物）与 `.agent-kernel/`、`.screenshots/`（临时产物）。
 
 **待用户决策**

@@ -290,6 +290,7 @@ pub struct AppConfig {
     pub alert_thresholds: BTreeMap<String, u32>,
     /// 侧栏 agent 的显示顺序（拖拽调序后落盘）。
     /// 没列出的平台排在最后（按注册顺序）。
+    /// 默认值按「自动签到 → 需手动领取 → 仅查看额度」排好，见 `default_agent_order`。
     #[serde(default)]
     pub agent_order: Vec<String>,
     /// 关闭主窗口时的行为（默认每次询问）。
@@ -319,6 +320,26 @@ fn default_ui_refresh_seconds() -> u32 {
     45
 }
 
+/// 默认平台顺序：按三区分组排好，免得新装软件里三个区互相穿插。
+///
+/// 自动签到区里 **Qoder CN 排在最后**：体验版（免费）用户 2026-11-19 起没有每日
+/// 签到了，但新注册用户和付费用户仍每天可领，所以它仍在自动签到档，只是放末尾。
+fn default_agent_order() -> Vec<String> {
+    [
+        "workbuddy",
+        "minimax",
+        "trae",
+        "codearts",
+        "qoder",
+        "doubao",
+        "zcode",
+        "miaoshou",
+    ]
+    .iter()
+    .map(|id| id.to_string())
+    .collect()
+}
+
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
@@ -327,7 +348,7 @@ impl Default for AppConfig {
             active_accounts: BTreeMap::new(),
             client_paths: BTreeMap::new(),
             alert_thresholds: BTreeMap::new(),
-            agent_order: Vec::new(),
+            agent_order: default_agent_order(),
             close_action: CloseAction::default(),
             notifications_enabled: true,
             ui_refresh_seconds: default_ui_refresh_seconds(),
@@ -442,6 +463,32 @@ mod tests {
         cfg.agent_order = vec!["gone".into(), "b".into(), "a".into()];
         let sorted = cfg.sort_provider_ids(vec!["a".into(), "b".into()]);
         assert_eq!(sorted, vec!["b", "a"]);
+    }
+
+    #[test]
+    fn 默认顺序按三区排且自动签到里Qoder在末尾() {
+        let cfg = AppConfig::default();
+        let order = cfg.sort_provider_ids(
+            [
+                "workbuddy", "minimax", "trae", "doubao", "qoder", "miaoshou", "zcode",
+                "codearts",
+            ]
+            .iter()
+            .map(|s| s.to_string())
+            .collect(),
+        );
+        assert_eq!(
+            order,
+            vec![
+                "workbuddy", "minimax", "trae", "codearts", "qoder", "doubao", "zcode",
+                "miaoshou"
+            ]
+        );
+        let pos = |id: &str| order.iter().position(|x| x == id).unwrap();
+        // 自动签到区里 Qoder 排最后（免费用户没每日签到，付费 / 新用户有），
+        // 但仍排在「需手动领取」之前。
+        assert!(pos("qoder") > pos("codearts"));
+        assert!(pos("qoder") < pos("doubao"));
     }
 
     #[test]
