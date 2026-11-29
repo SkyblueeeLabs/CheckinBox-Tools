@@ -11,6 +11,7 @@
 
 ### 修复
 
+- 修复 WorkBuddy「换号同步聊天记录」在 NTFS 目录联接（junction）下失败：Windows 的 `FileType::is_symlink()` 会把 junction 和真符号链接都判成链接，之前一律拒绝，导致用 junction 把多个账号的会话目录指到同一物理目录（Windows 上共享会话的常规做法）时，切号在同步阶段直接中断、或静默跳过合并。现在按 reparse tag 区分：junction 放行并按普通目录处理（递归加深度兜底），只拒绝真符号链接，读取 tag 失败按链接处理（fail-closed）。同类问题见 cockpit-tools #3159。
 - 修复 ZCode 探测不到周末福利：WEEKEND BUILD 这类限时活动只在营销位接口 `marketing/touch` 下发，`billing/preview` 永远是空的。现在每轮状态查询会先看营销位，命中带 `zcode_plan` 的横幅/弹窗就标「可领取」并推送提醒（用 `billing/balance` 交叉验证是否已领，避免领完还常驻提醒）。
 - 修复 ZCode 可领取活动探测：客户端已升级到 4.0.0，而适配器还写死 3.17.2；并且 `billing/preview` 只认四段版本号（`4.0.0.x`），传三段时服务端返回 `{"code":0}` 且没有 `data` 字段，被当成了「没有可领」。请求头同时补齐客户端同款（`X-Device-Mid`、时区、`X-Title`），缺 device-mid 会直接 400。
 - 修复 ZCode 多模型套餐的额度显示：之前只取第一个 entitlement 的模型名，Start Plan（GLM-5.4 300 万 + GLM-5.3-Flash 500 万）会被显示成单个模型；现在状态、汇总文案与每条发放批次都按模型分别展示。

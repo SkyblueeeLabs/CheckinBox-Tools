@@ -26,6 +26,8 @@
 //!   * 归档用 staging + rename（旧归档先改名让位再删），回填失败自动把现场移回，
 //!     进程任何时刻被强杀，旧数据或新数据总有一份完整存在；
 //!   * uid/账号 id 拼路径前做安全校验（单级路径，拒绝 `..`、分隔符、符号链接）；
+//!     目录联接（junction）放行 —— 用户常用它把多个账号的会话目录指到同一物理目录
+//!     （见 `is_real_symlink`）；
 //!   * 客户端必须在运行检测不通过（`launcher::is_running`）时拒绝执行。
 
 use anyhow::{anyhow, Result};
@@ -173,20 +175,81 @@ fn validate_path_segment(id: &str) -> Result<()> {
     }
 }
 
-/// 存在即拒绝的符号链接检查（上游同款防护：防目录被链到别处被误写）。
+/// 路径是不是**真符号链接**。
+///
+/// Windows 上 `FileType::is_symlink()` 对目录联接（junction，
+/// `IO_REPARSE_TAG_MOUNT_POINT`）和真符号链接（`IO_REPARSE_TAG_SYMLINK`）都返回
+/// true。而用 junction 把多个账号的会话目录指到同一物理目录、共享本地会话是
+/// Windows 上的常规做法（上游 cockpit-tools #3159 就是把它当攻击拦掉，导致切号
+/// 直接失败）。这里按 reparse tag 区分：
+///
+///   * junction → 放行（当普通目录处理，正常读取/递归）；
+///   * 真符号链接 → 按链接处理（拒绝写入 / 跳过）；
+///   * 其它未知 reparse 点、或读取 tag 失败 → 也按链接处理（fail-closed，宁可不同步）。
+#[cfg(windows)]
+fn is_real_symlink(path: &Path) -> bool {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FindClose, FindFirstFileW, GetFileAttributesW, FILE_ATTRIBUTE_REPARSE_POINT,
+        WIN32_FIND_DATAW,
+    };
+
+    /// 目录联接（junction）。
+    const IO_REPARSE_TAG_MOUNT_POINT: u32 = 0xA000_0003;
+
+    let wide: Vec<u16> = path
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let attrs = unsafe { GetFileAttributesW(wide.as_ptr()) };
+    // 不存在 / 普通文件目录：不是链接
+    if attrs == u32::MAX || attrs & FILE_ATTRIBUTE_REPARSE_POINT == 0 {
+        return false;
+    }
+    let mut data: WIN32_FIND_DATAW = unsafe { std::mem::zeroed() };
+    let handle = unsafe { FindFirstFileW(wide.as_ptr(), &mut data) };
+    if handle.is_null() || handle as isize == -1 {
+        return true; // 探测失败：按链接处理
+    }
+    unsafe { FindClose(handle) };
+    data.dwReserved0 != IO_REPARSE_TAG_MOUNT_POINT
+}
+
+#[cfg(not(windows))]
+fn is_real_symlink(path: &Path) -> bool {
+    std::fs::symlink_metadata(path)
+        .map(|meta| meta.file_type().is_symlink())
+        .unwrap_or(false)
+}
+
+/// 存在即拒绝的真符号链接检查（上游同款防护：防目录被链到别处被误写）。
+/// junction 放行，见 `is_real_symlink`。
 fn reject_symlink(path: &Path) -> Result<()> {
     match std::fs::symlink_metadata(path) {
-        Ok(meta) if meta.file_type().is_symlink() => {
-            Err(anyhow!("拒绝通过符号链接读写：{}", path.display()))
+        Ok(_) => {
+            if is_real_symlink(path) {
+                Err(anyhow!("拒绝通过符号链接读写：{}", path.display()))
+            } else {
+                Ok(())
+            }
         }
-        Ok(_) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(anyhow!("读取路径属性失败 {}: {e}", path.display())),
     }
 }
 
-/// 递归复制目录（跳过符号链接），返回（文件数, 字节数）。
+/// 递归复制目录（跳过真符号链接，跟随 junction），返回（文件数, 字节数）。
 fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(usize, u64)> {
+    copy_dir_inner(src, dst, 0)
+}
+
+fn copy_dir_inner(src: &Path, dst: &Path, depth: usize) -> Result<(usize, u64)> {
+    /// 跟随 junction 后可能成环，给一个足够深的兜底
+    const MAX_DEPTH: usize = 32;
+    if depth > MAX_DEPTH {
+        return Ok((0, 0));
+    }
     ensure_dir(dst)?;
     let mut files = 0usize;
     let mut bytes = 0u64;
@@ -194,12 +257,12 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(usize, u64)> {
         let entry = entry?;
         let path = entry.path();
         let meta = std::fs::symlink_metadata(&path)?;
-        if meta.file_type().is_symlink() {
+        if is_real_symlink(&path) {
             continue;
         }
         let target = dst.join(entry.file_name());
         if meta.is_dir() {
-            let (f, b) = copy_dir_recursive(&path, &target)?;
+            let (f, b) = copy_dir_inner(&path, &target, depth + 1)?;
             files += f;
             bytes += b;
         } else if meta.is_file() {
@@ -696,7 +759,7 @@ fn dir_stats(dir: &Path) -> (usize, u64) {
         let Ok(meta) = std::fs::symlink_metadata(entry.path()) else {
             continue;
         };
-        if meta.file_type().is_symlink() {
+        if is_real_symlink(&entry.path()) {
             continue;
         }
         if meta.is_dir() {
@@ -1081,7 +1144,7 @@ fn merge_uid_history(
     for ide in std::fs::read_dir(&source_outer)? {
         let ide = ide?;
         let ide_meta = std::fs::symlink_metadata(ide.path())?;
-        if !ide_meta.is_dir() || ide_meta.file_type().is_symlink() {
+        if !ide_meta.is_dir() || is_real_symlink(&ide.path()) {
             continue;
         }
         let ide_name = ide.file_name();
@@ -1097,7 +1160,7 @@ fn merge_uid_history(
         for ws in std::fs::read_dir(&source_history)? {
             let ws = ws?;
             let ws_meta = std::fs::symlink_metadata(ws.path())?;
-            if !ws_meta.is_dir() || ws_meta.file_type().is_symlink() {
+            if !ws_meta.is_dir() || is_real_symlink(&ws.path()) {
                 continue;
             }
             let ws_name = ws.file_name();
@@ -1332,7 +1395,7 @@ fn regular_files(root: &Path) -> Result<Vec<(PathBuf, PathBuf)>> {
             let entry = entry?;
             let path = entry.path();
             let meta = std::fs::symlink_metadata(&path)?;
-            if meta.file_type().is_symlink() {
+            if is_real_symlink(&path) {
                 continue;
             }
             if meta.is_dir() {
@@ -1430,6 +1493,53 @@ mod tests {
     fn write_file(path: &Path, content: &[u8]) {
         ensure_dir(path.parent().unwrap()).unwrap();
         std::fs::write(path, content).unwrap();
+    }
+
+    #[test]
+    fn junction放行_普通目录与文件不是链接() {
+        let dir = TempDir::new("link");
+        let plain = dir.0.join("plain");
+        std::fs::create_dir_all(&plain).unwrap();
+        write_file(&plain.join("a.txt"), b"x");
+
+        // 普通目录 / 文件 / 不存在的路径都不算链接
+        assert!(!is_real_symlink(&plain));
+        assert!(!is_real_symlink(&plain.join("a.txt")));
+        assert!(!is_real_symlink(&dir.0.join("missing")));
+        assert!(reject_symlink(&plain).is_ok());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows上junction被放行而真符号链接被拒() {
+        use std::process::Command;
+
+        let dir = TempDir::new("junction");
+        let real = dir.0.join("real");
+        std::fs::create_dir_all(&real).unwrap();
+        write_file(&real.join("sessions.db"), b"data");
+
+        // mklink /J 创建目录联接：不需要管理员权限
+        let junction = dir.0.join("junction");
+        let output = Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&junction)
+            .arg(&real)
+            .output();
+        let created = matches!(&output, Ok(o) if o.status.success());
+        if !created {
+            eprintln!("跳过：本机无法创建 junction（{:?}）", output);
+            return;
+        }
+        assert!(
+            !is_real_symlink(&junction),
+            "junction 不应被当成符号链接（否则用户共享会话目录时切号会直接失败）"
+        );
+        // junction 按目录处理：能读到里面的文件、复制时也会跟随
+        assert!(junction.join("sessions.db").is_file());
+        let copied = dir.0.join("copied");
+        let (files, _) = copy_dir_recursive(&junction, &copied).unwrap();
+        assert_eq!(files, 1, "junction 目录里的文件应当被复制出来");
     }
 
     #[test]

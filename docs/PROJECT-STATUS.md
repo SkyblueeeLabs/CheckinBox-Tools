@@ -319,6 +319,12 @@ refreshTokenExpiresAt, user:{id,name,email,phone,avatarUrl}, authenticationConte
   签到 `POST /v2/billing/meter/daily-checkin`、积分 `POST /v2/billing/meter/get-user-resource`
   （body 带 `PageNumber/PageSize/ProductCode:"p_tcaca"/Status:[0,3]` + 时间范围）、
   刷新 `POST /v2/plugin/auth/token/refresh`（`X-Refresh-Token` 头）。
+- **目录联接（junction）放行**（2026-11-29）：Windows 的 `FileType::is_symlink()` 对
+  junction 和真符号链接都返回 true。用户常用 `mklink /J` 把多个账号的会话目录指到同一
+  物理目录来共享会话；一刀切拒绝会让切号在同步阶段中断，或静默跳过会话合并
+  （cockpit-tools #3159 的根因）。现在 `chat_sync::is_real_symlink` 按 reparse tag 区分：
+  junction 当普通目录处理（复制/递归加 32 层深度兜底），只拒绝真符号链接，读 tag
+  失败按链接兜底（fail-closed）。
 - **两个必须踩对的点**：
   1. **基址跟随账号 domain**（`www.workbuddy.cn` / `www.codebuddy.cn` / 国际版 `.ai`）——
      写死 `.cn` 会让国际版 401；
@@ -783,6 +789,8 @@ e92e542 chore(release): v0.2.3
 8e4b71d feat(codearts): 接入华为码道自动签到、积分余额与登录态续期
 fc64698 docs: 补充 ZCode 与 CodeArts 的福利/接入口径
 4e06274 docs(site): 更新截图与平台口径（含码道、三区分组）
+61c9fd2 feat(defaults): 默认所有平台三处都显示，自动签到档默认开启
+77b22b5 feat(grouping): Qoder CN 归入自动签到区并排在最后
 ```
 
 **参考对象**：Cockpit Tools（调度模型、自动刷新间隔、换凭据换号）、
