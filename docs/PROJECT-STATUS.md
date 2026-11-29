@@ -3,7 +3,7 @@
 > 这份文档面向**接手这个项目的人或 AI**。目标是：读完它 + `README.md`，就能在没有
 > 原作者在场的情况下继续开发、排查、发布。
 >
-> 最后更新：2026-11-12 · 版本 `0.1.0` · 分支 `master`
+> 最后更新：2026-11-29 · 版本 `0.2.3`（未发版的改动见 §9）· 分支 `master`
 
 ---
 
@@ -11,10 +11,13 @@
 
 - **是什么**：Windows 桌面工具（Tauri 2 + React 18 + Rust），把本机已登录的 AI 编程客户端
   接进来，统一看积分 + 按平台自己的活动刷新时刻自动签到 + 看流水和趋势。
-- **现在能跑**：MiniMax Code、Qoder CN、WorkBuddy、妙手 四个平台的「账号接入 / 签到 /
-  积分 / 趋势 / 流水」全部打通；ZCode 为后加，只做「余额展示 + 领取提醒」（**不代领**，
-  领取必须走官方客户端的阿里云验证码，见 §3）；能出独立 exe 和 NSIS/MSI 安装包。
-  （WorkBuddy 为后加：积分已真机验证，换号和聊天同步的端到端待复验，见 §8.3）
+- **现在能跑**：**8 个平台**接入完成 —— 自动签到：WorkBuddy、MiniMax Code、Trae CN、
+  CodeArts（华为码道）；需手动领取（只展示 + 提醒）：豆包、ZCode；仅查看额度：
+  Qoder CN、妙手。账号接入 / 签到 / 积分 / 趋势 / 流水全部打通，能出独立 exe 和
+  NSIS/MSI 安装包。
+- **未发版改动（2026-11-28~29，已本地提交、未 push）**：CodeArts（华为码道）整条接入
+  （自动领每日 50 积分 + 积分套餐余额 + 登录态自动续期 + 改名与图标）；ZCode 多账号、
+  周末福利探测、多模型额度；文档与官网截图按三区分组刷新。见 §9 顶部。
 - **MiniMax 链路已加固**（2026-11-12）：客户端运行态三态守卫、多代备份可回滚、
   设备授权导入锚定登录态路径；人工回归全项通过。设计与实施记录见 `docs/minimax-hardening/`。
 - **最大不确定性**：所有接口都是**客户端内部非公开接口**，没有文档、没有契约、随时可能变。
@@ -28,12 +31,17 @@
 ## 2. 定位与边界
 
 **做**：本机客户端的登录态复用、每日领取、积分/趋势展示、自动调度、签到流水、
-客户端换号、系统托盘常驻。Trae CN 每日签到与积分（2026-11-17 接入）；
-自动更新（NSIS 安装版，2026-11-18 接入）。
+客户端换号、系统托盘常驻。当前 **8 个平台**接入（自动签到 4：WorkBuddy / MiniMax /
+Trae CN / CodeArts（华为码道）；需手动领取 2：豆包 / ZCode；仅查看额度 2：Qoder CN / 妙手），
+按「能不能自动领」三区分组展示；自动更新（NSIS 安装版，2026-11-18 接入）。
 
 **不做**（刻意的）：
 
 - ~~不做 Trae~~ → 2026-11-17 起已接入 Trae CN；多账号与换号在后续阶段补。
+- **不代签豆包**：官方活动页要求前端 SDK 生成风控字段（`710010702`），只展示 + 提醒。
+- **不代领 ZCode**（周末 WEEKEND BUILD / Start Plan 每日额度）：要过阿里云验证码，
+  验证码只在官方客户端渲染进程里生得出来；也**不做**工具内一键切号（见 §8.15）。
+- **不改写码道客户端凭据**：只在它没运行时续期并回写登录文件，换号仍走客户端（见 §6）。
 - 不做「每个账号一份隔离的客户端 userData」—— 那是更大的架构改动（见 `core/launcher.rs` 顶部注释）。
 - 不做云端同步 / 多机共享 —— 凭据 DPAPI 加密天然绑定本机本用户。
 - 自动更新不覆盖便携版/MSI 版：只提示下载新版；只有 NSIS 安装版走自动安装。
@@ -49,8 +57,11 @@
 | Qoder CN：本机客户端导入 / 设备授权 / 活动领取 / 积分 / 真实昵称 / token 自动续期 | ✅ 真机验证 | `providers/qoder.rs` |
 | 妙手：本机导入 / 积分（**无每日签到**） | ✅ 真机验证 | `providers/miaoshou.rs` |
 | WorkBuddy（CodeBuddy）：Cockpit 账号库多账号导入 / 本机客户端导入 / 积分 / 签到（当前账号域未开活动时如实显示） | ✅ 真机验证（4 账号积分正常） | `providers/workbuddy.rs` |
-| ZCode（智谱 Z.ai）：本机导入 / **余额展示 + 领取提醒**。**刻意不代领** —— 每日 3 亿 GLM-5.3-Flash Token 的领取要过阿里云验证码，只有官方客户端的 Electron 渲染进程能生成 | ✅ 真机验证（解密 + 余额/预览接口已通） | `providers/zcode.rs` |
-| ZCode 领取提醒（轮询 `billing/preview`，出现可领取套餐时写入应用内提醒，每天每账号一条） | ✅ 接口已通 | `commands.rs::notify_claim_reminder` |
+| ZCode（智谱 Z.ai）：本机导入 / 多账号池 / **余额展示 + 领取提醒**。**刻意不代领** —— 周末 WEEKEND BUILD 与每日 Start Plan 额度的领取要过阿里云验证码，只有官方客户端的 Electron 渲染进程能生成；切号也用它自带的「设置 → 模型供应商 → Coding Plan → 切换账号」 | ✅ 真机验证（解密 + 余额/预览/营销位接口已通，池内 2 账号各自查额度） | `providers/zcode.rs` |
+| ZCode 领取提醒（每轮先看营销位 `marketing/touch`，命中 `zcode_plan` 才标可领取并用 `billing/balance` 交叉验证；每天每账号一条） | ✅ 接口已通 | `commands.rs::notify_claim_reminder` |
+| 豆包（Doubao）：本机导入（多账号 sessionid）/ 额度与签到状态 / 只展示 + 提醒 | ✅ 真机验证；代签被官方风控固定拦截（`710010702`），已放弃代签 | `providers/doubao.rs` |
+| CodeArts（华为码道，客户端 `CodeArts.exe`）：本机导入（Electron secretStorage）/ 每日 50 积分自动领取 / 积分套餐余额 / 登录态自动续期 | ✅ 真机验证（`可领取 → +50 → 今日已签到`；余额 350/350，50 即将到期；关客户端后续期成功并回写） | `providers/codearts.rs` |
+| 平台三区分组（自动签到 / 需手动领取 / 仅查看额度；侧栏拖拽换区或设置里三选一，`config.claimModes`） | ✅ 有前端测试 + 真机验证 | `lib/groups.ts`、`Sidebar.tsx`、`AgentGroupPanel.tsx`、`config.rs` |
 | 凭据 DPAPI 加密落盘 | ✅ | `core/dpapi.rs` + `core/store.rs` |
 | Electron safeStorage（OSCrypt v10）加解密 | ✅ 有单测 + selftest roundtrip | `core/os_crypt.rs` |
 | 账号池（多账号 / 当前账号 / 移除） | ✅ | `core/store.rs`、`core/config.rs` |
@@ -69,28 +80,28 @@
 | MiniMax 换号备份改成**多代成组**（`auth.json` + `auth-state.json` 同代，可列出/回滚/删除/裁剪） | ✅ 有单测 | `core/client_backup.rs`、`commands.rs` |
 | MiniMax 设备授权导入记录客户端登录态路径（`auth_file`，只记路径不取凭据） | ✅ | `providers/minimax.rs::local_auth_path` |
 | 客户端 exe 动态定位（App Paths 注册表 + 目录扫描 + 兜底） | ✅ 已实测 | `core/launcher.rs` |
-| 客户端当前登录账号检测（只读） | ✅ 四个平台（Qoder 优先解密 auth.v1.dat；WorkBuddy 读 state.vscdb；ZCode 单账号，返回 None） | `core/client_switch.rs::detect` |
+| 客户端当前登录账号检测（只读） | ✅ 六个平台（Qoder 优先解密 auth.v1.dat；WorkBuddy 读 state.vscdb；Trae 读 storage.json；CodeArts 解 secretStorage；ZCode 单账号，返回 None） | `core/client_switch.rs::detect` |
 | 设置页（卡片默认收起，点标题展开；同步 / 调度 / 关闭行为 / 数据 / 说明） | ✅ 有前端测试 + 真机验证 | `SettingsPanel.tsx` |
 | 动效规范（统一缓动、<300ms、prefers-reduced-motion、@starting-style 入场） | ✅ 真机验证（computed style + 媒体模拟） | `styles.css` |
 | 签到记录（默认收起，点标题展开；标题旁显示条数） | ✅ 有前端测试 | `LogPanel.tsx` |
 | 系统托盘（提醒与未读数、签到记录、设置、立即签到和同步、显示与隐藏窗口、退出） | ✅ | `tray.rs` |
 | 开机自启 + 静默驻留（登录后 `--silent` 进托盘，不弹窗） | ✅ 真机验证（注册表 + 进程/窗口） | `tauri-plugin-autostart`、`lib.rs` |
 | 应用内提醒（失败、低额度、7 天内到期、可领取、托盘任务结果） | ✅ 支持本地留存、标为已读和发送测试提醒 | `notifications.rs`、`NotificationsDialog.tsx` |
-| 积分到期（首页 7 天内到期列表 + 账号卡徽标 + 详情「最近到期」+ 批次到期日） | ✅ 真机对照四个平台接口验证 | `lib/expiry.ts`、`QuotaCard.tsx`、`DashboardPanel.tsx`、`AccountCard.tsx` |
+| 积分到期（首页 7 天内到期列表 + 账号卡徽标 + 详情「最近到期」+ 批次到期日） | ✅ 真机对照多平台接口验证（码道取 `package_credit_expiring_amount`，显示「N 即将到期」） | `lib/expiry.ts`、`QuotaCard.tsx`、`DashboardPanel.tsx`、`AccountCard.tsx` |
 | Qoder 每日领取记录（签到日志回填，领取时间 + 30 天到期） | ✅ 真机验证（10 批回填） | `commands.rs::qoder_tracked_grants`、`QuotaCard.tsx` |
 | 妙手「下次刷新」独立展示（本地时区） | ✅ 真机验证 | `Quota.refresh_at_ms`、`QuotaCard.tsx` |
 | 关闭窗口行为（每次询问 / 最小化到托盘 / 直接退出，可记住选择） | ✅ 真机验证 | `lib.rs` + `CloseConfirmDialog.tsx`、`SettingsPanel.tsx` |
 | 前端事件通道（签到进度 toast / 自动同步刷新 / 关闭确认） | ✅ 真机验证（此前缺少 capabilities，事件被 ACL 静默拒绝） | `src-tauri/capabilities/default.json` |
 | 首页总览（全局指标卡 + 各 agent 积分卡，默认落地页） | ✅ | `DashboardPanel.tsx` |
-| 福利画像（各 agent 卡片：**单账号**每天多少 / 自动还是需手动 / 节奏与时间窗） | ✅ 前端单测；数量为实时（**单账号**今日积分，各账号不同时给区间；多账号合计放悬浮说明；ZCode 取单账号每日 Token 额度），节奏为平台规则（`lib/welfare.ts`）；ZCode 标注「19:00 开放领取 · 23:00-次日9:00 生效」 | `lib/welfare.ts`、`DashboardPanel.tsx`；qoder 已领取时也上报当天积分（`Cycle::Claimed(points)`） |
+| 福利画像（各 agent 卡片：**单账号**每天多少 / 自动还是需手动 / 节奏与时间窗） | ✅ 前端单测；数量为实时（**单账号**今日积分，各账号不同时给区间；多账号合计放悬浮说明；ZCode 取 Start Plan 每日额度并按模型拆开），节奏为平台规则（`lib/welfare.ts`）；福利条目固定顺序为 每日 → 新用户 → 注册 → 每月 → 周末活动 → 周期加成 | `lib/welfare.ts`、`DashboardPanel.tsx`；qoder 已领取时也上报当天积分（`Cycle::Claimed(points)`） |
 | 侧栏 agent 拖拽调序（pointer 自实现；顺序落盘 config.agentOrder） | ✅ 有单测 | `config.rs::sort_provider_ids`、`Sidebar.tsx` |
 | 浮动卡跟手 DOM 直改（绕过 setState 帧延迟，漂移实测 ±1px） | ✅ | `Sidebar.tsx` |
 | 账号小卡片（收起关键信息 + 点击展开详情） | ✅ 有前端测试 | `AccountCard.tsx` |
 | 签到记录 id 副名字 + 每 agent 打码开关 + 按 id 解析当前名字 | ✅ 有前端测试 | `LogPanel.tsx`、`lib/mask.ts` |
 | 命令行入口（`--selftest` / `--import-local` / `--device-auth` / `--switch-client`） | ✅ | `main.rs` |
 | 独立 exe / NSIS / MSI 打包 | ✅ | 见 README「快速开始」 |
-| 单元测试 | ✅ Rust **112 passed / 0 failed / 15 ignored**（诊断测试默认跳过）；前端 **144 passed** | `cargo test --lib`、`npx vitest run` |
-| 前端自动化测试 | ✅ 103 个（分组聚合 + 账号卡/签到记录渲染/折叠 + 聊天同步开关 + 设置页 tab/折叠/关闭行为/通知开关 + 关闭确认框 + 备份管理 + 到期计算/到期文案/总览到期列表 + Qoder 本地批次 + ZCode 不代领分支） | `npm test` |
+| 单元测试 | ✅ Rust **152 passed / 0 failed / 21 ignored**（诊断测试默认跳过）；前端 **155 passed** | `cargo test --lib`、`npx vitest run` |
+| 前端自动化测试 | ✅ 155 个（分组聚合与三区分档 + 账号卡/签到记录渲染/折叠 + 聊天同步开关 + 设置页 tab/折叠/关闭行为/通知开关 + 关闭确认框 + 备份管理 + 到期计算/到期文案/总览到期列表 + Qoder 本地批次 + ZCode 不代领与新用户/周末福利 + 码道福利口径） | `npm test` |
 | CI | ❌ 无 | — |
 
 ---
@@ -119,7 +130,9 @@
 │          dpapi / tz / paths                               │
 └──────────────────────┬──────────────────────────────────┘
 ┌──────────────────────▼──────────────────────────────────┐
-│  providers/   平台实现：minimax.rs / qoder.rs / miaoshou.rs│
+│  providers/   平台实现：minimax.rs / qoder.rs / miaoshou.rs /  │
+│               workbuddy.rs / trae.rs / doubao.rs / zcode.rs /  │
+│               codearts.rs                                      │
 │  （只依赖 core::provider 的 trait，互不感知）              │
 └──────────────────────────────────────────────────────────┘
 ```
@@ -344,6 +357,52 @@ refreshTokenExpiresAt, user:{id,name,email,phone,avatarUrl}, authenticationConte
   用积分中心的 catx token 请求是 404 / SSO 失败；本地也没有可读缓存。界面只写
   「限时免费 · 以官方客户端为准」，**不写死具体模型名**，避免限时活动结束后继续宣称免费。
 
+### ZCode（`providers/zcode.rs`）
+
+- 登录态 `~/.zcode/v2/credentials.json`（AES-256-GCM），密钥在 Windows 凭据管理器
+  （含密钥指纹校验）。
+- **多账号**：池里每个号存自己的 jwt，额度/套餐各查各的，界面不依赖客户端当前登录。
+  切号仍走客户端自带 OAuth（「设置 → 模型供应商 → Coding Plan → 切换账号」），
+  切完 `overview` 里的 `capture_zcode_login_if_new` 自动入池并更新 jwt。
+- **可领活动有两个来源**：`billing/preview` 只认**四段**版本号（`4.0.0.x`；传三段服务端返回
+  `{"code":0}` 且无 `data`，会被误判成「没有可领」）；周末 WEEKEND BUILD 这类限时活动只在
+  营销位 `GET /api/v1/marketing/touch?seq=N` 的 `deliveries[].banner.background.args.zcode_plan`
+  下发，命中才标「可领取」，再用 `billing/balance` 交叉验证是否已领。
+- 请求头要补齐客户端同款 `X-Device-Mid`（缺了直接 400）、时区、`X-Title`。
+- 额度按 entitlement 的模型名拆开展示（Start Plan 是 GLM-5.4 300 万 + GLM-5.3-Flash 500 万）。
+- 池内 id 取 jwt 里的 `user_id`；旧版用 onboarding userId 会认错人，导入时走
+  `merge_zcode_pool_duplicates` 收敛重复条目。
+
+### 豆包（`providers/doubao.rs`）
+
+- 登录态是多账号 `sessionid`（`%LOCALAPPDATA%\Doubao\User Data\Local State`），同机多号可入池。
+- 领取接口要官方活动页 SDK 生成的 `a_bogus` / `msToken` 等风控字段，纯接口提交固定
+  `710010702`，账号状态不变；隐藏 WebView2 代点也没跑通（登录态没落到独立 profile，
+  页面卡在未登录重定向）。结论：**只展示 + 提醒，不代签**。
+
+### CodeArts（华为码道，`providers/codearts.rs`）
+
+- 登录态：`%APPDATA%\codearts\secretStorage\<sha256>.enc` = base64(`v10` || AES-256-GCM)，
+  密钥来自 `Local State` 的 `os_crypt.encrypted_key`（DPAPI），复用 `core/os_crypt.rs`；
+  解密后是 `{ session, loginContext }`。
+- 签到：`GET /v1/ops/delivery?channel=DESKTOP` 找 `type=USER_LOGIN` 的每日签到，
+  再 `POST /v1/ops/claim` + `POST /v1/ops/confirm`。鉴权是华为 `SDK-HMAC-SHA256`
+  （AK/SK + `X-Security-Token`），canonicalUri 每段百分号编码并补尾 `/`。
+- 余额：`GET {policyCenter}/snap-manager/v1/statistics/plugin` 里
+  `name=usageTotalPackageCredit` 的 `package_credit_amount / used / remain / available /
+  expiring_amount`。**不要用** `/api/v1/user/tokens/balance` —— 对码道账号固定返回
+  `{"error_code":"4000","error_msg":"invalid channel, group not found"}`。
+- 续期：`POST https://sts.cn-north-4.myhuaweicloud.com/v1/oauth2/tokens`，form 为
+  `client_id=codearts&code_verifier&grant_type=refresh_token&refresh_token`，必须带 `DPoP`
+  （ES256 JWT：header `{alg:"ES256", typ:"dpop+jwt", jwk:公钥}` + payload
+  `{htm,htu,iat,jti}`）；材料就在 `loginContext.pkcePair.codeVerifier` 与
+  `loginContext.dpopKeyPair`。响应取 `credentials.access_key_id / secret_access_key /
+  security_token / expiration` 加顶层 `refresh_token`（**会轮换**），成功后按原格式重新
+  加密回写同一个 `.enc`，客户端下次启动读到的就是新 token。
+- 过期策略：STS 凭证 **2 小时**；客户端跑着时每小时自己续期并回写。我们只在
+  `client_process_state("codearts") == Absent`（确认没跑）且临过期时才自己刷，
+  客户端在跑或状态未知时只读文件、绝不插手。
+
 ---
 
 ## 7. 数据与凭据
@@ -410,7 +469,7 @@ refreshTokenExpiresAt, user:{id,name,email,phone,avatarUrl}, authenticationConte
 7. **数据目录迁移只做一次**：仅当 `%APPDATA%\CheckinBox\` 不存在且旧目录存在时复制；
    迁移后又运行旧版本往旧目录写，新目录不会二次同步（数据不丢，手动复制即可）。
    确认新目录数据正常后，旧目录 `AgentCheckinTools` 可手动删除。
-8. 没有 CI。Rust 86 个单测 + 前端 103 个测试都只能本地跑。
+8. 没有 CI。Rust 152 个单测 + 前端 155 个测试都只能本地跑。
 9. **积分到期时间不是所有平台都有**（2026-10-29 真机核对）：
    - MiniMax：每个批次都有 `expire_at_ms`，最准；
    - WorkBuddy：取 `PackageEndTime`（`CycleEndTime` 在纯积分包上常为 0）；
@@ -434,17 +493,49 @@ refreshTokenExpiresAt, user:{id,name,email,phone,avatarUrl}, authenticationConte
 13. **客户端登录态备份目前只有命令行 / Tauri 命令入口**，设置页 UI 还没接
     （`list/restore/delete/prune_client_login_backups` 后端已就绪）；
     老账号（设备授权导入、凭据里没有 `auth_file` 的）也还没做数据迁移。
+14. **码道的 refresh_token 是一次性的**（2026-11-28 实测踩坑）：每次续期都会轮换，
+    旧值立刻作废，而且**失败请求也可能把它消耗掉**。所以：
+
+    - 不要用真实 token 反复手动试续期接口 —— 会把用户当前登录态烧掉，客户端下一次
+      自动续期就会 `invalid_grant` 退登录；
+    - 任何探测请用假 token 或不带 `DPoP`（网关会直接拒，不消耗 token）；
+    - 判断「客户端是否在跑」必须用 `client_process_state`（三态），`Unknown` 按
+      「可能在跑」处理，绝不自己刷。
+15. **ZCode 不能代切号**：切号只能用它自己的 OAuth（「设置 → 模型供应商 → Coding Plan
+    → 切换账号」）。工具能做的只有：切完刷新自动入池、每个号用池里的 jwt 各查各的额度。
+    回写 `credentials.json` 的自动切号**没做**（要整份快照 + 回写 + 重启 + 备份回滚，
+    风险收益比暂时不划算）。
+16. **码道在封面蛋卡里的名字会折成两行**（`CodeArts（华为码 / 道）`）：显示名按要求是
+    `CodeArts（华为码道）`，蛋卡宽度不够。要处理得改蛋卡换行样式（按括号前断行，
+    或把括号部分降一号字），属于 UI 改动，待定。
+17. **官网镜像站（`site-qoder/`）是部署工具生成的产物**，不能手改：改完 `site/`
+    要走部署流程重新生成并发布，线上才会更新。
 
 ---
 
 ## 9. 待办 / 待决策
 
+**未发版改动（2026-11-28~29，已本地提交、未 push）**
+
+- `feat(codearts)` 接入华为码道：自动领每日 50 积分 + 积分套餐余额 + 登录态自动续期。
+- `feat(zcode)` 多账号池 + 周末福利探测 + 多模型额度。
+- `docs` / `docs(site)` README 与官网按三区分组刷新，截图用真机数据重截。
+- 剩下没提交的：`site-qoder/`（部署产物）与 `.agent-kernel/`、`.screenshots/`（临时产物）。
+
 **待用户决策**
 
-- （暂无。数据目录迁移已于 2026-10-29 按「复制 + 保留旧目录」落地。）
+- [ ] 镜像站是否重新部署（`site/` 已改好，镜像站还是旧内容）。
+- [ ] 蛋卡里 `CodeArts（华为码道）` 的换行要不要改成「CodeArts + 小一号括号」。
+- [ ] 是否把 `.agent-kernel/`、`.screenshots/` 加进 `.gitignore`。
 
 **明确待做**
 
+- [ ] 码道续期长跑验证：只实测过「关客户端 → 手动续期一次」，还没观察「工具独自跨过
+      2 小时有效期连续续期」（建议连续挂一天看日志 + 客户端重启后是否仍登录）。
+- [ ] 下一个版本发版前：在 `release_notes::NOTES` 补新版本条目（有单测强制要求，
+      漏了会编译期报错）；同步三处版本号 + CHANGELOG + 官网横幅。
+- [ ] ZCode 工具内一键切号（整份 `credentials.json` 快照 + 回写 + 重启 + 备份回滚），
+      当前只能靠客户端自己切（见 §8.15）。
 - [ ] Qoder 换号的真机端到端验证：找一台机器真的切一次，确认客户端启动后
       登录的是目标账号（roundtrip 已过，只差这一步，见 §8.2）。
 - [ ] WorkBuddy 换号 + 换号同步聊天记录的真机端到端验证（同上，见 §8.3）。
@@ -623,7 +714,8 @@ cd src-tauri && cargo test             # 单测
 
 - [ ] `cd src-tauri && cargo test` 全绿
 - [ ] `npm run build`（含 `tsc --noEmit`）无错
-- [ ] `--selftest` 里四个平台都能读到状态和积分
+- [ ] `--selftest` 里各平台都能读到状态和积分（码道 / 豆包按各自能力，见 §3）
+- [ ] 改码道相关：确认「客户端在跑 → 不自己续期」这条护栏没被绕过（别拿真 token 试接口，见 §8.14）
 - [ ] 界面上：侧栏三行等高、积分/状态/趋势正常、切 agent 后日志跟着过滤
 - [ ] 改了调度相关：跨天和「改时间窗」两种情况下行为正确
 - [ ] 改关闭相关：三种行为（每次询问 / 最小化到托盘 / 直接退出）与「记住选择」都正确
@@ -674,6 +766,15 @@ d565674 界面细节：侧边栏/面板换官方图标，修账号行积分区�
 9fe569d 图标换成生图模型出的版本
 391d5d6 图标换成生图的第二批（先放 c2 占位，等选终版）
 52fe5fa 图标定稿：cb1（黑底 + 几何 CB + CheckinBox）
+...（v0.2.0 ~ v0.2.3：Trae CN 接入、自动更新、客户端路径设置、Qoder 免费模型核对、
+     三区分组、豆包改只展示+提醒、WorkBuddy 5.11 切号修复等）
+716f688 feat(grouping): 平台按每日福利三区分组，豆包改为只展示+提醒
+517d41d fix(workbuddy): 修复 5.11 客户端切号后不登录
+e92e542 chore(release): v0.2.3
+6ff39ea feat(zcode): 多账号池与周末福利探测
+8e4b71d feat(codearts): 接入华为码道自动签到、积分余额与登录态续期
+fc64698 docs: 补充 ZCode 与 CodeArts 的福利/接入口径
+4e06274 docs(site): 更新截图与平台口径（含码道、三区分组）
 ```
 
 **参考对象**：Cockpit Tools（调度模型、自动刷新间隔、换凭据换号）、
