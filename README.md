@@ -212,8 +212,8 @@ npx tauri build --features custom-protocol
 
 | 文件 | 大小 | 说明 |
 |---|---|---|
-| `nsis/CheckinBox_0.1.0_x64-setup.exe` | 约 2.1 MB | 推荐：中文安装向导，用户级安装 |
-| `msi/CheckinBox_0.1.0_x64_zh-CN.msi` | 约 3.5 MB | 企业部署（组策略/批量分发） |
+| `nsis/CheckinBox_<版本>_x64-setup.exe` | 约 2.1 MB | 推荐：中文安装向导，用户级安装 |
+| `msi/CheckinBox_<版本>_x64_zh-CN.msi` | 约 3.5 MB | 企业部署（组策略/批量分发） |
 
 - 用户级安装，不需要管理员权限，装到 `%LOCALAPPDATA%\CheckinBox\`。
 - 卸载会移除程序文件、快捷方式和注册表项，但保留 `%APPDATA%\CheckinBox\` 数据目录。
