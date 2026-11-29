@@ -23,6 +23,8 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event.inputs.tag || github.ref }}
+          # 镜像同步要往 Gitee 推 master/tag，浅克隆会被服务端拒绝（shallow update not allowed）
+          fetch-depth: 0
 
       - name: Setup Node
         uses: actions/setup-node@v4
