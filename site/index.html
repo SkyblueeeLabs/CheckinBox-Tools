@@ -82,12 +82,18 @@
           <a href="#platforms">平台</a>
           <a href="#screenshots">截图</a>
           <a href="#download">下载</a>
+          <a href="#repos">仓库</a>
           <a href="#faq">问答</a>
         </nav>
-        <a class="btn btn-ghost btn-sm" href="https://github.com/SkyblueeeLabs/CheckinBox-Tools" target="_blank" rel="noreferrer">
-          <svg class="icon" aria-hidden="true"><use href="#i-github" /></svg>
-          GitHub
-        </a>
+        <div class="header-actions">
+          <a class="btn btn-ghost btn-sm" href="https://github.com/SkyblueeeLabs/CheckinBox-Tools" target="_blank" rel="noreferrer" title="主仓库：源码 / Issue / PR">
+            <svg class="icon" aria-hidden="true"><use href="#i-github" /></svg>
+            GitHub
+          </a>
+          <a class="btn btn-ghost btn-sm" href="https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases" target="_blank" rel="noreferrer" title="国内镜像：下载 / 自动更新源">
+            Gitee 下载
+          </a>
+        </div>
       </div>
     </header>
 
@@ -115,13 +121,16 @@
             <div class="cta-row">
               <a class="btn btn-primary" href="https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases" target="_blank" rel="noreferrer">
                 <svg class="icon" aria-hidden="true"><use href="#i-download" /></svg>
-                下载 Windows 版
+                Gitee 下载（国内免代理）
               </a>
-              <a class="btn btn-outline" href="https://github.com/SkyblueeeLabs/CheckinBox-Tools" target="_blank" rel="noreferrer">
-                <svg class="icon" aria-hidden="true"><use href="#i-github" /></svg>
-                查看源码
+              <a class="btn btn-outline" href="https://github.com/SkyblueeeLabs/CheckinBox-Tools/releases/latest" target="_blank" rel="noreferrer">
+                <svg class="icon" aria-hidden="true"><use href="#i-download" /></svg>
+                GitHub 下载
               </a>
             </div>
+            <p class="hero-source">
+              <a href="https://github.com/SkyblueeeLabs/CheckinBox-Tools" target="_blank" rel="noreferrer">查看源码 / 提 Issue（GitHub 主仓库）→</a>
+            </p>
             <ul class="meta-row">
               <li><svg class="icon" aria-hidden="true"><use href="#i-windows" /></svg>Windows 10 / 11</li>
               <li><svg class="icon" aria-hidden="true"><use href="#i-shield" /></svg>账号数据只在本机</li>
@@ -314,16 +323,18 @@
           <div class="download-copy">
             <p class="eyebrow">下载</p>
             <h2>把今天的蛋领了</h2>
-            <p class="section-sub">国内走 Gitee 镜像下载（免代理），海外或已开代理可走 GitHub Releases：安装包、MSI、免安装版都在里面。</p>
+            <p class="section-sub">同一份发布产物，两个平台都能下：国内推荐 Gitee（免代理），海外或已开代理可用 GitHub。</p>
             <div class="cta-row">
               <a class="btn btn-primary" href="https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases" target="_blank" rel="noreferrer">
                 <svg class="icon" aria-hidden="true"><use href="#i-download" /></svg>
-                Gitee 国内下载
+                Gitee 下载（免代理）
               </a>
               <a class="btn btn-outline" href="https://github.com/SkyblueeeLabs/CheckinBox-Tools/releases/latest" target="_blank" rel="noreferrer">
-                GitHub Releases
+                <svg class="icon" aria-hidden="true"><use href="#i-download" /></svg>
+                GitHub 下载（需代理）
               </a>
             </div>
+            <p class="fineprint">两个仓库由 CI 单向同步，版本号、签名和 SHA256 校验值一致；Gitee 只做镜像，更新说明以 GitHub 为准。</p>
             <p class="fineprint">安装包未做代码签名，首次运行可能提示「未知发布者」：点「更多信息 → 仍要运行」。</p>
           </div>
 
@@ -343,6 +354,40 @@
               <h3>免安装便携版</h3>
               <p>双击就能用，配置和账号还在本机数据目录。</p>
               <code>CheckinBox_&lt;版本&gt;_portable.exe</code>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="repos">
+        <div class="wrap">
+          <header class="section-head">
+            <p class="eyebrow">仓库分工</p>
+            <h2>GitHub 负责开发，Gitee 保障国内下载</h2>
+            <p class="section-sub">两个仓库装的是同一份代码；从哪边下载都一样，区别在用途。</p>
+          </header>
+          <div class="feature-grid">
+            <article class="card">
+              <span class="card-icon"><svg class="icon" aria-hidden="true"><use href="#i-github" /></svg></span>
+              <h3>GitHub · 主仓库</h3>
+              <p>源码、Issue、PR 和 Actions 发版都在这里，官网主站也由 GitHub Pages 托管。功能讨论、问题反馈、代码贡献请走 GitHub。</p>
+              <p class="repo-links">
+                <a href="https://github.com/SkyblueeeLabs/CheckinBox-Tools" target="_blank" rel="noreferrer">查看源码</a>
+                <a href="https://github.com/SkyblueeeLabs/CheckinBox-Tools/issues" target="_blank" rel="noreferrer">反馈 Issue</a>
+              </p>
+            </article>
+            <article class="card">
+              <span class="card-icon"><svg class="icon" aria-hidden="true"><use href="#i-download" /></svg></span>
+              <h3>Gitee · 国内镜像</h3>
+              <p>由 CI 单向同步的下载与自动更新源：国内不开代理也能下载安装包、检查更新。镜像不接受 PR，内容和版本以 GitHub 为准。</p>
+              <p class="repo-links">
+                <a href="https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases" target="_blank" rel="noreferrer">国内下载</a>
+              </p>
+            </article>
+            <article class="card">
+              <span class="card-icon"><svg class="icon" aria-hidden="true"><use href="#i-shield" /></svg></span>
+              <h3>账号数据 · 只在本机</h3>
+              <p>登录态和账号数据只保存在本机数据目录，不会上传到 GitHub 或 Gitee，也不需要注册任何仓库账号。</p>
             </article>
           </div>
         </div>
@@ -424,7 +469,7 @@
         <nav aria-label="页脚链接">
           <a href="https://github.com/SkyblueeeLabs/CheckinBox-Tools" target="_blank" rel="noreferrer">GitHub</a>
           <a href="https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases" target="_blank" rel="noreferrer">Gitee 镜像</a>
-          <a href="https://github.com/SkyblueeeLabs/CheckinBox-Tools/releases/latest" target="_blank" rel="noreferrer">Releases</a>
+          <a href="https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases" target="_blank" rel="noreferrer">Gitee Releases</a>
           <a href="https://github.com/SkyblueeeLabs/CheckinBox-Tools/issues" target="_blank" rel="noreferrer">反馈</a>
           <a href="https://github.com/jlcodes99/cockpit-tools" target="_blank" rel="noreferrer">致谢</a>
         </nav>
