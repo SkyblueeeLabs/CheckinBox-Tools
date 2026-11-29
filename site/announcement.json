@@ -1,4 +1,5 @@
 {
-  "id": "v0.2.4-2026-11-29",
-  "text": "v0.2.4 已发布：接入 CodeArts（华为码道）自动签到与免开客户端续期；ZCode 多账号与周末福利；默认全平台显示，Qoder CN 归入自动签到"
+  "id": "v0.2.5-2026-11-29",
+  "text": "v0.2.5 已发布：修复新版本检测延迟，新增 Gitee 国内镜像更新源与侧栏「检查更新」，公告支持完整换行显示；v0.2.4 及更早版本请手动下载一次新版",
+  "detailsUrl": "https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases"
 }

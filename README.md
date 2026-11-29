@@ -9,7 +9,8 @@
 
 > **官网**：[skyblueeelabs.github.io/CheckinBox-Tools](https://skyblueeelabs.github.io/CheckinBox-Tools/)
 >
-> **直接下载**：[GitHub Releases](https://github.com/SkyblueeeLabs/CheckinBox-Tools/releases/latest) ——
+> **直接下载**：[GitHub Releases](https://github.com/SkyblueeeLabs/CheckinBox-Tools/releases/latest) ·
+> [Gitee 国内镜像](https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases) ——
 > Windows 安装包、MSI 和免安装便携版。想从源码构建或参与开发，见[从源码构建](#从源码构建开发者)。
 
 ![启动页：赛博孵化舱](docs/images/launch.png)
@@ -141,6 +142,7 @@
 
 - **官网**：<https://skyblueeelabs.github.io/CheckinBox-Tools/>
 - **最新版**：<https://github.com/SkyblueeeLabs/CheckinBox-Tools/releases/latest>
+- **国内镜像（免代理）**：<https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases>
 
 | 文件 | 适用场景 |
 |---|---|
@@ -156,10 +158,10 @@
 
 ### 自动更新
 
-- **安装版（NSIS）**：启动后自动检查更新；设置 → 软件更新可关闭自动检查或手动检查。更新弹窗显示版本、更新内容和下载进度，安装后重启生效。
+- **安装版（NSIS）**：启动 1 分钟后自动检查更新，挂机期间按间隔（默认 6 小时）复查；设置 → 软件更新可关闭自动检查、切换更新源（自动 / 国内 Gitee 镜像 / GitHub）或手动检查，侧栏左下角版本号旁也有「检查更新」快捷按钮。更新弹窗显示版本、更新内容和下载进度，安装后重启生效。
 - **便携版 / MSI 版**：不自动安装，会提示下载新版；账号和配置不会丢。
-- **从 v0.1.0 升级**：旧版没有更新模块，需要手动下载最新的 NSIS 安装版，之后可在应用内自动更新。
-- **维护者发版**：先更新 `CHANGELOG.md` 对应版本段落，再打 `v<version>` tag。Release workflow 会生成 `latest.json`；草稿 Release 发布后 `releases/latest` 才能读到它。
+- **从 v0.2.4 及更早版本升级**：这些版本没有多源能力，国内无代理时收不到 v0.2.5，需要从 [Gitee 镜像](https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases) 手动下载一次新版；装上 v0.2.5 后，后续版本可自动更新。
+- **维护者发版**：先更新 `CHANGELOG.md` 对应版本段落，再打 `v<version>` tag。Release workflow 会生成 `latest.json` 并同步 Gitee（Release 附件 + `update` 分支的 `latest-cn.json`）；镜像同步成功后才公开 GitHub Release。
 - 更新签名使用 Tauri updater 密钥（GitHub Secrets：`TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`），和 Windows Authenticode 是两套东西。
 - 维护细节见 [docs/auto-update.md](docs/auto-update.md)。
 

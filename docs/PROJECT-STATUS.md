@@ -3,7 +3,7 @@
 > 这份文档面向**接手这个项目的人或 AI**。目标是：读完它 + `README.md`，就能在没有
 > 原作者在场的情况下继续开发、排查、发布。
 >
-> 最后更新：2026-11-29 · 版本 `0.2.4` · 分支 `master`
+> 最后更新：2026-11-29 · 版本 `0.2.5` · 分支 `master`
 
 ---
 
@@ -15,6 +15,12 @@
   CodeArts（华为码道）、Qoder CN（排在自动签到区最后，免费老用户已停发但新注册 / 付费
   用户每日可领）；需手动领取（只展示 + 提醒）：豆包、ZCode；仅查看额度：妙手。
   账号接入 / 签到 / 积分 / 趋势 / 流水全部打通，能出独立 exe 和 NSIS/MSI 安装包。
+- **0.2.5（2026-11-29，已本地提交、待发版）**：修复新版本检测被 6 小时间隔挡住
+  （启动 1 分钟后必查一次，挂机每 30 分钟复查间隔）；更新源可选（自动 / Gitee 国内镜像 /
+  GitHub，自动优先 Gitee、失败回退 GitHub）；侧栏左下角快捷「检查更新」；公告多源
+  （Gitee → GitHub Pages → 内置）并支持换行完整显示；便携版下载与发布页改指 Gitee；
+  发版流程同步 Gitee Release 与 `update` 分支清单。**v0.2.4 及更早版本没有多源能力，
+  需要手动下载一次 v0.2.5。**
 - **0.2.4（2026-11-29，已本地提交、待 push）**：CodeArts（华为码道）整条接入
   （自动领每日 50 积分 + 积分套餐余额 + 登录态自动续期 + 改名与图标）；ZCode 多账号、
   周末福利探测、多模型额度；默认全平台三处显示；Qoder CN 归入自动签到（排最后）；
@@ -77,7 +83,7 @@ Trae CN / CodeArts（华为码道）/ Qoder CN（排最后）；需手动领取 
 | 换号会话保留（WorkBuddy 迁移开关；Qoder 本机会话与工作区目录默认共享、切号不搬库） | ✅ 有 WorkBuddy 合并与备份测试 | `core/chat_sync.rs` |
 | 历史备份管理（设置页 tab：按平台列出每次换号备份，逐条/按天批量删除） | ✅ 有前端测试（只列 `_backups`，账号归档不可删） | `components/BackupPanel.tsx` |
 | 换号前检测客户端是否在运行（运行则拦截） | ✅ 已实测（Toolhelp32 快照） | `core/launcher.rs::client_process_state`（三态）、`is_running`（布尔兼容层） |
-| 自动更新（NSIS 安装版） | ✅ v0.1.0→v0.2.0 覆盖安装、安装形态识别、`latest.json` 签名清单已验证；完整下载/安装待发布 v0.2.1 后复验 | `tauri-plugin-updater`、`scripts/build-update-manifest.mjs`、`components/UpdateDialog.tsx`、`docs/auto-update.md` |
+| 自动更新（NSIS 安装版） | ✅ v0.1.0→v0.2.0 覆盖安装、安装形态识别、`latest.json` 签名清单已验证；v0.2.5 起多源（Gitee 优先 / GitHub 兜底）与运行时选源，Gitee 端到端待发版复验 | `tauri-plugin-updater`、`core/updater.rs`、`scripts/build-update-manifest.mjs`、`scripts/sync-gitee-release.mjs`、`components/UpdateDialog.tsx`、`docs/auto-update.md`、`docs/cn-update-mirror.md` |
 | MiniMax 客户端运行态守卫（三态 `Running`/`Absent`/`Unknown`，未知按「可能在跑」处理，不顶掉客户端 RT） | ✅ 有单测 | `core/launcher.rs`、`providers/minimax.rs::allow_self_refresh` |
 | MiniMax 换号备份改成**多代成组**（`auth.json` + `auth-state.json` 同代，可列出/回滚/删除/裁剪） | ✅ 有单测 | `core/client_backup.rs`、`commands.rs` |
 | MiniMax 设备授权导入记录客户端登录态路径（`auth_file`，只记路径不取凭据） | ✅ | `providers/minimax.rs::local_auth_path` |
@@ -522,6 +528,15 @@ refreshTokenExpiresAt, user:{id,name,email,phone,avatarUrl}, authenticationConte
 ---
 
 ## 9. 待办 / 待决策
+
+**0.2.5 待发版（2026-11-29）**
+
+- 已完成：三处版本号、`release_notes::NOTES`、CHANGELOG、官网横幅与 `site/announcement.json` 切到 0.2.5；
+  客户端多源 + 运行时选源、公告多源 + 换行、侧栏快捷检查、Gitee 同步脚本与 release workflow 已就位。
+- 待办：GitHub Secrets 配 `GITEE_TOKEN`（可选 `GITEE_OWNER` / `GITEE_REPO`）；
+  打 `v0.2.5` tag 触发 CI；确认 Gitee Release 与 `update` 分支 `latest-cn.json` 生成且直链 200；
+  重新部署镜像站（`site-qoder/`）并在公告里引导 v0.2.4 及更早用户手动下载一次。
+- 已知限制：更新源列表编译在 exe 里，发布后无法远程修改；v0.2.4 及更早版本没有多源能力。
 
 **0.2.4 已收尾（2026-11-29）**
 
