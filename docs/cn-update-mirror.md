@@ -118,6 +118,7 @@ Tauri updater 的 `endpoints` 在 `tauri.conf.json` 里配置、**编译进 exe*
 
 - `Stage Gitee mirror assets`：把安装包 / `.sig` / MSI / 便携版 / 校验和收拢到 `gitee-assets/`；
 - `Sync Gitee mirror`：生成 `latest-cn.json` → 调 `scripts/sync-gitee-release.mjs`：
+  0. **强制同步 master + tag**：镜像仓库是单向的，CI 用 token 把当前 commit 覆盖成 Gitee 的 `master`，再推同名 tag（不再需要手动同步）；
   1. 确保 `update` 分支存在；
   2. 确保 `v<版本>` 的 Release 存在（不存在则创建）；
   3. 上传附件（同名已存在则跳过，可重复执行）；

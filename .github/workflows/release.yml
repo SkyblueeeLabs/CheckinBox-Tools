@@ -149,10 +149,12 @@ jobs:
           OWNER="${GITEE_OWNER:-skyblueee_1024}"
           REPO="${GITEE_REPO:-CheckinBox-Tools}"
 
-          # Release 依赖 Gitee 上的同名 tag；先推 tag（已存在时忽略报错）
+          # 镜像仓库是单向的：先把当前 commit 强制同步成 Gitee 的 master，
+          # 再推 tag（Release 依赖同名 tag，tag 的 commit 必须在 Gitee 上）。
           git remote remove gitee 2>/dev/null || true
           git remote add gitee "https://${OWNER}:${GITEE_TOKEN}@gitee.com/${OWNER}/${REPO}.git"
-          git push gitee "refs/tags/${TAG}" || echo "tag 推送未成功，若 Gitee 缺该 tag 请先同步 master"
+          git push --force gitee "HEAD:master"
+          git push gitee "refs/tags/${TAG}"
 
           node scripts/build-update-manifest.mjs \
             --version "${VERSION}" \
