@@ -1,7 +1,11 @@
 import { useEffect, useState } from "react";
 import bundledAnnouncement from "../../site/announcement.json";
 
-const FEED_URL = "https://skyblueeelabs.github.io/CheckinBox-Tools/announcement.json";
+// 公告多源：国内 Gitee 镜像优先，GitHub Pages 兜底，都失败时用安装包内置版本
+const FEED_URLS = [
+  "https://gitee.com/skyblueee_1024/CheckinBox-Tools/raw/master/site/announcement.json",
+  "https://skyblueeelabs.github.io/CheckinBox-Tools/announcement.json",
+];
 const CACHE_KEY = "checkinbox.home-announcement";
 const dismissalKey = (id: string) => `${CACHE_KEY}.dismissed.${id}`;
 
@@ -57,24 +61,29 @@ export default function HomeAnnouncement({ onOpenDetails }: { onOpenDetails: (ur
 
   useEffect(() => {
     const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 5000);
+    const timeout = window.setTimeout(() => controller.abort(), 6000);
     async function refresh() {
-      try {
-        const response = await fetch(FEED_URL, {
-          credentials: "omit",
-          cache: "no-cache",
-          signal: controller.signal,
-        });
-        if (!response.ok) return;
-        const next = parseAnnouncement(await response.json());
-        if (next === undefined || controller.signal.aborted) return;
-        setAnnouncement(next);
-        localStorage.setItem(CACHE_KEY, JSON.stringify(next));
-      } catch {
-        // 网络或存储不可用时继续显示已有内容。
-      } finally {
-        window.clearTimeout(timeout);
+      for (const url of FEED_URLS) {
+        try {
+          const response = await fetch(url, {
+            credentials: "omit",
+            cache: "no-cache",
+            signal: controller.signal,
+          });
+          if (!response.ok) continue;
+          const next = parseAnnouncement(await response.json());
+          if (next === undefined) continue;
+          if (controller.signal.aborted) return;
+          setAnnouncement(next);
+          localStorage.setItem(CACHE_KEY, JSON.stringify(next));
+          window.clearTimeout(timeout);
+          return;
+        } catch {
+          // 当前源不可用（网络 / 解析失败）时继续尝试下一个源
+          if (controller.signal.aborted) return;
+        }
       }
+      window.clearTimeout(timeout);
     }
     void refresh();
     return () => {
