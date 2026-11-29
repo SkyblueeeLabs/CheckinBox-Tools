@@ -529,14 +529,11 @@ refreshTokenExpiresAt, user:{id,name,email,phone,avatarUrl}, authenticationConte
 
 ## 9. 待办 / 待决策
 
-**0.2.5 待发版（2026-11-29）**
+**0.2.5 已发布（2026-11-29）**
 
-- 已完成：三处版本号、`release_notes::NOTES`、CHANGELOG、官网横幅与 `site/announcement.json` 切到 0.2.5；
-  客户端多源 + 运行时选源、公告多源 + 换行、侧栏快捷检查、Gitee 同步脚本与 release workflow 已就位。
-- 待办：GitHub Secrets 配 `GITEE_TOKEN`（可选 `GITEE_OWNER` / `GITEE_REPO`）；
-  打 `v0.2.5` tag 触发 CI；确认 Gitee Release 与 `update` 分支 `latest-cn.json` 生成且直链 200；
-  重新部署镜像站（`site-qoder/`）并在公告里引导 v0.2.4 及更早用户手动下载一次。
-- 已知限制：更新源列表编译在 exe 里，发布后无法远程修改；v0.2.4 及更早版本没有多源能力。
+- GitHub Release 已公开；CI 已自动把 master/tag 强制同步到 Gitee，并生成 Release 附件与 `update` 分支的 `latest-cn.json`；实测清单与安装包直链均 200。
+- 发版坑：`actions/checkout` 默认浅克隆会被 Gitee 拒绝（`shallow update not allowed`），release workflow 已改 `fetch-depth: 0`。
+- 待办：重新部署镜像站（`site-qoder/`）并公告；引导 v0.2.4 及更早用户手动下载一次；无代理真机验证 v0.2.5 启动 1 分钟后能走 Gitee 检查更新。
 
 **0.2.4 已收尾（2026-11-29）**
 
