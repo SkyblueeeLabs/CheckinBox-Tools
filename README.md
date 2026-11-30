@@ -9,12 +9,15 @@
 
 > **官网**：[skyblueeelabs.github.io/CheckinBox-Tools](https://skyblueeelabs.github.io/CheckinBox-Tools/)
 >
+> **国内镜像站**：[checkinbox-tools-uwpjuqh846z.qoder.zone](https://checkinbox-tools-uwpjuqh846z.qoder.zone/) ——
+> 官网的静态镜像，GitHub Pages 打不开时用它看介绍和公告；安装包下载仍走下面的 Gitee / GitHub。
+>
 > **直接下载**：[GitHub Releases](https://github.com/SkyblueeeLabs/CheckinBox-Tools/releases/latest) ·
-> [Gitee 国内镜像](https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases) ——
+> [Gitee 国内下载](https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases) ——
 > Windows 安装包、MSI 和免安装便携版。想从源码构建或参与开发，见[从源码构建](#从源码构建开发者)。
 >
 > **主仓库在 GitHub**：开发、Issue、PR 都走 GitHub。Gitee 仓库只是**国内下载 / 自动更新镜像**
-> （由 CI 单向强制同步，不接受 PR）；国内网络打不开 GitHub 时，用上面的 Gitee 镜像或官网镜像站下载。
+> （由 CI 单向强制同步，不接受 PR）；国内网络打不开 GitHub 时，用上面的 Gitee 下载或国内镜像站。
 
 ![启动页：赛博孵化舱](docs/images/launch.png)
 
@@ -47,8 +50,8 @@
 
 ### 账号管理
 
-- **两个入口**：点「从本机导入」读取本机客户端登录态（WorkBuddy / MiniMax Code / Trae CN / CodeArts（华为码道）/ 豆包 / ZCode / Qoder CN / 妙手）；WorkBuddy / MiniMax / Trae CN / Qoder CN / 豆包也可以点「添加账号」走浏览器授权。
-- **账号池里的每个号都是「活的」**：客户端同一时刻只能登一个账号，但 CheckinBox 会给不在客户端的账号自动续期（refresh token 轮换后回写），早上的自动签到照样能签。
+- **两个入口**：点「从本机导入」读取本机客户端登录态（WorkBuddy / MiniMax Code / Trae CN / CodeArts（华为码道）/ 豆包 / ZCode / Qoder CN / 妙手）；WorkBuddy / MiniMax / Trae CN / Qoder CN / 豆包 / CodeArts（华为码道）也可以点「添加账号」走浏览器授权。
+- **账号池里的每个号都是「活的」**：客户端同一时刻只能登一个账号，但 CheckinBox 会给不在客户端的账号自动续期（refresh token 轮换后回写），早上的自动签到照样能签。码道通过「添加账号」授权的账号自带独立凭据，客户端切到别的号也不影响它续期和签到。
 - **一眼分清账号**：账号卡显示「客户端登录」徽标和平台色头像描边；支持设为当前账号、签到、打开/切换客户端、查看明细、刷新积分或额度、移除账号。
 - **侧栏拖拽调序**，顺序持久化；隐藏平台不会打乱剩余平台的顺序。
 - **积分与趋势**：每账号显示剩余 / 已用 / 发放、用量条、发放批次明细、最近 7 天趋势迷你图；低于预警阈值自动标红。
@@ -63,6 +66,8 @@
 - **会话留存（WorkBuddy / Qoder）**：
   - WorkBuddy 在面板里有 **「换号同步聊天记录」** 开关（默认关）：开启后切号会把本地会话带给目标账号，目标账号已有会话只增不删。用 NTFS 目录联接（`mklink /J`）把多个账号的会话目录指到同一物理目录也能正常工作（只拒绝真符号链接）。
   - Qoder 的本地会话索引没有账号归属字段，各账号共用；切号只保留、不搬库、不清空。
+  - CodeArts（华为码道）的本地会话在 `~/.codearts/kernel/sessions`，按工作区分组、元数据里没有账号字段，各账号共用；切号同样只保留、不搬、不清空。
+  - 码道切号写回的是 `secretStorage` 里的 `{session, loginContext}`（PKCE + DPoP），写前自动备份；只有通过「添加账号」授权过的账号可切，本机导入的薄凭据不具备续期材料。
   - MiniMax 的会话存在服务端，换号后客户端登录即自动拉取，不需要本地处理。
 - **改之前先备份**：WorkBuddy 会话合并、Qoder 旧归档恢复前，都会把数据库与 WAL/SHM 完整备份到独立目录；每次换号的客户端凭据也按「代」留存，可列出、回滚、裁剪。
 - **同步失败不阻塞换号**：结果如实显示在切换提示里；客户端运行中拒绝执行会话修改。
@@ -85,7 +90,7 @@
 | **WorkBuddy**（腾讯 CodeBuddy） | `state.vscdb`（safeStorage） | 每日 100（注册 2,000、每月 500 自动到账） | ✅ | ✅ | 本机导入 / 浏览器授权 |
 | **MiniMax Code** | `~/.minimax/auth/**/auth.json`（明文） | 每日领取（基础 400，第 4/7 天 1,000） | ✅ | ✅ | 本机导入 / 浏览器设备码授权 |
 | **Trae CN**（字节 TRAE 国内版） | `%APPDATA%\Trae CN\User\globalStorage\storage.json`（tc 加密） | 每日 100（会员 200；注册 1,500、每月 500 自动到账） | ✅ | ✅ A↔B 实测 | 本机导入 / 浏览器授权 |
-| **CodeArts（华为码道）** | `%APPDATA%\codearts\secretStorage`（safeStorage + DPAPI） | 每日 50 积分（AK/SK 签名直连策略中心） | ✅ 含即将到期 | ❌ | 本机导入 |
+| **CodeArts（华为码道）** | `%APPDATA%\codearts\secretStorage`（safeStorage + DPAPI） | 每日 50 积分（AK/SK 签名直连策略中心） | ✅ 含即将到期 | ✅ 需浏览器授权 | 本机导入 / 浏览器授权 |
 | **Qoder CN** | Electron safeStorage（`auth.v1.dat`） | 活动领取制，每天 10:00 刷新（体验版免费老用户已停发，新注册 / 付费用户每日可领） | ✅ | ✅ | 本机导入 / 浏览器授权 |
 
 > Qoder CN 放在自动签到区**最后一个**：免费老用户 2026-11-19 起没有每日签到了，但新注册用户和付费用户仍每天可领，所以它仍按自动签到处理。
@@ -143,9 +148,13 @@
 
 ## 下载使用
 
-- **官网**：<https://skyblueeelabs.github.io/CheckinBox-Tools/>
-- **最新版**：<https://github.com/SkyblueeeLabs/CheckinBox-Tools/releases/latest>
-- **国内镜像（免代理）**：<https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases>
+- **官网（GitHub Pages）**：<https://skyblueeelabs.github.io/CheckinBox-Tools/>
+- **国内镜像站（免代理）**：<https://checkinbox-tools-uwpjuqh846z.qoder.zone/> —— 官网的静态镜像，页面内容与官网一致，下载按钮指向 Gitee
+- **最新版（GitHub Releases）**：<https://github.com/SkyblueeeLabs/CheckinBox-Tools/releases/latest>
+- **Gitee 国内下载（免代理）**：<https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases>
+
+> 镜像站和 Gitee 是两条不同的通道：**镜像站只镜像官网页面**，方便国内打开介绍 / 公告；
+> **安装包统一从 Gitee Releases 下载**。镜像站当前托管在 Qoder 站点，以后换托管会同步更新上面的地址。
 
 | 文件 | 适用场景 |
 |---|---|
@@ -163,7 +172,7 @@
 
 - **安装版（NSIS）**：启动 1 分钟后自动检查更新，挂机期间按间隔（默认 6 小时）复查；设置 → 软件更新可关闭自动检查、切换更新源（自动 / 国内 Gitee 镜像 / GitHub）或手动检查，侧栏左下角版本号旁也有「检查更新」快捷按钮。更新弹窗显示版本、更新内容和下载进度，安装后重启生效。
 - **便携版 / MSI 版**：不自动安装，会提示下载新版；账号和配置不会丢。
-- **从 v0.2.4 及更早版本升级**：这些版本没有多源能力，国内无代理时收不到 v0.2.5，需要从 [Gitee 镜像](https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases) 手动下载一次新版；装上 v0.2.5 后，后续版本可自动更新。
+- **从 v0.2.4 及更早版本升级**：这些版本没有多源能力，国内无代理时收不到新版本，需要从 [Gitee 镜像](https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases) 手动下载一次 **v0.2.6**；装上 v0.2.5 及之后版本即可自动更新。
 - **维护者发版**：先更新 `CHANGELOG.md` 对应版本段落，再打 `v<version>` tag。Release workflow 会生成 `latest.json`，并自动把 master 与 tag 强制同步到 Gitee（镜像仓库是单向的）、创建 Release、更新 `update` 分支的 `latest-cn.json`；镜像同步成功后才公开 GitHub Release。
 - **Gitee 镜像**：每次 push 到 master 会由 `Gitee Mirror` workflow 单向强制同步到 Gitee（README、官网、公告都会跟着更新）；Gitee 只读，Issue / PR 请走 GitHub。
 - 更新签名使用 Tauri updater 密钥（GitHub Secrets：`TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`），和 Windows Authenticode 是两套东西。
@@ -171,7 +180,7 @@
 
 ### 第一次使用
 
-1. **导入账号**：点「从本机导入」读取本机客户端登录态（WorkBuddy / MiniMax Code / Trae CN / CodeArts（华为码道）/ 豆包 / ZCode / Qoder CN / 妙手）；WorkBuddy / MiniMax / Trae CN / Qoder CN / 豆包也可以点「添加账号」走浏览器授权。
+1. **导入账号**：点「从本机导入」读取本机客户端登录态（WorkBuddy / MiniMax Code / Trae CN / CodeArts（华为码道）/ 豆包 / ZCode / Qoder CN / 妙手）；WorkBuddy / MiniMax / Trae CN / Qoder CN / 豆包 / CodeArts（华为码道）也可以点「添加账号」走浏览器授权。
 2. **启动页领蛋**：每天打开先看赛博孵化舱，点「一键领蛋」或单个平台的「领」。
 3. **进入主界面**：首页看总览，平台面板管理账号、积分和调度。
 4. **自动签到**：确认总闸和每个平台的时间窗，之后交给托盘常驻。
@@ -332,9 +341,10 @@ npx tsc --noEmit                            # 前端类型检查
 ### CodeArts（华为码道）
 
 - 登录态在 `%APPDATA%\codearts\secretStorage`（Electron safeStorage + DPAPI），解出来是 `{ session, loginContext }`。
+- **浏览器授权（多账号 + 一键切号）**：本地起 `127.0.0.1` 回调 + PKCE + DPoP，用**桌面客户端自己的** OAuth 身份（`client_id=codearts`，从安装目录 `resources/product.json` 读取）打开华为码道登录页，换 `security_token` + 临时 AK/SK + `refresh_token`；登录响应不带 `user_id`，所以再用 `/snap-manager/v1/current/user` 探测稳定身份当账号键。每个账号的 `refresh_token`、DPoP 私钥与 `code_verifier` 独立存进账号池（DPAPI 加密），客户端切到别的号不影响它们续期。切客户端账号时会关客户端、备份 `secretStorage`、按客户端原格式写回目标账号的 `{session, loginContext}` 再启动。
 - 福利接口用华为 `SDK-HMAC-SHA256`（AK/SK + `X-Security-Token`）直连策略中心：`/v1/ops/delivery` 查活动、`/v1/ops/claim` 领取、`/v1/ops/confirm` 确认到账，没有验证码，可以自动领。
 - 积分余额取 `snap-manager/v1/statistics/plugin` 的 `usageTotalPackageCredit`（`/api/v1/user/tokens/balance` 对码道账号固定报 `4000 invalid channel, group not found`）。
-- STS 凭证 2 小时过期：客户端没在跑时用 `refresh_token` + PKCE `code_verifier` + DPoP（ES256，密钥在 `loginContext`）续期，并把新 session 回写 `secretStorage`；客户端在跑或进程状态不明时只读文件、绝不刷新。
+- STS 凭证 2 小时过期：客户端没在跑时用 `refresh_token` + PKCE `code_verifier` + DPoP（ES256，密钥在 `loginContext`）续期，并把新 session 回写 `secretStorage`；客户端在跑或进程状态不明时只读文件、绝不刷新。浏览器授权的账号走自己那份凭据，提前 30 分钟续期，不碰客户端文件。
 
 ### 妙手（美团 CatPaw）
 

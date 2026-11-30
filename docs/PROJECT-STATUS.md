@@ -3,7 +3,7 @@
 > 这份文档面向**接手这个项目的人或 AI**。目标是：读完它 + `README.md`，就能在没有
 > 原作者在场的情况下继续开发、排查、发布。
 >
-> 最后更新：2026-11-29 · 版本 `0.2.5` · 分支 `master`
+> 最后更新：2026-11-30 · 版本 `0.2.6` · 分支 `master`
 
 ---
 
@@ -15,7 +15,12 @@
   CodeArts（华为码道）、Qoder CN（排在自动签到区最后，免费老用户已停发但新注册 / 付费
   用户每日可领）；需手动领取（只展示 + 提醒）：豆包、ZCode；仅查看额度：妙手。
   账号接入 / 签到 / 积分 / 趋势 / 流水全部打通，能出独立 exe 和 NSIS/MSI 安装包。
-- **0.2.5（2026-11-29，已本地提交、待发版）**：修复新版本检测被 6 小时间隔挡住
+- **0.2.6（2026-11-30，待发版）**：CodeArts（华为码道）支持**浏览器授权多账号**与
+  **一键切换客户端账号**；每个号独立凭据、独立续期，客户端切到别的号不影响其他号签到；
+  切走前捕获客户端最新整份会话，避免共用 `refresh_token` 互相挤掉。修复豆包领取后
+  剩余积分显示为 0（千分位数字解析失败）。README 明确区分官网 / 国内镜像站 / Gitee 下载，
+  镜像站目录改为 `site-mirror/` 且不再纳入版本库。
+- **0.2.5（2026-11-29，已发布）**：修复新版本检测被 6 小时间隔挡住
   （启动 1 分钟后必查一次，挂机每 30 分钟复查间隔）；更新源可选（自动 / Gitee 国内镜像 /
   GitHub，自动优先 Gitee、失败回退 GitHub）；侧栏左下角快捷「检查更新」；公告多源
   （Gitee → GitHub Pages → 内置）并支持换行完整显示；便携版下载与发布页改指 Gitee；
@@ -49,7 +54,7 @@ Trae CN / CodeArts（华为码道）/ Qoder CN（排最后）；需手动领取 
 - **不代签豆包**：官方活动页要求前端 SDK 生成风控字段（`710010702`），只展示 + 提醒。
 - **不代领 ZCode**（周末 WEEKEND BUILD / Start Plan 每日额度）：要过阿里云验证码，
   验证码只在官方客户端渲染进程里生得出来；也**不做**工具内一键切号（见 §8.15）。
-- **不改写码道客户端凭据**：只在它没运行时续期并回写登录文件，换号仍走客户端（见 §6）。
+- **码道凭据**：本机导入只在客户端没运行时续期并回写登录文件；浏览器授权的账号用工具自己保存的独立凭据，并支持一键切号（关客户端 → 备份 → 写回 `secretStorage` → 启动，见 §6）。
 - 不做「每个账号一份隔离的客户端 userData」—— 那是更大的架构改动（见 `core/launcher.rs` 顶部注释）。
 - 不做云端同步 / 多机共享 —— 凭据 DPAPI 加密天然绑定本机本用户。
 - 自动更新不覆盖便携版/MSI 版：只提示下载新版；只有 NSIS 安装版走自动安装。
@@ -68,7 +73,7 @@ Trae CN / CodeArts（华为码道）/ Qoder CN（排最后）；需手动领取 
 | ZCode（智谱 Z.ai）：本机导入 / 多账号池 / **余额展示 + 领取提醒**。**刻意不代领** —— 周末 WEEKEND BUILD 与每日 Start Plan 额度的领取要过阿里云验证码，只有官方客户端的 Electron 渲染进程能生成；切号也用它自带的「设置 → 模型供应商 → Coding Plan → 切换账号」 | ✅ 真机验证（解密 + 余额/预览/营销位接口已通，池内 2 账号各自查额度） | `providers/zcode.rs` |
 | ZCode 领取提醒（每轮先看营销位 `marketing/touch`，命中 `zcode_plan` 才标可领取并用 `billing/balance` 交叉验证；每天每账号一条） | ✅ 接口已通 | `commands.rs::notify_claim_reminder` |
 | 豆包（Doubao）：本机导入（多账号 sessionid）/ 额度与签到状态 / 只展示 + 提醒 | ✅ 真机验证；代签被官方风控固定拦截（`710010702`），已放弃代签 | `providers/doubao.rs` |
-| CodeArts（华为码道，客户端 `CodeArts.exe`）：本机导入（Electron secretStorage）/ 每日 50 积分自动领取 / 积分套餐余额 / 登录态自动续期 | ✅ 真机验证（`可领取 → +50 → 今日已签到`；余额 350/350，50 即将到期；关客户端后续期成功并回写） | `providers/codearts.rs` |
+| CodeArts（华为码道，客户端 `CodeArts.exe`）：本机导入（Electron secretStorage）/ 浏览器授权多账号（OAuth2 + PKCE + DPoP，每号独立 refresh_token）/ 一键切号（写回 `{session, loginContext}`）/ 每日 50 积分自动领取 / 积分套餐余额 / 登录态自动续期 | ✅ 本机导入、浏览器授权、A↔B 切号均真机验证（切号后客户端日志用目标账号 AK 签名） | `providers/codearts.rs`、`core/client_switch.rs` |
 | 平台三区分组（自动签到 / 需手动领取 / 仅查看额度；侧栏拖拽换区或设置里三选一，`config.claimModes`） | ✅ 有前端测试 + 真机验证 | `lib/groups.ts`、`Sidebar.tsx`、`AgentGroupPanel.tsx`、`config.rs` |
 | 凭据 DPAPI 加密落盘 | ✅ | `core/dpapi.rs` + `core/store.rs` |
 | Electron safeStorage（OSCrypt v10）加解密 | ✅ 有单测 + selftest roundtrip | `core/os_crypt.rs` |
@@ -79,7 +84,7 @@ Trae CN / CodeArts（华为码道）/ Qoder CN（排最后）；需手动领取 
 | 签到流水（按月 JSONL，按 agent 过滤） | ✅ | `core/logging.rs`、`components/LogPanel.tsx` |
 | 积分趋势（快照 + 迷你图 + 悬浮数值） | ✅ | `core/quota_history.rs`、`components/TrendLine.tsx` |
 | 积分预警阈值（低于阈值标红） | ✅ | `config.rs::alert_threshold_of` |
-| 客户端换号（关客户端→捕获→写入→启动） | ✅ **四个平台全支持**（Qoder 走 safeStorage 解密重加密；WorkBuddy 5.6+ 走共享 auth 文件的官方加密信封读写、5.6 前走 state.vscdb secret 键；MiniMax 写前强制保活，2026-11-05 修复「切换后丢账号态」）；ZCode 单账号，无换号入口 | `core/client_switch.rs`、`core/wb_session.rs`、`commands.rs::switch_cred_guard` |
+| 客户端换号（关客户端→捕获→写入→启动） | ✅ **五个平台**（Qoder / WorkBuddy / MiniMax / Trae / CodeArts；Qoder 走 safeStorage 解密重加密；WorkBuddy 5.6+ 走共享 auth 文件的官方加密信封读写、5.6 前走 state.vscdb secret 键；MiniMax 写前强制保活；CodeArts 写回 `{session, loginContext}`，旧 `codearts-agent` 凭据需重新授权）；ZCode 单账号，无换号入口 | `core/client_switch.rs`、`core/wb_session.rs`、`commands.rs::switch_cred_guard` |
 | 换号会话保留（WorkBuddy 迁移开关；Qoder 本机会话与工作区目录默认共享、切号不搬库） | ✅ 有 WorkBuddy 合并与备份测试 | `core/chat_sync.rs` |
 | 历史备份管理（设置页 tab：按平台列出每次换号备份，逐条/按天批量删除） | ✅ 有前端测试（只列 `_backups`，账号归档不可删） | `components/BackupPanel.tsx` |
 | 换号前检测客户端是否在运行（运行则拦截） | ✅ 已实测（Toolhelp32 快照） | `core/launcher.rs::client_process_state`（三态）、`is_running`（布尔兼容层） |
@@ -416,6 +421,33 @@ refreshTokenExpiresAt, user:{id,name,email,phone,avatarUrl}, authenticationConte
 - 过期策略：STS 凭证 **2 小时**；客户端跑着时每小时自己续期并回写。我们只在
   `client_process_state("codearts") == Absent`（确认没跑）且临过期时才自己刷，
   客户端在跑或状态未知时只读文件、绝不插手。
+- **浏览器授权（2026-11-30 新增）**：`POST` 本地 `127.0.0.1` 回调 + PKCE(verifier 64B、
+  challenge=SHA-256) + DPoP；授权页 `https://codearts.huaweicloud.com/portal/authorize`
+  必须用**桌面客户端自己的** OAuth 身份：`client_id/uri_scheme` 取安装目录
+  `resources/product.json` 的 `auth.clientId`（当前 `codearts`），`plugin-version` 取
+  `auth.pluginVersion`（当前 5.1.0），并带 `port`、`ticket_id`（32 字节 hex）、
+  `plugin-name=snap_AIIDE`；code 换 token 的 form 带
+  `redirect_uri=http://127.0.0.1:{port}/oauth/callback`。**不要用 `codearts-agent`**：
+  客户端刷新 token 时硬编码 `client_id=codearts`，两边不一致写回去 2 小时后续期必失败。
+  登录响应 `user_id/user_name` 是空串，拿 token 后再请求
+  `GET /snap-manager/v1/current/user` 取稳定 `user_id` 当账号键（失败则退回 DPoP 公钥哈希）。
+  每个账号独立保存 `refresh_token + DPoP 私钥 + code_verifier + client_id`（DPAPI 加密），
+  提前 **30 分钟**续期，不读写客户端 `secretStorage`，因此客户端切号不影响池里其他码道账号。
+- **一键切号（2026-11-30 新增）**：客户端 `secretStorage/<sha256>.enc` 解密后结构固定为
+  `session`（id/userId/userName/domainId/accessKey/secretKey/securityToken/refreshToken/
+  expiresAt/clientId/stationType/createdAt/updatedAt）+ `loginContext`（pkcePair +
+  dpopKeyPair，两个 JWK 都存成 JSON 字符串），**没有设备绑定字段**。切号时备份原文件，
+  用目标账号凭据重建这两段（`codeChallenge` 由 `code_verifier` 现算）并用 OSCrypt 加密写回原路径。
+  客户端恢复登录会调 `/v5/caller-identity` 校验，目标 token 必须有效，所以写前会先刷新。
+  旧版 `codearts-agent` 授权的账号因 client_id 不匹配会被拒绝，需重新点「添加账号」授权。
+- **续期归属（2026-11-30 修正）**：切号后客户端与账号池共用同一个 `refresh_token`，
+  谁先刷新都会轮换它。因此：**当前客户端登录的号由客户端续期**，工具只读客户端
+  `secretStorage` 会话、不主动刷新；**其余账号由工具独立续期**（提前 30 分钟）。
+  切走前会把客户端最新提交的整份会话捕获回账号池，保证池里的 token 不是旧值。
+- **本地会话不随账号**：`~/.codearts/kernel/sessions/<工作区>-<hash>/<session_id>/`
+  存 `meta.json` + `history.jsonl` + `messages.index.jsonl`，根 `index.v2.json` 只做
+  `sessionId → 工作区目录` 映射；`meta.json` 里没有 `user_id` / 账号字段。切号不会清空或
+  搬走会话，各账号共用同一份本地历史（WorkBuddy 那种「换号同步聊天记录」在这里不需要做）。
 
 ---
 
@@ -522,24 +554,31 @@ refreshTokenExpiresAt, user:{id,name,email,phone,avatarUrl}, authenticationConte
 16. **码道在封面蛋卡里的名字会折成两行**（`CodeArts（华为码 / 道）`）：显示名按要求是
     `CodeArts（华为码道）`，蛋卡宽度不够。要处理得改蛋卡换行样式（按括号前断行，
     或把括号部分降一号字），属于 UI 改动，待定。
-17. **官网镜像站（`site-qoder/`）是部署工具生成的产物**，不能手改：改完 `site/`
-    要走部署流程重新生成并发布，线上才会更新。
+17. **官网镜像站（`site-mirror/`）是部署工具生成的产物**，不能手改：改完 `site/`
+    要走部署流程重新生成并发布，线上才会更新。目录名与托管商无关：当前发布在 Qoder 站点，
+    以后换其他静态托管（或 Qoder 收费）时直接换部署目标即可，不需要再改目录名。
 
 ---
 
 ## 9. 待办 / 待决策
 
+**0.2.6 待发布（2026-11-30）**
+
+- 版本号已切到 `0.2.6`；`release_notes::NOTES`、CHANGELOG、官网横幅与 `site/announcement.json` 已同步。
+- 已验证：码道 A↔B 切号、当前号刷新不掉线；非当前号由工具在 16:31 自动续期，当前号由客户端在 16:01 / 17:01 自动续期。
+- 待办：按功能拆本地提交（不 push）→ 构建复验 → 打 `v0.2.6` tag 触发发版；发布后重新部署镜像站并公告。
+
 **0.2.5 已发布（2026-11-29）**
 
 - GitHub Release 已公开；CI 已自动把 master/tag 强制同步到 Gitee，并生成 Release 附件与 `update` 分支的 `latest-cn.json`；实测清单与安装包直链均 200。
 - 发版坑：`actions/checkout` 默认浅克隆会被 Gitee 拒绝（`shallow update not allowed`），release workflow 已改 `fetch-depth: 0`。
-- 待办：重新部署镜像站（`site-qoder/`）并公告；引导 v0.2.4 及更早用户手动下载一次；无代理真机验证 v0.2.5 启动 1 分钟后能走 Gitee 检查更新。
+- 待办：重新部署镜像站（`site-mirror/`）并公告；引导 v0.2.4 及更早用户手动下载一次；无代理真机验证 v0.2.5 启动 1 分钟后能走 Gitee 检查更新。
 
 **0.2.4 已收尾（2026-11-29）**
 
 - 三处版本号、`release_notes::NOTES`、CHANGELOG、官网横幅与 `site/announcement.json` 已切到 0.2.4。
 - 待人工决策：是否 push + 打 `v0.2.4` tag（CI 出 NSIS/MSI/便携版并建 draft Release）；
-  镜像站（`site-qoder/`）需要在发布后重新部署才会同步新内容。
+  镜像站（`site-mirror/`）需要在发布后重新部署才会同步新内容。
 
 **本版包含的改动**
 
@@ -553,13 +592,14 @@ refreshTokenExpiresAt, user:{id,name,email,phone,avatarUrl}, authenticationConte
 - Qoder CN 归到**自动签到区最后一位**（`default_agent_order` 固定顺序：workbuddy /
   minimax / trae / codearts / qoder / doubao / zcode / miaoshou）：免费老用户 2026-11-19
   起停发每日积分，但新注册 / 付费用户仍每天可领，所以能力上仍是 `ClaimMode::Auto`。
-- 剩下没提交的：`site-qoder/`（部署产物）与 `.agent-kernel/`、`.screenshots/`（临时产物）。
+- `site-mirror/` 已加入 `.gitignore`，不再跟踪；旧的 `site-qoder/` 跟踪记录随本次提交移除。
+  临时目录 `temp/`、`.screenshots/`、`.trae-html-share-packages/`、`.agent-kernel/` 已清理并加入 `.gitignore`。
 
 **待用户决策**
 
 - [ ] 镜像站是否重新部署（`site/` 已改好，镜像站还是旧内容）。
 - [ ] 蛋卡里 `CodeArts（华为码道）` 的换行要不要改成「CodeArts + 小一号括号」。
-- [ ] 是否把 `.agent-kernel/`、`.screenshots/` 加进 `.gitignore`。
+- [x] `.agent-kernel/`、`.screenshots/`、`.trae-html-share-packages/` 已加入 `.gitignore`，对应临时文件已清理。
 
 **明确待做**
 
