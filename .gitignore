@@ -1,11 +1,7 @@
 node_modules/
 dist/
-# Qoder 国内站点的静态页面纳入版本管理，下载包仍是发布产物。
-!/site-qoder/dist/
-/site-qoder/dist/*
-!/site-qoder/dist/index.html
-!/site-qoder/dist/styles.css
-!/site-qoder/dist/assets/
+# 镜像站是 site/ 的部署产物（当前托管在 Qoder），不入库
+/site-mirror/
 src-tauri/target/
 src-tauri/gen/
 *.log
@@ -15,6 +11,11 @@ src-tauri/gen/
 
 # 临时参考图 / 截图（用户放的设计参考，不入库）
 temp/
+
+# 临时截图 / HTML 分享包 / CodeArts kernel 残留（工具生成，不入库）
+.screenshots/
+.trae-html-share-packages/
+.agent-kernel/
 
 # AI 客户端（ZCode）在项目根下写的会话计划，不是本项目的文件
 .zcode/
