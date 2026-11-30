@@ -81,8 +81,16 @@ fn json_f64(v: &Value) -> Option<f64> {
     if let Some(u) = v.as_u64() {
         return Some(u as f64);
     }
+    // 豆包额度接口在数值较大时会用千分位字符串（实测 `"1,200"`），
+    // 直接 parse 会失败并被当成 0，导致「剩余 0 / 累计发放正确」的假象。
     v.as_str()
-        .and_then(|s| s.trim().parse::<f64>().ok())
+        .map(|s| {
+            s.trim()
+                .chars()
+                .filter(|c| *c != ',' && *c != '，' && !c.is_whitespace())
+                .collect::<String>()
+        })
+        .and_then(|s| s.parse::<f64>().ok())
         .filter(|n| n.is_finite())
 }
 
@@ -428,6 +436,7 @@ fn parse_quota_summary(summary: &Value, campaign_total: Option<i64>) -> Quota {
     let mut items = Vec::new();
     let mut granted_sum = 0.0_f64;
     let mut used_sum = 0.0_f64;
+    let mut incentive_remaining_sum = 0.0_f64;
 
     // 1) 活动赠送额度（incentive_quota_section：带明确 total_amount / used_amount / end_time）
     if let Some(groups) = data
@@ -462,6 +471,7 @@ fn parse_quota_summary(summary: &Value, campaign_total: Option<i64>) -> Quota {
                 let end_ms = w.get("end_time").and_then(json_i64).map(normalize_ms).unwrap_or(0);
                 granted_sum += total;
                 used_sum += used;
+                incentive_remaining_sum += rem;
                 credit_groups.push(CreditGroup {
                     kind: format!("{gkind}_{idx}"),
                     name: gname.to_string(),
@@ -550,6 +560,12 @@ fn parse_quota_summary(summary: &Value, campaign_total: Option<i64>) -> Quota {
                 });
             }
         }
+    }
+
+    // 顶层 quota_remaining_amount 偶尔缺失或为 0（例如刚领取活动额度后），
+    // 但分组里明明还有剩余：取两者较大值，避免把「有额度」显示成 0。
+    if incentive_remaining_sum > remaining {
+        remaining = incentive_remaining_sum;
     }
 
     let granted = granted_sum
@@ -1042,6 +1058,75 @@ mod tests {
         assert!(q.credit_groups[0].uses_expiry);
         assert_eq!(q.items.len(), 1);
         assert_eq!(q.items[0].expire_at_ms, 1798298067170);
+    }
+
+    #[test]
+    fn 解析额度汇总_千分位字符串不会显示成零() {
+        // 2026-11-30 实测：手动领取活动额度后，接口返回 "1,200"（带千分位）。
+        // 旧逻辑 parse 失败 → 剩余被当成 0，但累计发放仍从活动接口取到 1,200。
+        let summary = json!({
+            "code": 0,
+            "data": {
+                "quota_remaining_amount": "1,200",
+                "current_subscription": {
+                    "display": { "short_name": "免费体验", "product_name": "个人订阅" }
+                },
+                "incentive_quota_section": {
+                    "entitlement_count": 5,
+                    "window_limit_groups": [{
+                        "feature_group": "doubao_activity_reward_quota",
+                        "feature_group_name": "活动赠送额度",
+                        "window_limits": [{
+                            "end_time": 1798298067170i64,
+                            "start_time": 0,
+                            "total_amount": "1,200",
+                            "used_amount": "0",
+                            "used_percent": 0,
+                            "window_type": 3
+                        }]
+                    }]
+                },
+                "quota_blance_usage": [{
+                    "category": 3,
+                    "title": "赠送",
+                    "total_amount": "1,200",
+                    "used_amount": "0",
+                    "used_percent": 0
+                }],
+                "window_limit_section": {}
+            }
+        });
+        let q = parse_quota_summary(&summary, None);
+        assert_eq!(q.total_remaining, 1200.0);
+        assert_eq!(q.total_granted, 1200.0);
+        assert_eq!(q.total_consumed, 0.0);
+        assert_eq!(q.credit_groups[0].remaining, 1200.0);
+        assert_eq!(q.items[0].remaining, 1200.0);
+    }
+
+    #[test]
+    fn 解析额度汇总_顶层剩余为0时用分组剩余兜底() {
+        let summary = json!({
+            "code": 0,
+            "data": {
+                "quota_remaining_amount": "0",
+                "incentive_quota_section": {
+                    "window_limit_groups": [{
+                        "feature_group": "doubao_activity_reward_quota",
+                        "feature_group_name": "活动赠送额度",
+                        "window_limits": [{
+                            "total_amount": "1,200",
+                            "used_amount": "0",
+                            "window_type": 3
+                        }]
+                    }]
+                },
+                "quota_blance_usage": []
+            }
+        });
+        let q = parse_quota_summary(&summary, None);
+        assert_eq!(q.total_remaining, 1200.0);
+        assert_eq!(q.total_granted, 1200.0);
     }
 
     #[test]
