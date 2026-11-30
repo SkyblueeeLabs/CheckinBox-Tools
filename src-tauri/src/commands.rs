@@ -43,6 +43,7 @@ pub struct AppState {
     pub workbuddy: Arc<crate::providers::workbuddy::WorkBuddyProvider>,
     pub trae: Arc<crate::providers::trae::TraeProvider>,
     pub doubao: Arc<crate::providers::doubao::DoubaoProvider>,
+    pub codearts: Arc<crate::providers::codearts::CodeartsProvider>,
 }
 
 /// 账号池的全局句柄。providers 层的 401 抢救路径要读写池子，又不能反向依赖
@@ -56,6 +57,7 @@ impl AppState {
         let workbuddy = Arc::new(crate::providers::workbuddy::WorkBuddyProvider::new());
         let trae = Arc::new(crate::providers::trae::TraeProvider::new());
         let doubao = Arc::new(crate::providers::doubao::DoubaoProvider::new());
+        let codearts = Arc::new(crate::providers::codearts::CodeartsProvider::new());
         let list: Vec<Arc<dyn Provider>> = vec![
             workbuddy.clone(),
             minimax.clone(),
@@ -64,7 +66,7 @@ impl AppState {
             qoder.clone(),
             Arc::new(crate::providers::miaoshou::MiaoshouProvider::new()),
             Arc::new(crate::providers::zcode::ZcodeProvider::new()),
-            Arc::new(crate::providers::codearts::CodeartsProvider::new()),
+            codearts.clone(),
         ];
         let (mut store, store_warning) = match AccountStore::load() {
             Ok(store) => (store, None),
@@ -93,6 +95,7 @@ impl AppState {
             workbuddy,
             trae,
             doubao,
+            codearts,
         }
     }
 
@@ -703,7 +706,10 @@ pub async fn overview(state: State<'_, AppState>) -> Result<Overview, String> {
                     "minimax" | "miaoshou" | "workbuddy" | "zcode" | "qoder" | "trae" | "doubao"
                         | "codearts"
                 ),
-                supports_oauth: matches!(p.id(), "qoder" | "minimax" | "workbuddy" | "trae" | "doubao"),
+                supports_oauth: matches!(
+                    p.id(),
+                    "qoder" | "minimax" | "workbuddy" | "trae" | "doubao" | "codearts"
+                ),
                 oauth_ready: true,
                 configured: !store.list_of(p.id()).is_empty(),
                 has_client: exe.is_some(),
@@ -1173,13 +1179,34 @@ pub async fn import_client_accounts(
     }
     let mut store = state.store.lock().unwrap();
     let mut imported = Vec::with_capacity(refreshed.len());
-    for (mut account, cred) in refreshed {
+    for (mut account, mut cred) in refreshed {
         if provider_id == "workbuddy" {
             reuse_workbuddy_pool_id(&store, &mut account);
         } else if provider_id == "qoder" {
             reuse_qoder_pool_id(&store, &mut account);
         } else if provider_id == "zcode" {
             merge_zcode_pool_duplicates(&mut store, &account, &cred);
+        } else if provider_id == "codearts" {
+            // 「从本机导入」只带 user_id/user_name；如果池里这个号已经有网页授权
+            // 凭据（带 refresh_token），保留那份完整凭据，别把续期能力覆盖没了。
+            if let Ok(existing) = store.credential("codearts", &account.id) {
+                if existing["refresh_token"]
+                    .as_str()
+                    .map(|token| !token.is_empty())
+                    .unwrap_or(false)
+                {
+                    cred = existing;
+                    // 来源也沿用「浏览器授权」，否则卡片会误显示成本机登录态
+                    if let Some(old) = store
+                        .list_of("codearts")
+                        .into_iter()
+                        .find(|old| old.id == account.id)
+                    {
+                        account.origin = old.origin;
+                        account.created_at = old.created_at;
+                    }
+                }
+            }
         }
         let already_added = store.contains(&account.provider, &account.id);
         store.upsert(account.clone(), &cred).map_err(|e| e.to_string())?;
@@ -1244,6 +1271,11 @@ pub async fn begin_device_auth(
         }
         "trae" => state
             .trae
+            .begin_authorization()
+            .await
+            .map_err(|e| e.to_string())?,
+        "codearts" => state
+            .codearts
             .begin_authorization()
             .await
             .map_err(|e| e.to_string())?,
@@ -1355,6 +1387,7 @@ pub async fn poll_device_auth(
                 .await
         }
         "trae" => state.trae.poll_authorization(&session).await,
+        "codearts" => state.codearts.poll_authorization(&session).await,
         "doubao" => {
             let win_label = session.extra["login_window"]
                 .as_str()
@@ -2525,6 +2558,25 @@ fn merge_zcode_pool_duplicates(
 /// state.vscdb —— `discover` 优先读 Cockpit 账号库，可能不含客户端现场登录的
 /// 账号，所以这里单独捕获）。
 async fn capture_client_login(state: &AppState, provider_id: &str) {
+    if provider_id == "codearts" {
+        // 切号后客户端和池共用同一个 refresh_token，客户端先刷新会轮换它。
+        // 切走前把客户端最新提交的整份会话捕获回池，保证池里的 token 不过期。
+        if let Ok(Some((mut account, cred))) =
+            crate::providers::codearts::client_login_credential()
+        {
+            let mut store = state.store.lock().unwrap();
+            if let Some(old) = store
+                .list_of("codearts")
+                .into_iter()
+                .find(|old| old.id == account.id)
+            {
+                account.origin = old.origin;
+                account.created_at = old.created_at;
+            }
+            let _ = store.upsert(account, &cred);
+        }
+        return;
+    }
     if provider_id == "qoder" {
         if let Some((mut account, cred)) = crate::core::client_switch::qoder_client_login() {
             let mut store = state.store.lock().unwrap();
@@ -2783,6 +2835,9 @@ async fn ensure_fresh_cred(
     if account.provider == "trae" {
         return ensure_fresh_trae(state, account, cred).await;
     }
+    if account.provider == "codearts" {
+        return ensure_fresh_codearts(state, account, cred).await;
+    }
     if account.provider != "minimax" {
         // 其他平台的 token 有效期是「天」级，池里的快照直接够用
         return cred.clone();
@@ -3001,6 +3056,65 @@ async fn ensure_fresh_trae(
     }
 }
 
+/// 码道网页授权凭据的续期：token 只有 2 小时，提前 30 分钟刷。
+///
+/// 只处理账号池里带 `refresh_token` 的凭据；「本机导入」的薄凭据没有续期材料，
+/// 继续由码道客户端自己续（`codearts::ensure_client_session` 兜底）。
+async fn ensure_fresh_codearts(
+    state: &AppState,
+    account: &Account,
+    cred: &serde_json::Value,
+) -> serde_json::Value {
+    // 客户端当前登录的号：客户端持有并轮换 refresh_token，工具绝不主动刷新，
+    // 否则会把客户端那份 token 挤掉（客户端下次刷新 invalid_grant 直接退登录页）。
+    if let Ok(Some((user_id, _))) = crate::providers::codearts::local_login() {
+        if user_id == account.id {
+            return cred.clone();
+        }
+    }
+    if cred["refresh_token"]
+        .as_str()
+        .map(str::is_empty)
+        .unwrap_or(true)
+    {
+        return cred.clone();
+    }
+    if !codearts_needs_refresh(cred, chrono::Utc::now().timestamp_millis()) {
+        return cred.clone();
+    }
+
+    // refresh_token 是一次性的：同一账号并发刷新会互相烧掉，必须单飞 + 重读。
+    let lock = refresh_lock_for(account).await;
+    let _guard = lock.lock().await;
+    let latest = state
+        .store
+        .lock()
+        .unwrap()
+        .credential(&account.provider, &account.id)
+        .unwrap_or_else(|_| cred.clone());
+    if !codearts_needs_refresh(&latest, chrono::Utc::now().timestamp_millis()) {
+        return latest;
+    }
+    let Some(provider) = state.provider("codearts") else {
+        return latest;
+    };
+    match provider.refresh(account, &latest).await {
+        Ok(Some(fresh)) => {
+            persist_cred(state, account, &fresh);
+            fresh
+        }
+        // 刷新失败（网络抖动 / refresh_token 已失效）先用旧凭据，调用方如实报错
+        _ => latest,
+    }
+}
+
+fn codearts_needs_refresh(cred: &serde_json::Value, now_ms: i64) -> bool {
+    let expires = cred["expires_at_ms"].as_i64().unwrap_or(0);
+    expires > 0
+        && expires
+            <= now_ms + crate::providers::codearts::BROWSER_REFRESH_AHEAD_MS
+}
+
 fn trae_needs_refresh(cred: &serde_json::Value, now_ms: i64) -> bool {
     let expires = cred["expires_at_ms"].as_i64().unwrap_or(0);
     // 到期时间未知（0）时不主动刷，避免每轮都换 RT。
@@ -3069,6 +3183,14 @@ async fn prepare_switch_cred(
             trae::preflight_switch(&repaired).map_err(|e| e.to_string())?;
             repaired
         }
+        "codearts" => {
+            crate::providers::codearts::validate_switch_credential(&cred)
+                .map_err(|e| e.to_string())?;
+            // 客户端必须先完整启动过一次，才有 secretStorage 和 Local State
+            crate::providers::codearts::client_session_snapshot()
+                .map_err(|e| e.to_string())?;
+            cred.clone()
+        }
         _ => return Ok(cred),
     };
     if repaired == cred {
@@ -3125,6 +3247,38 @@ async fn switch_cred_guard(
             .filter(|fresh| cred_expiry_ms(fresh) > chrono::Utc::now().timestamp_millis())
             .ok_or_else(|| "无法确认 Qoder CN 凭据有效期，请重新通过浏览器授权该账号".to_string())?;
         qoder::validate_switch_credential(&fresh).map_err(|e| e.to_string())?;
+        persist_cred(state, account, &fresh);
+        return Ok(fresh);
+    }
+    if account.provider == "codearts" {
+        // 写进客户端的必须是活 token。客户端已经关闭，刷新不会和它抢 refresh_token。
+        let lock = refresh_lock_for(account).await;
+        let _guard = lock.lock().await;
+        let current = state
+            .store
+            .lock()
+            .unwrap()
+            .credential("codearts", &account.id)
+            .map_err(|e| e.to_string())?;
+        crate::providers::codearts::validate_switch_credential(&current)
+            .map_err(|e| e.to_string())?;
+        let now = chrono::Utc::now().timestamp_millis();
+        if current["expires_at_ms"].as_i64().unwrap_or(0)
+            > now + crate::providers::codearts::BROWSER_REFRESH_AHEAD_MS
+        {
+            return Ok(current);
+        }
+        let Some(provider) = state.provider("codearts") else {
+            return Err("码道适配器未注册".into());
+        };
+        let fresh = provider
+            .refresh(account, &current)
+            .await
+            .map_err(|e| e.to_string())?
+            .filter(|fresh| fresh["expires_at_ms"].as_i64().unwrap_or(0) > now)
+            .ok_or_else(|| "码道凭据已过期且无法续期，请重新通过浏览器授权该账号".to_string())?;
+        crate::providers::codearts::validate_switch_credential(&fresh)
+            .map_err(|e| e.to_string())?;
         persist_cred(state, account, &fresh);
         return Ok(fresh);
     }

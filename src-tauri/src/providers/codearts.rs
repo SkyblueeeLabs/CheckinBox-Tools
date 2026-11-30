@@ -24,31 +24,49 @@
 //! token，不会把登录态撞掉。护栏与 Trae / MiniMax 一致：客户端在跑或状态不明时
 //! 绝不自行刷新。
 
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
 use base64::engine::general_purpose::{STANDARD as BASE64, URL_SAFE_NO_PAD};
 use base64::Engine;
 use chrono::{SecondsFormat, Utc};
 use hmac::{Hmac, Mac};
 use p256::ecdsa::{signature::Signer, Signature, SigningKey};
+use p256::elliptic_curve::sec1::ToEncodedPoint;
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
 
 use crate::core::launcher::{client_process_state, ClientProcessState};
 use crate::core::os_crypt;
 use crate::core::provider::{
     Account, CheckinStatus, ClaimMode, ClaimOutcome, ClaimState, CreditItem, Provider, Quota,
 };
+use crate::providers::qoder::AuthSession;
 
 const POLICY_BASE: &str = "https://snap-access.cn-north-4.myhuaweicloud.com";
 const BENEFIT_BASE: &str = "https://opengw.developer.huaweicloud.com";
 /// 续期用的 STS 域名与 OAuth 客户端标识（来自客户端 `resources/product.json`）。
 const STS_HOST: &str = "https://sts.cn-north-4.myhuaweicloud.com";
 const CLIENT_ID: &str = "codearts";
+/// 浏览器授权必须和桌面客户端用同一个 OAuth 身份（`resources/product.json` 的
+/// `auth.clientId`）。客户端刷新 token 时硬编码这个 client_id，两边不一致会让
+/// 写回客户端的凭据 2 小时后续期失败。
+const BROWSER_CLIENT_ID: &str = "codearts";
+/// 登录页要求的插件标识（与桌面客户端 `product.json` 一致）。
+const PLUGIN_NAME: &str = "snap_AIIDE";
+/// 客户端未安装 / 读不到 product.json 时的兜底版本。
+const DEFAULT_PLUGIN_VERSION: &str = "5.1.0";
+const PORTAL_BASE: &str = "https://codearts.huaweicloud.com/portal";
+const REDIRECT_PATH: &str = "/oauth/callback";
 /// 距过期不足 5 分钟就续期。
 const REFRESH_AHEAD_MS: i64 = 5 * 60_000;
+/// 浏览器授权凭据提前 30 分钟续期：token 只有 2 小时，5 分钟窗口太容易错过。
+pub const BROWSER_REFRESH_AHEAD_MS: i64 = 30 * 60_000;
 /// 每日签到的活动类型（客户端 `USER_LOGIN`）。
 const DAILY_CAMPAIGN_TYPE: &str = "USER_LOGIN";
 /// 已领取/已到账/已用尽都算「今天领过了」。
@@ -72,6 +90,7 @@ fn refresh_lock() -> &'static tokio::sync::Mutex<()> {
 struct Session {
     user_id: String,
     user_name: String,
+    domain_id: String,
     access_key: String,
     secret_key: String,
     security_token: String,
@@ -81,6 +100,9 @@ struct Session {
     code_verifier: String,
     dpop_private_jwk: Value,
     dpop_public_jwk: Value,
+    /// 续期时必须原样复用的 OAuth client_id：客户端登录态是 `codearts`，
+    /// 网页授权是 `codearts-agent`，两者不能混。
+    client_id: String,
 }
 
 /// 磁盘上那份加密会话：续期成功后要按原样写回。
@@ -92,8 +114,52 @@ struct StoredSession {
     session: Session,
 }
 
+/// 一次网页授权的上下文：私钥只放内存，不随 `pending_auth` 落盘。
+#[derive(Clone)]
+struct BrowserOAuthContext {
+    verifier: String,
+    dpop_private_jwk: Value,
+    dpop_public_jwk: Value,
+    port: u16,
+    created_at: i64,
+}
+
 fn codearts_root() -> Option<PathBuf> {
     std::env::var_os("APPDATA").map(|dir| PathBuf::from(dir).join("codearts"))
+}
+
+/// 读桌面客户端自己的 OAuth 配置（`resources/product.json`）。
+///
+/// 浏览器授权、code 换取 token、续期都必须用客户端同一个 `client_id`，
+/// 否则 refresh_token 与客户端后续的刷新请求对不上。
+fn desktop_auth_config() -> (String, String) {
+    let fallback = (
+        BROWSER_CLIENT_ID.to_string(),
+        DEFAULT_PLUGIN_VERSION.to_string(),
+    );
+    let Ok((exe, _)) = crate::core::launcher::resolve_client_exe("codearts", None) else {
+        return fallback;
+    };
+    let Some(dir) = exe.parent() else {
+        return fallback;
+    };
+    let Ok(text) = std::fs::read_to_string(dir.join("resources").join("product.json")) else {
+        return fallback;
+    };
+    let Ok(json) = serde_json::from_str::<Value>(&text) else {
+        return fallback;
+    };
+    let client_id = json["auth"]["clientId"]
+        .as_str()
+        .filter(|value| !value.is_empty())
+        .unwrap_or(BROWSER_CLIENT_ID)
+        .to_string();
+    let version = json["auth"]["pluginVersion"]
+        .as_str()
+        .filter(|value| !value.is_empty())
+        .unwrap_or(DEFAULT_PLUGIN_VERSION)
+        .to_string();
+    (client_id, version)
 }
 
 /// JWK 可能是内嵌对象，也可能是 JSON 字符串（客户端存的是字符串）。
@@ -151,6 +217,7 @@ fn session_from_json(raw: &Value) -> Option<Session> {
     Some(Session {
         user_id: user_id.to_string(),
         user_name: s["userName"].as_str().unwrap_or("码道账号").to_string(),
+        domain_id: s["domainId"].as_str().unwrap_or("").to_string(),
         access_key: ak.to_string(),
         secret_key: sk.to_string(),
         security_token: token.to_string(),
@@ -162,6 +229,11 @@ fn session_from_json(raw: &Value) -> Option<Session> {
             .to_string(),
         dpop_private_jwk: jwk_value(&login["dpopKeyPair"]["privateKey"]),
         dpop_public_jwk: jwk_value(&login["dpopKeyPair"]["publicKey"]),
+        client_id: login["clientId"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .unwrap_or(CLIENT_ID)
+            .to_string(),
     })
 }
 
@@ -175,8 +247,198 @@ pub fn local_login() -> Result<Option<(String, String)>> {
     Ok(Some((session.user_id, session.user_name)))
 }
 
-/// 取会话；临过期时按需自行续期（客户端没在跑才刷）。
-async fn ensure_session(account: &Account) -> Result<Session> {
+/// 切号前取客户端当前登录态：文件路径、OSCrypt 密钥、原始 JSON（作结构模板）。
+pub(crate) fn client_session_snapshot() -> Result<(PathBuf, [u8; os_crypt::KEY_LEN], Value)> {
+    let stored = read_stored_session()?;
+    Ok((stored.path, stored.key, stored.raw))
+}
+
+/// 把客户端当前登录态读成完整凭据（供「切号前捕获」同步回账号池）。
+///
+/// 客户端和账号池在切号后会共用同一个 refresh_token；客户端先刷新会轮换它，
+/// 池里的旧 token 就失效。所以切走前必须把客户端最新提交的整份会话捕获回池，
+/// 而不是像旧逻辑那样只留 user_id/user_name。
+pub(crate) fn client_login_credential() -> Result<Option<(Account, Value)>> {
+    let stored = match read_stored_session() {
+        Ok(stored) => stored,
+        Err(_) => return Ok(None),
+    };
+    let s = &stored.session;
+    if s.user_id.is_empty() {
+        return Ok(None);
+    }
+    let label = if s.user_name.is_empty() {
+        format!("码道账号 {}", &s.user_id[..s.user_id.len().min(8)])
+    } else {
+        s.user_name.clone()
+    };
+    let account = Account {
+        id: s.user_id.clone(),
+        provider: "codearts".to_string(),
+        label,
+        created_at: Utc::now().timestamp(),
+        last_used: None,
+        origin: "本机码道登录态".to_string(),
+    };
+    let cred = json!({
+        "source": "client",
+        "user_id": s.user_id,
+        "user_name": s.user_name,
+        "domain_id": s.domain_id,
+        "access_key": s.access_key,
+        "secret_key": s.secret_key,
+        "security_token": s.security_token,
+        "expires_at_ms": s.expires_at,
+        "refresh_token": s.refresh_token,
+        "client_id": s.client_id,
+        "code_verifier": s.code_verifier,
+        "dpop_private_jwk": s.dpop_private_jwk,
+        "dpop_public_jwk": s.dpop_public_jwk,
+        "updated_at_ms": Utc::now().timestamp_millis(),
+    });
+    Ok(Some((account, cred)))
+}
+
+/// 网页授权凭据是否足够写进桌面客户端。
+///
+/// 旧版凭据是 `codearts-agent` 授权的，客户端刷新时用 `codearts`，写进去会续期失败，
+/// 所以要求重新授权。`code_verifier` 也必须保留：客户端的刷新请求会带上它。
+pub(crate) fn validate_switch_credential(cred: &Value) -> Result<()> {
+    let (client_id, _) = desktop_auth_config();
+    let cred_client_id = cred["client_id"].as_str().unwrap_or("");
+    if cred_client_id != client_id {
+        bail!(
+            "该账号是用旧版授权方式添加的（client_id={cred_client_id}），请重新点「添加账号」授权后再切换"
+        );
+    }
+    for field in [
+        "user_id",
+        "access_key",
+        "secret_key",
+        "security_token",
+        "refresh_token",
+        "code_verifier",
+    ] {
+        if cred[field].as_str().map(str::is_empty).unwrap_or(true) {
+            bail!("码道凭据缺少 {field}，请重新通过浏览器授权该账号");
+        }
+    }
+    if cred["dpop_private_jwk"].is_null() || cred["dpop_public_jwk"].is_null() {
+        bail!("码道凭据缺少 DPoP 密钥，请重新通过浏览器授权该账号");
+    }
+    if cred["expires_at_ms"].as_i64().unwrap_or(0) <= 0 {
+        bail!("码道凭据缺少过期时间，请重新通过浏览器授权该账号");
+    }
+    Ok(())
+}
+
+/// 把网页授权凭据组装成客户端 `secretStorage` 里的 `{ session, loginContext }`。
+pub(crate) fn switch_login_payload(cred: &Value, template: &Value) -> Result<Value> {
+    validate_switch_credential(cred)?;
+    let verifier = cred["code_verifier"].as_str().unwrap_or("");
+    let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
+    let station_type = template["session"]["stationType"]
+        .as_str()
+        .filter(|value| !value.is_empty())
+        .unwrap_or("HC");
+    let (client_id, _) = desktop_auth_config();
+    let expires_at = cred["expires_at_ms"].as_i64().unwrap_or(0);
+    let now = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
+    let private_key = serde_json::to_string(&cred["dpop_private_jwk"])?;
+    let public_key = serde_json::to_string(&cred["dpop_public_jwk"])?;
+    let user_name = cred["user_name"].as_str().unwrap_or("");
+    Ok(json!({
+        "session": {
+            "id": uuid::Uuid::new_v4().to_string(),
+            "userId": cred["user_id"],
+            "userName": user_name,
+            "domainId": cred["domain_id"],
+            "accessKey": cred["access_key"],
+            "secretKey": cred["secret_key"],
+            "securityToken": cred["security_token"],
+            "refreshToken": cred["refresh_token"],
+            "expiresAt": expires_at,
+            "clientId": client_id,
+            "stationType": station_type,
+            "createdAt": now,
+            "updatedAt": now,
+        },
+        "loginContext": {
+            "pkcePair": {
+                "codeVerifier": verifier,
+                "codeChallenge": challenge,
+            },
+            "dpopKeyPair": {
+                "privateKey": private_key,
+                "publicKey": public_key,
+            }
+        }
+    }))
+}
+
+/// 把目标登录态按客户端原格式加密写回 `secretStorage`。
+pub(crate) fn write_client_login(
+    path: &std::path::Path,
+    key: &[u8; os_crypt::KEY_LEN],
+    raw: &Value,
+) -> Result<()> {
+    let plain = serde_json::to_vec(raw)?;
+    let blob = os_crypt::encrypt(key, &plain)?;
+    crate::core::paths::atomic_write(path, BASE64.encode(blob).as_bytes())
+}
+
+/// 账号池里的网页授权凭据 → 会话。返回 `None` = 这是「本机导入」的薄凭据，
+/// 需要回退去读客户端 `secretStorage`。
+fn session_from_cred(cred: &Value) -> Option<Session> {
+    let access_key = cred["access_key"].as_str().filter(|s| !s.is_empty())?;
+    let secret_key = cred["secret_key"].as_str().filter(|s| !s.is_empty())?;
+    let security_token = cred["security_token"]
+        .as_str()
+        .filter(|s| !s.is_empty())?;
+    Some(Session {
+        user_id: cred["user_id"].as_str().unwrap_or("").to_string(),
+        user_name: cred["user_name"].as_str().unwrap_or("").to_string(),
+        domain_id: cred["domain_id"].as_str().unwrap_or("").to_string(),
+        access_key: access_key.to_string(),
+        secret_key: secret_key.to_string(),
+        security_token: security_token.to_string(),
+        expires_at: cred["expires_at_ms"].as_i64().unwrap_or(0),
+        refresh_token: cred["refresh_token"].as_str().unwrap_or("").to_string(),
+        code_verifier: String::new(),
+        dpop_private_jwk: cred["dpop_private_jwk"].clone(),
+        dpop_public_jwk: cred["dpop_public_jwk"].clone(),
+        client_id: cred["client_id"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .unwrap_or(BROWSER_CLIENT_ID)
+            .to_string(),
+    })
+}
+
+/// 取会话：账号池里有网页授权凭据就用它，没有才回退客户端登录态。
+///
+/// **客户端当前登录的账号例外**：切号后客户端和池共用同一个 refresh_token，
+/// 两边谁先刷新都会轮换它。这个号交给客户端自己续期，工具只读客户端会话，
+/// 避免把客户端的 token 挤掉。
+async fn ensure_session(account: &Account, cred: &Value) -> Result<Session> {
+    if let Ok(Some((user_id, _))) = local_login() {
+        if user_id == account.id {
+            return ensure_client_session(account).await;
+        }
+    }
+    if let Some(session) = session_from_cred(cred) {
+        // 浏览器授权凭据完全独立于客户端，不需要等客户端退出，也不会和它抢
+        // refresh_token。临过期由 commands::ensure_fresh_cred 统一刷新后落盘。
+        if session.expires_at > 0 && session.expires_at <= Utc::now().timestamp_millis() {
+            bail!("码道登录态已过期，请刷新账号后重试（或重新发起浏览器授权）");
+        }
+        return Ok(session);
+    }
+    ensure_client_session(account).await
+}
+
+/// 取客户端登录态；临过期时按需自行续期（客户端没在跑才刷）。
+async fn ensure_client_session(account: &Account) -> Result<Session> {
     let stored = read_stored_session()?;
     if stored.session.user_id != account.id {
         return Err(anyhow!(
@@ -261,6 +523,14 @@ fn dpop_proof(private_jwk: &Value, public_jwk: &Value, method: &str, url: &str) 
 /// 续期响应 → 新会话字段。客户端 `doRefreshOnce` 的映射：
 /// `credentials.access_key_id / secret_access_key / security_token / expiration` + `refresh_token`。
 fn parse_token_response(resp: &Value) -> Result<(String, String, String, String, i64)> {
+    parse_token_fields(resp, None)
+}
+
+/// 同 `parse_token_response`，但允许响应里没带新的 refresh_token（沿用旧值）。
+fn parse_token_fields(
+    resp: &Value,
+    fallback_refresh: Option<&str>,
+) -> Result<(String, String, String, String, i64)> {
     let cred = &resp["credentials"];
     let access_key = cred["access_key_id"]
         .as_str()
@@ -273,6 +543,7 @@ fn parse_token_response(resp: &Value) -> Result<(String, String, String, String,
         .ok_or_else(|| anyhow!("码道续期响应里没有 credentials.security_token"))?;
     let refresh_token = resp["refresh_token"]
         .as_str()
+        .or(fallback_refresh)
         .ok_or_else(|| anyhow!("码道续期响应里没有 refresh_token"))?;
     let expiration = cred["expiration"]
         .as_str()
@@ -305,7 +576,7 @@ async fn post_token_request(
     // 用 `.form()` 会由 reqwest 再补一个 Content-Type，出现重复头。
     let form = format!(
         "client_id={}&code_verifier={}&grant_type=refresh_token&refresh_token={}",
-        pct(CLIENT_ID),
+        pct(&session.client_id),
         pct(&session.code_verifier),
         pct(refresh_token)
     );
@@ -379,6 +650,336 @@ async fn refresh_session(stored: &StoredSession) -> Result<Session> {
         .to_string();
     session.expires_at = expires_at;
     Ok(session)
+}
+
+// ---------------------------------------------------------------------------
+// 网页授权（OAuth2 + PKCE + DPoP，本地 127.0.0.1 回调）
+// ---------------------------------------------------------------------------
+
+/// 网页授权凭据续期：refresh_token 与我们自己生成的 DPoP 私钥绑定，
+/// 和客户端那份登录态互不影响，所以不需要等客户端退出。
+async fn refresh_cred(cred: &Value) -> Result<Value> {
+    let refresh_token = cred["refresh_token"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| anyhow!("码道凭据里没有 refresh_token，请重新登录"))?;
+    let client_id = cred["client_id"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .unwrap_or(BROWSER_CLIENT_ID);
+    let private = &cred["dpop_private_jwk"];
+    let public = &cred["dpop_public_jwk"];
+    if private.is_null() || public.is_null() {
+        bail!("码道凭据里缺少 DPoP 密钥，请重新发起浏览器授权");
+    }
+    let url = format!("{STS_HOST}/v1/oauth2/tokens");
+    let dpop = dpop_proof(private, public, "POST", &url)?;
+    // 桌面客户端的刷新请求带 code_verifier；新授权凭据会存下来，旧凭据没有也能刷
+    let verifier = cred["code_verifier"].as_str().unwrap_or("");
+    let form = if verifier.is_empty() {
+        format!(
+            "client_id={}&grant_type=refresh_token&refresh_token={}",
+            pct(client_id),
+            pct(refresh_token)
+        )
+    } else {
+        format!(
+            "client_id={}&code_verifier={}&grant_type=refresh_token&refresh_token={}",
+            pct(client_id),
+            pct(verifier),
+            pct(refresh_token)
+        )
+    };
+    let (_, plugin_version) = desktop_auth_config();
+    let http = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(30))
+        .user_agent("CodeArts")
+        .build()
+        .unwrap_or_default();
+    let resp = http
+        .post(&url)
+        .header("Content-Type", "application/x-www-form-urlencoded")
+        .header("DPoP", dpop)
+        .header("plugin-name", PLUGIN_NAME)
+        .header("plugin-version", plugin_version)
+        .body(form)
+        .send()
+        .await?;
+    let status = resp.status();
+    let body: Value = resp.json().await.unwrap_or(Value::Null);
+    if !status.is_success() {
+        bail!(
+            "码道续期失败（HTTP {}）：{}",
+            status.as_u16(),
+            token_error_detail(&body)
+        );
+    }
+    let (access_key, secret_key, security_token, next_refresh, expires_at) =
+        parse_token_fields(&body, Some(refresh_token))?;
+    let mut fresh = cred.clone();
+    fresh["access_key"] = json!(access_key);
+    fresh["secret_key"] = json!(secret_key);
+    fresh["security_token"] = json!(security_token);
+    fresh["refresh_token"] = json!(next_refresh);
+    fresh["expires_at_ms"] = json!(expires_at);
+    fresh["updated_at_ms"] = json!(Utc::now().timestamp_millis());
+    Ok(fresh)
+}
+
+fn token_error_detail(body: &Value) -> String {
+    body["error_description"]
+        .as_str()
+        .or_else(|| body["error"]["message"].as_str())
+        .or_else(|| body["error"].as_str())
+        .or_else(|| body["error_msg"].as_str())
+        .or_else(|| body["message"].as_str())
+        .map(str::to_string)
+        .unwrap_or_else(|| body.to_string())
+}
+
+/// PKCE：verifier = 64 字节随机数的 base64url，challenge = SHA-256(verifier)。
+fn pkce_pair() -> Result<(String, String)> {
+    let mut bytes = [0u8; 64];
+    getrandom::getrandom(&mut bytes).map_err(|e| anyhow!("取随机数失败：{e}"))?;
+    let verifier = URL_SAFE_NO_PAD.encode(bytes);
+    let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
+    Ok((verifier, challenge))
+}
+
+/// 生成一次性 DPoP P-256 密钥对，直接导出成 JWK（登录后原样用于续期）。
+fn new_dpop_keypair() -> Result<(Value, Value)> {
+    let mut bytes = [0u8; 32];
+    getrandom::getrandom(&mut bytes).map_err(|e| anyhow!("取随机数失败：{e}"))?;
+    let secret = p256::SecretKey::from_slice(&bytes)
+        .map_err(|_| anyhow!("生成码道 DPoP 密钥失败（随机数不是合法 P-256 标量）"))?;
+    let point = secret.public_key().to_encoded_point(false);
+    let x = point
+        .x()
+        .ok_or_else(|| anyhow!("生成码道 DPoP 公钥失败"))?;
+    let y = point
+        .y()
+        .ok_or_else(|| anyhow!("生成码道 DPoP 公钥失败"))?;
+    let x = URL_SAFE_NO_PAD.encode(x);
+    let y = URL_SAFE_NO_PAD.encode(y);
+    let d = URL_SAFE_NO_PAD.encode(secret.to_bytes().as_slice());
+    Ok((
+        json!({ "kty": "EC", "crv": "P-256", "x": x, "y": y, "d": d }),
+        json!({ "kty": "EC", "crv": "P-256", "x": x, "y": y }),
+    ))
+}
+
+fn build_authorize_url(port: u16, challenge: &str, ticket_id: &str) -> Result<String> {
+    let (client_id, plugin_version) = desktop_auth_config();
+    let mut url = reqwest::Url::parse(&format!("{PORTAL_BASE}/authorize"))?;
+    url.query_pairs_mut()
+        .append_pair("theme", "2")
+        .append_pair("locale", "zh-cn")
+        .append_pair("uri_scheme", &client_id)
+        .append_pair("client_id", &client_id)
+        .append_pair("port", &port.to_string())
+        .append_pair("code_challenge", challenge)
+        .append_pair("code_challenge_method", "SHA-256")
+        .append_pair("ticket_id", ticket_id)
+        .append_pair("plugin-name", PLUGIN_NAME)
+        .append_pair("plugin-version", &plugin_version);
+    Ok(url.to_string())
+}
+
+fn pct_decode(value: &str) -> String {
+    let bytes = value.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'+' => {
+                out.push(b' ');
+                index += 1;
+            }
+            b'%' if index + 2 < bytes.len() => {
+                let hex = std::str::from_utf8(&bytes[index + 1..index + 3]).ok();
+                match hex.and_then(|h| u8::from_str_radix(h, 16).ok()) {
+                    Some(byte) => {
+                        out.push(byte);
+                        index += 3;
+                    }
+                    None => {
+                        out.push(bytes[index]);
+                        index += 1;
+                    }
+                }
+            }
+            byte => {
+                out.push(byte);
+                index += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).to_string()
+}
+
+fn query_param(query: &str, name: &str) -> Option<String> {
+    query.split('&').find_map(|pair| {
+        let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+        (key == name).then(|| pct_decode(value))
+    })
+}
+
+const CALLBACK_HTML: &str = r#"<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>CodeArts 登录</title>
+<style>html,body{height:100%}body{margin:0;display:flex;align-items:center;justify-content:center;background:#fff;color:#1f2329;font:15px/1.6 system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}p{margin:0;padding:24px;text-align:center}</style>
+</head><body><p>CodeArts 登录成功，本页可关闭，请回到 CheckinBox。</p>
+<script>setTimeout(function(){try{window.close()}catch(e){}},300)</script>
+</body></html>"#;
+
+async fn respond_http(
+    stream: &mut tokio::net::TcpStream,
+    status: &str,
+    content_type: &str,
+    body: &str,
+) {
+    let response = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.as_bytes().len()
+    );
+    let _ = stream.write_all(response.as_bytes()).await;
+}
+
+/// 本地回调服务：只收 `/oauth/callback?code=...`，5 分钟没结果就自己退出。
+async fn run_oauth_callback(listener: TcpListener, slot: Arc<Mutex<Option<String>>>) {
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(300);
+    loop {
+        let accept = tokio::time::timeout_at(deadline, listener.accept()).await;
+        let Ok(Ok((mut stream, _))) = accept else {
+            return;
+        };
+        let mut buf = [0u8; 8192];
+        let Ok(read) = stream.read(&mut buf).await else {
+            continue;
+        };
+        if read == 0 {
+            continue;
+        }
+        let request = String::from_utf8_lossy(&buf[..read]).to_string();
+        let mut lines = request.lines();
+        let Some(request_line) = lines.next() else {
+            continue;
+        };
+        let mut parts = request_line.split_whitespace();
+        let method = parts.next().unwrap_or("");
+        let target = parts.next().unwrap_or("");
+        let (path, query) = target.split_once('?').unwrap_or((target, ""));
+        if path != REDIRECT_PATH {
+            respond_http(&mut stream, "404 Not Found", "text/plain; charset=utf-8", "Not Found")
+                .await;
+            continue;
+        }
+        let mut code = query_param(query, "code");
+        let redirect = query_param(query, "redirect");
+        if code.is_none() && method == "POST" {
+            if let Some((_, body)) = request.split_once("\r\n\r\n") {
+                code = query_param(body, "code");
+            }
+        }
+        if code.is_none() {
+            if let Some(redirect) = redirect {
+                let response = format!(
+                    "HTTP/1.1 307 Temporary Redirect\r\nLocation: {redirect}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+                let _ = stream.write_all(response.as_bytes()).await;
+                continue;
+            }
+        }
+        respond_http(&mut stream, "200 OK", "text/html; charset=utf-8", CALLBACK_HTML).await;
+        if let Some(code) = code {
+            *slot.lock().unwrap() = Some(code);
+            return;
+        }
+    }
+}
+
+/// 用授权 code 换 token（OAuth2 authorization_code + PKCE + DPoP）。
+async fn exchange_authorization_code(
+    http: &reqwest::Client,
+    context: &BrowserOAuthContext,
+    code: &str,
+) -> Result<Value> {
+    let url = format!("{STS_HOST}/v1/oauth2/tokens");
+    let dpop = dpop_proof(
+        &context.dpop_private_jwk,
+        &context.dpop_public_jwk,
+        "POST",
+        &url,
+    )?;
+    let redirect_uri = format!("http://127.0.0.1:{}{REDIRECT_PATH}", context.port);
+    let (client_id, plugin_version) = desktop_auth_config();
+    let form = format!(
+        "client_id={}&code={}&code_verifier={}&grant_type=authorization_code&redirect_uri={}",
+        pct(&client_id),
+        pct(code),
+        pct(&context.verifier),
+        pct(&redirect_uri)
+    );
+    let resp = http
+        .post(&url)
+        .header("Content-Type", "application/x-www-form-urlencoded")
+        .header("DPoP", dpop)
+        .header("plugin-name", PLUGIN_NAME)
+        .header("plugin-version", plugin_version)
+        .body(form)
+        .send()
+        .await?;
+    let status = resp.status();
+    let body: Value = resp.json().await.unwrap_or(Value::Null);
+    if !status.is_success() {
+        bail!(
+            "码道授权码换取 token 失败（HTTP {}）：{}",
+            status.as_u16(),
+            token_error_detail(&body)
+        );
+    }
+    Ok(body)
+}
+
+/// 查当前凭据对应的稳定身份（登录响应里的 user_id 是空串）。
+async fn fetch_identity(http: &reqwest::Client, session: &Session) -> Result<(String, String, String)> {
+    let url = format!("{POLICY_BASE}/snap-manager/v1/current/user");
+    let headers = CodeartsProvider::base_headers(session);
+    let extra: Vec<(&str, &str)> = headers
+        .iter()
+        .map(|(key, value)| (*key, value.as_str()))
+        .collect();
+    let signed = signed_headers("GET", &url, &extra, b"", session);
+    let resp = http.get(&url).headers(signed).send().await?;
+    let status = resp.status();
+    let body: Value = resp.json().await.unwrap_or(Value::Null);
+    if !status.is_success() {
+        bail!("码道身份接口返回 HTTP {}", status.as_u16());
+    }
+    let data = if body["user_id"].is_string() {
+        &body
+    } else {
+        &body["data"]
+    };
+    let user_id = data["user_id"]
+        .as_str()
+        .or_else(|| data["userId"].as_str())
+        .unwrap_or("");
+    if user_id.is_empty() {
+        bail!("码道身份接口没有返回 user_id");
+    }
+    Ok((
+        user_id.to_string(),
+        data["user_name"]
+            .as_str()
+            .or_else(|| data["userName"].as_str())
+            .unwrap_or("")
+            .to_string(),
+        data["domain_id"]
+            .as_str()
+            .or_else(|| data["domainId"].as_str())
+            .unwrap_or("")
+            .to_string(),
+    ))
 }
 
 // ---------------------------------------------------------------------------
@@ -631,6 +1232,9 @@ fn parse_balance(data: &Value) -> Option<(f64, f64)> {
 
 pub struct CodeartsProvider {
     http: reqwest::Client,
+    /// 网页授权的私钥只放内存，不随 `pending_auth` 落盘。
+    oauth_sessions: Mutex<HashMap<String, BrowserOAuthContext>>,
+    oauth_callback: Arc<Mutex<Option<String>>>,
 }
 
 impl CodeartsProvider {
@@ -640,7 +1244,163 @@ impl CodeartsProvider {
             .user_agent("CodeArts")
             .build()
             .unwrap_or_default();
-        Self { http }
+        Self {
+            http,
+            oauth_sessions: Mutex::new(HashMap::new()),
+            oauth_callback: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    /// 发起网页授权：本地监听 127.0.0.1 的回调，返回授权页地址。
+    pub async fn begin_authorization(&self) -> Result<AuthSession> {
+        let (verifier, challenge) = pkce_pair()?;
+        let (dpop_private_jwk, dpop_public_jwk) = new_dpop_keypair()?;
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
+        let port = listener.local_addr()?.port();
+        let mut ticket = [0u8; 32];
+        getrandom::getrandom(&mut ticket).map_err(|e| anyhow!("取随机数失败：{e}"))?;
+        let ticket_id = hex_lower(&ticket);
+        let auth_url = build_authorize_url(port, &challenge, &ticket_id)?;
+
+        let callback_slot = self.oauth_callback.clone();
+        tokio::spawn(run_oauth_callback(listener, callback_slot));
+
+        let session_id = uuid::Uuid::new_v4().to_string();
+        let now = Utc::now().timestamp();
+        {
+            let mut sessions = self.oauth_sessions.lock().unwrap();
+            sessions.retain(|_, ctx| now - ctx.created_at < 300);
+            sessions.insert(
+                session_id.clone(),
+                BrowserOAuthContext {
+                    verifier: verifier.clone(),
+                    dpop_private_jwk,
+                    dpop_public_jwk,
+                    port,
+                    created_at: now,
+                },
+            );
+        }
+
+        Ok(AuthSession {
+            id: session_id,
+            provider: "codearts".to_string(),
+            auth_url,
+            verifier,
+            nonce: ticket_id,
+            machine_id: String::new(),
+            created_at: now,
+            extra: json!({ "expires_in": 300 }),
+        })
+    }
+
+    /// 轮询本地回调；拿到 code 就换 token 并探测稳定身份。`None` = 用户还没完成授权。
+    pub async fn poll_authorization(
+        &self,
+        session: &AuthSession,
+    ) -> Result<Option<(Account, Value)>> {
+        let context = self
+            .oauth_sessions
+            .lock()
+            .unwrap()
+            .get(&session.id)
+            .cloned();
+        let Some(context) = context else {
+            bail!("码道授权会话已过期，请重新发起");
+        };
+        let Some(code) = self.oauth_callback.lock().unwrap().clone() else {
+            return Ok(None);
+        };
+
+        let result = self.finish_authorization(&context, &code).await;
+        self.oauth_callback.lock().unwrap().take();
+        self.oauth_sessions.lock().unwrap().remove(&session.id);
+        let (mut account, cred) = result?;
+        account.origin = "浏览器授权".to_string();
+        Ok(Some((account, cred)))
+    }
+
+    async fn finish_authorization(
+        &self,
+        context: &BrowserOAuthContext,
+        code: &str,
+    ) -> Result<(Account, Value)> {
+        let body = exchange_authorization_code(&self.http, context, code).await?;
+        let (access_key, secret_key, security_token, refresh_token, expires_at) =
+            parse_token_fields(&body, None)?;
+        let (client_id, _) = desktop_auth_config();
+
+        // 先用新凭据查一次稳定身份；拿不到就退回 DPoP 公钥哈希当账号键，
+        // 至少能正常签到，只是同一账号重新登录会生成新条目。
+        let probe = Session {
+            user_id: body["user_id"].as_str().unwrap_or("").to_string(),
+            user_name: body["user_name"].as_str().unwrap_or("").to_string(),
+            domain_id: body["domain_id"].as_str().unwrap_or("").to_string(),
+            access_key: access_key.clone(),
+            secret_key: secret_key.clone(),
+            security_token: security_token.clone(),
+            expires_at,
+            refresh_token: refresh_token.clone(),
+            code_verifier: context.verifier.clone(),
+            dpop_private_jwk: context.dpop_private_jwk.clone(),
+            dpop_public_jwk: context.dpop_public_jwk.clone(),
+            client_id: client_id.clone(),
+        };
+        let identity = fetch_identity(&self.http, &probe).await.ok();
+        let (user_id, user_name, domain_id) = match identity {
+            Some((id, name, domain)) => (id, name, domain),
+            None => {
+                let fallback = format!(
+                    "k{}",
+                    hex_lower(
+                        &Sha256::digest(
+                            format!(
+                                "{}.{}",
+                                context.dpop_public_jwk["x"].as_str().unwrap_or(""),
+                                context.dpop_public_jwk["y"].as_str().unwrap_or("")
+                            )
+                            .as_bytes()
+                        )[..8]
+                    )
+                );
+                let user_id = if probe.user_id.is_empty() {
+                    fallback
+                } else {
+                    probe.user_id.clone()
+                };
+                (user_id, probe.user_name.clone(), String::new())
+            }
+        };
+        let label = if user_name.is_empty() {
+            format!("码道账号 {}", &user_id[..user_id.len().min(8)])
+        } else {
+            user_name.clone()
+        };
+        let account = Account {
+            id: user_id.clone(),
+            provider: "codearts".to_string(),
+            label,
+            created_at: Utc::now().timestamp(),
+            last_used: None,
+            origin: "浏览器授权".to_string(),
+        };
+        let cred = json!({
+            "source": "browser",
+            "user_id": user_id,
+            "user_name": user_name,
+            "domain_id": domain_id,
+            "access_key": access_key,
+            "secret_key": secret_key,
+            "security_token": security_token,
+            "expires_at_ms": expires_at,
+            "refresh_token": refresh_token,
+            "client_id": client_id,
+            "code_verifier": context.verifier,
+            "dpop_private_jwk": context.dpop_private_jwk,
+            "dpop_public_jwk": context.dpop_public_jwk,
+            "updated_at_ms": Utc::now().timestamp_millis(),
+        });
+        Ok((account, cred))
     }
 
     fn base_headers(session: &Session) -> Vec<(&'static str, String)> {
@@ -782,8 +1542,8 @@ impl Provider for CodeartsProvider {
         )])
     }
 
-    async fn status(&self, account: &Account, _cred: &Value) -> Result<CheckinStatus> {
-        let session = ensure_session(account).await?;
+    async fn status(&self, account: &Account, cred: &Value) -> Result<CheckinStatus> {
+        let session = ensure_session(account, cred).await?;
         let body = self.fetch_delivery(&session).await?;
         let mut status = CheckinStatus::default();
         match daily_state(&body["data"]) {
@@ -811,8 +1571,8 @@ impl Provider for CodeartsProvider {
         Ok(status)
     }
 
-    async fn claim(&self, account: &Account, _cred: &Value) -> Result<ClaimOutcome> {
-        let session = ensure_session(account).await?;
+    async fn claim(&self, account: &Account, cred: &Value) -> Result<ClaimOutcome> {
+        let session = ensure_session(account, cred).await?;
         let delivery = self.fetch_delivery(&session).await?;
         let DailyState::Claimable {
             campaign_id,
@@ -848,8 +1608,8 @@ impl Provider for CodeartsProvider {
         ))
     }
 
-    async fn quota(&self, account: &Account, _cred: &Value) -> Result<Quota> {
-        let session = ensure_session(account).await?;
+    async fn quota(&self, account: &Account, cred: &Value) -> Result<Quota> {
+        let session = ensure_session(account, cred).await?;
         // 首选积分套餐接口（客户端的「积分」卡就是它）
         if let Ok((total, used, remaining, expiring)) = self.fetch_package_credits(&session).await {
             let message = if expiring > 0.0 {
@@ -902,6 +1662,19 @@ impl Provider for CodeartsProvider {
                 "码道积分余额暂不可用（账号可能还没有积分套餐组）；每日签到仍会自动领取",
             )),
         }
+    }
+
+    /// 账号池里的网页授权凭据续期（不动客户端登录态）。
+    async fn refresh(&self, _account: &Account, cred: &Value) -> Result<Option<Value>> {
+        if cred["refresh_token"]
+            .as_str()
+            .map(str::is_empty)
+            .unwrap_or(true)
+        {
+            // 本机导入的薄凭据没有 refresh_token，续期由客户端自己负责
+            return Ok(None);
+        }
+        Ok(Some(refresh_cred(cred).await?))
     }
 }
 
@@ -1024,6 +1797,7 @@ mod tests {
         let session = Session {
             user_id: "u".into(),
             user_name: "n".into(),
+            domain_id: String::new(),
             access_key: "AK".into(),
             secret_key: "SK".into(),
             security_token: "TOKEN".into(),
@@ -1032,6 +1806,7 @@ mod tests {
             code_verifier: String::new(),
             dpop_private_jwk: Value::Null,
             dpop_public_jwk: Value::Null,
+            client_id: CLIENT_ID.into(),
         };
         let (uri, query) = canonical_url("https://host.example.com/v1/ops/delivery?channel=DESKTOP");
         assert_eq!(uri, "/v1/ops/delivery/");
@@ -1210,5 +1985,135 @@ mod tests {
             "credentials": { "access_key_id": "a", "secret_access_key": "b", "security_token": "c", "expiration": "not-a-time" }
         }))
         .is_err());
+    }
+
+    #[test]
+    fn 网页授权凭据能还原成会话() {
+        let cred = json!({
+            "source": "browser",
+            "user_id": "u9",
+            "user_name": "码道用户",
+            "access_key": "AK",
+            "secret_key": "SK",
+            "security_token": "TOKEN",
+            "expires_at_ms": 123i64,
+            "refresh_token": "RT",
+            "client_id": BROWSER_CLIENT_ID,
+            "dpop_private_jwk": { "kty": "EC", "d": "priv" },
+            "dpop_public_jwk": { "kty": "EC", "x": "px", "y": "py" }
+        });
+        let session = session_from_cred(&cred).expect("应能还原会话");
+        assert_eq!(session.user_id, "u9");
+        assert_eq!(session.refresh_token, "RT");
+        assert_eq!(session.client_id, BROWSER_CLIENT_ID);
+        assert_eq!(session.dpop_private_jwk["d"], "priv");
+
+        // 本机导入的薄凭据没有 AK/SK，必须回退客户端登录态
+        assert!(session_from_cred(&json!({"user_id": "u9", "user_name": "n"})).is_none());
+    }
+
+    #[test]
+    fn 授权地址带齐华为登录参数() {
+        let url = build_authorize_url(34567, "CHALLENGE", "TICKET").unwrap();
+        assert!(url.starts_with("https://codearts.huaweicloud.com/portal/authorize?"));
+        assert!(url.contains("client_id=codearts"));
+        assert!(url.contains("uri_scheme=codearts"));
+        assert!(url.contains("port=34567"));
+        assert!(url.contains("code_challenge=CHALLENGE"));
+        assert!(url.contains("code_challenge_method=SHA-256"));
+        assert!(url.contains("ticket_id=TICKET"));
+        assert!(url.contains("plugin-name=snap_AIIDE"));
+    }
+
+    #[test]
+    fn pkce挑战是verifier的sha256() {
+        let (verifier, challenge) = pkce_pair().unwrap();
+        assert_eq!(
+            challenge,
+            URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()))
+        );
+        // 64 字节 → base64url 86 字符
+        assert_eq!(verifier.len(), 86);
+    }
+
+    #[test]
+    fn 回调参数能解析并解码() {
+        assert_eq!(
+            query_param("code=abc%2B1&state=x", "code").as_deref(),
+            Some("abc+1")
+        );
+        assert_eq!(query_param("code=abc&x=1", "code").as_deref(), Some("abc"));
+        assert!(query_param("state=x", "code").is_none());
+    }
+
+    #[test]
+    fn 续期响应缺refresh_token时沿用旧值() {
+        let resp = json!({
+            "credentials": {
+                "access_key_id": "AK",
+                "secret_access_key": "SK",
+                "security_token": "TOKEN",
+                "expiration": "2026-11-28T14:30:00.000Z"
+            }
+        });
+        let (_, _, _, refresh, _) = parse_token_fields(&resp, Some("old-rt")).unwrap();
+        assert_eq!(refresh, "old-rt");
+    }
+
+    fn switch_cred(client_id: &str) -> Value {
+        let (private, public) = sample_dpop_jwks();
+        json!({
+            "source": "browser",
+            "user_id": "u1",
+            "user_name": "码道用户",
+            "domain_id": "d1",
+            "access_key": "AK",
+            "secret_key": "SK",
+            "security_token": "TOKEN",
+            "expires_at_ms": 1796026699394i64,
+            "refresh_token": "RT",
+            "client_id": client_id,
+            "code_verifier": "VERIFIER",
+            "dpop_private_jwk": private,
+            "dpop_public_jwk": public,
+        })
+    }
+
+    #[test]
+    fn 切号登录态包含完整会话与pkce材料() {
+        let cred = switch_cred(BROWSER_CLIENT_ID);
+        let template = json!({ "session": { "stationType": "HC" } });
+        let payload = switch_login_payload(&cred, &template).unwrap();
+
+        assert_eq!(payload["session"]["userId"], "u1");
+        assert_eq!(payload["session"]["userName"], "码道用户");
+        assert_eq!(payload["session"]["clientId"], BROWSER_CLIENT_ID);
+        assert_eq!(payload["session"]["stationType"], "HC");
+        assert_eq!(payload["session"]["expiresAt"], 1796026699394i64);
+        assert_eq!(payload["loginContext"]["pkcePair"]["codeVerifier"], "VERIFIER");
+        assert_eq!(
+            payload["loginContext"]["pkcePair"]["codeChallenge"],
+            URL_SAFE_NO_PAD.encode(Sha256::digest(b"VERIFIER"))
+        );
+        // 客户端把两个 JWK 都存成 JSON 字符串
+        assert!(payload["loginContext"]["dpopKeyPair"]["privateKey"].is_string());
+        assert!(payload["loginContext"]["dpopKeyPair"]["publicKey"].is_string());
+        let private: Value = serde_json::from_str(
+            payload["loginContext"]["dpopKeyPair"]["privateKey"]
+                .as_str()
+                .unwrap(),
+        )
+        .unwrap();
+        assert!(private["d"].is_string());
+    }
+
+    #[test]
+    fn 旧版agent授权凭据不允许切号() {
+        let err = validate_switch_credential(&switch_cred("codearts-agent")).unwrap_err();
+        assert!(err.to_string().contains("重新点「添加账号」"));
+
+        let mut missing = switch_cred(BROWSER_CLIENT_ID);
+        missing["code_verifier"] = json!("");
+        assert!(validate_switch_credential(&missing).is_err());
     }
 }

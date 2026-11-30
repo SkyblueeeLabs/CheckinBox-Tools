@@ -197,6 +197,53 @@ describe("桌面窗口", () => {
     expect(vi.mocked(invoke).mock.calls.filter(([command]) => command === "switch_client_account")).toHaveLength(2);
   });
 
+  it("CodeArts 切换客户端账号复用同一套进度弹窗", async () => {
+    const ov: Overview = {
+      ...overview,
+      providers: [{
+        id: "codearts", name: "CodeArts（华为码道）", accent: "#C7000B", docsUrl: "",
+        supportsDiscovery: true, supportsOAuth: true, configured: true,
+        hasClient: true, supportsClaim: true,
+      }],
+      agents: { codearts: {
+        enabled: true, startMinute: 360, endMinute: 480, accountCount: 2,
+        todayClaimed: 0, todayClaimable: 0, refreshIntervalMinutes: 10,
+        switchable: true, chatSyncEnabled: false, chatSyncSupported: false,
+        clientAccount: { accountId: "codearts-a", label: "账号 A", inPool: true },
+      } },
+      accounts: [
+        {
+          account: { id: "codearts-a", provider: "codearts", label: "账号 A", createdAt: 1, origin: "浏览器授权" },
+          providerName: "CodeArts（华为码道）", accent: "#C7000B", isActive: true, isClientLogin: true,
+          projectCount: 0, sessionCount: 0, isLow: false, alertThreshold: 200, trend: [], supportsClaim: true,
+        },
+        {
+          account: { id: "codearts-b", provider: "codearts", label: "账号 B", createdAt: 2, origin: "浏览器授权" },
+          providerName: "CodeArts（华为码道）", accent: "#C7000B", isActive: false, isClientLogin: false,
+          projectCount: 0, sessionCount: 0, isLow: false, alertThreshold: 200, trend: [], supportsClaim: true,
+        },
+      ],
+    };
+    vi.mocked(invoke).mockImplementation(async (command) => {
+      switch (command) {
+        case "overview": return ov;
+        case "get_config": return config;
+        // 让切换一直停在“进行中”，验证弹窗确实被拉起来
+        case "switch_client_account": return new Promise(() => {});
+        default: return [];
+      }
+    });
+
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: /进入 CheckinBox/ }));
+    fireEvent.click(within(document.querySelector(".dash-agents")!).getByRole("button", { name: /CodeArts/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "切换并打开客户端" }));
+
+    const dialog = within(await screen.findByRole("dialog", { name: "正在切换账号" }));
+    expect(dialog.getByText("正在关闭客户端")).toBeInTheDocument();
+    expect(dialog.getByText("账号 B")).toBeInTheDocument();
+  });
+
   it("所有平台默认三处都显示；从菜单关掉某个显示会落盘", async () => {
     const ov: Overview = {
       ...overview,

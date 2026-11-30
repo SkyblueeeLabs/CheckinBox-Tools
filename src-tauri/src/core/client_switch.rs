@@ -82,7 +82,7 @@ struct WrittenLogin {
 pub fn is_switchable(provider: &str) -> bool {
     matches!(
         provider,
-        "minimax" | "miaoshou" | "qoder" | "workbuddy" | "trae"
+        "minimax" | "miaoshou" | "qoder" | "workbuddy" | "trae" | "codearts"
     )
 }
 
@@ -232,6 +232,7 @@ pub fn finish_switch(
             switch_workbuddy(cred, label)?
         }
         "trae" => switch_trae(cred)?,
+        "codearts" => switch_codearts(cred)?,
         other => return Err(anyhow!("{other} 不支持切换客户端账号")),
     };
     on_progress("launching");
@@ -845,6 +846,43 @@ fn switch_qoder(cred: &Value, label: &str) -> Result<WrittenLogin> {
     Ok(WrittenLogin {
         backup,
         target_file: auth_file.to_string_lossy().to_string(),
+    })
+}
+
+// ---------------------------------------------------------------------------
+// CodeArts（华为码道，%APPDATA%\codearts\secretStorage\<sha256>.enc）
+// ---------------------------------------------------------------------------
+
+/// 把网页授权得到的完整凭据写回码道客户端的 `secretStorage`。
+///
+/// 客户端刷新 token 时固定用 `client_id=codearts`，所以只接受用同一身份授权的
+/// 凭据；旧版 `codearts-agent` 授权的账号会被拒绝，要求重新授权。
+fn switch_codearts(cred: &Value) -> Result<WrittenLogin> {
+    crate::providers::codearts::validate_switch_credential(cred)?;
+    let (target_file, key, template) =
+        crate::providers::codearts::client_session_snapshot()?;
+    let payload = crate::providers::codearts::switch_login_payload(cred, &template)?;
+
+    let backup = if target_file.is_file() {
+        match super::client_backup::backup_client_login(
+            "codearts",
+            &[(target_file.clone(), backup_name_of(&target_file))],
+            "switch",
+        ) {
+            Ok(b) => Some(b.dir),
+            Err(err) => {
+                eprintln!("备份码道登录态失败（不影响本次切换）：{err}");
+                None
+            }
+        }
+    } else {
+        None
+    };
+
+    crate::providers::codearts::write_client_login(&target_file, &key, &payload)?;
+    Ok(WrittenLogin {
+        backup,
+        target_file: target_file.to_string_lossy().to_string(),
     })
 }
 

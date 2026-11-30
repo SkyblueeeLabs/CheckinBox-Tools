@@ -91,7 +91,7 @@ export const WELFARE_META: Record<string, WelfareMeta> = {
     dailyMode: "auto",
     dailyNote: "每日签到 50 积分",
     signup: 300,
-    extraNote: "新用户注册自动送 300 积分；学生认证另有 4,000 / 5,000 积分活动（需在华为云完成认证）",
+    extraNote: "新用户注册自动送 300 积分；学生认证另有 4,000 / 5,000 积分活动（需在华为云完成认证）。支持本机导入与浏览器授权多账号，浏览器授权的账号由工具独立续期",
     docs: {
       label: "官方活动说明",
       url: "https://support.huaweicloud.com/offers-codeartsagent/codeartsagent_offers_0004.html",
