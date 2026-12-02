@@ -44,3 +44,6 @@ client_login_backups/
 latest.json
 latest-notes.md
 
+
+# 代理工作区数据（每日记忆/临时分析），不入库
+.workbuddy/
