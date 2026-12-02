@@ -63,10 +63,20 @@ export default function TransferDialog({ mode, onClose, onImported }: Props) {
   }, [onClose]);
 
   const runExport = async () => {
-    setBusy(true);
     setError(null);
+    // 先让用户选保存位置：取消就整体放弃，不产生任何文件
+    let target: string | null = null;
+    try {
+      target = await api.pickTransferSavePath(plaintext, cockpit);
+    } catch (cause) {
+      setError(String(cause));
+      return;
+    }
+    if (!target) return;
+    setBusy(true);
     try {
       const result = await api.exportAccounts(
+        target,
         passphrase.trim() ? passphrase.trim() : null,
         plaintext,
         cockpit,

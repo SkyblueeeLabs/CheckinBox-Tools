@@ -115,7 +115,7 @@
 | 与 cockpit 兼容格式的关系 | cockpit 的迁移包就是明文 JSON（`serde_json::to_string_pretty`，无加密、无口令），所以导出兼容包时**不出现密码**：UI 隐藏密码输入，换成「我知道这是明文」确认 + 红字警告；后端只返回「本格式不支持加密」的 warning。这是对方的格式能力，不是我们少做了一步 |
 | AAD | 绑定 `schema|version|exported_at`，防止改包 |
 | 明文导出 | 需要输入 `PLAINTEXT` 二次确认，文件头写 `"encrypted": false` 并在 UI 红字警告 |
-| 文件权限 | 导出目录默认 `%APPDATA%\CheckinBox\exports\`，写完提示路径；文件名 `checkinbox-accounts-YYYYMMDD-HHmm.cbtx` |
+| 保存位置 | 导出前弹「另存为」，由用户选路径（默认文件名 `checkinbox-accounts-YYYYMMDD-HHmm.cbtx.json`）；取消则什么都不写 |
 | 导入前 | 自动 `accounts.json.pre-import-<时间戳>` 快照（复用 `.bak` / `pre-migrate` 那套机制） |
 | 不落日志 | 任何路径都不打印 token / refresh_token（沿用现有日志规范） |
 
@@ -132,7 +132,8 @@
 后端（`src-tauri/src/core/transfer.rs` + `commands.rs`）：
 
 ```rust
-export_accounts(passphrase: Option<String>, include_all: bool, cockpit_compat: bool) -> Result<ExportOutcome>  // 写文件，返回路径+条数
+pick_transfer_save_path(plaintext: bool, cockpit: bool) -> Option<String>          // 另存为对话框（建议文件名按格式区分）
+export_accounts(path: String, passphrase: Option<String>, plaintext: bool, cockpit: bool) -> ExportOutcome
 preview_import(path: String, passphrase: Option<String>) -> Result<ImportPreview>   // 只解析，展示将导入什么
 import_accounts(path: String, passphrase: Option<String>, overwrite: bool) -> Result<ImportOutcome>
 ```

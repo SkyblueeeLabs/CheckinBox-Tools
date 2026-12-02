@@ -2407,6 +2407,7 @@ fn transfer_account_id(entry: &crate::core::transfer::TransferAccount) -> String
 #[tauri::command]
 pub async fn export_accounts(
     state: State<'_, AppState>,
+    path: Option<String>,
     passphrase: Option<String>,
     plaintext: bool,
     cockpit: bool,
@@ -2455,17 +2456,20 @@ pub async fn export_accounts(
     if entries.iter().any(|entry| entry.requires_reauth) {
         warnings.push("Trae CN 的令牌按设备绑定，导出包里只保留身份，换机器需重新授权".into());
     }
-    let dir = crate::core::paths::data_dir().join("exports");
-    crate::core::paths::ensure_dir(&dir).map_err(|e| e.to_string())?;
-    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
-    let name = if cockpit {
-        format!("cockpit-accounts-{stamp}.json")
-    } else if plaintext {
-        format!("checkinbox-accounts-{stamp}.plain.json")
-    } else {
-        format!("checkinbox-accounts-{stamp}.cbtx.json")
+    // 用户在「另存为」里选了路径就直接写那里；没选（老调用/剪贴板场景）才回落到数据目录
+    let path = match path.map(std::path::PathBuf::from).filter(|p| !p.as_os_str().is_empty()) {
+        Some(path) => path,
+        None => {
+            let dir = crate::core::paths::data_dir().join("exports");
+            crate::core::paths::ensure_dir(&dir).map_err(|e| e.to_string())?;
+            dir.join(export_file_name(plaintext, cockpit))
+        }
     };
-    let path = dir.join(name);
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            crate::core::paths::ensure_dir(parent).map_err(|e| e.to_string())?;
+        }
+    }
     let text = serde_json::to_string_pretty(&bundle).map_err(|e| e.to_string())?;
     std::fs::write(&path, text).map_err(|e| format!("写入导出文件失败：{e}"))?;
     let exported = if cockpit {
@@ -2480,6 +2484,49 @@ pub async fn export_accounts(
         format: if cockpit { "cockpit".into() } else { "native".into() },
         warnings,
     })
+}
+
+/// 导出文件的建议文件名（按格式区分，方便用户自己认）。
+fn export_file_name(plaintext: bool, cockpit: bool) -> String {
+    let stamp = chrono::Local::now().format("%Y%m%d-%H%M");
+    if cockpit {
+        format!("cockpit-accounts-{stamp}.json")
+    } else if plaintext {
+        format!("checkinbox-accounts-{stamp}.plain.json")
+    } else {
+        format!("checkinbox-accounts-{stamp}.cbtx.json")
+    }
+}
+
+/// 「另存为」对话框：让用户自己选导出文件的落盘位置。
+#[tauri::command]
+pub async fn pick_transfer_save_path(
+    window: tauri::WebviewWindow,
+    plaintext: bool,
+    cockpit: bool,
+) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let suggested = export_file_name(plaintext, cockpit);
+    let (send, receive) = tokio::sync::oneshot::channel();
+    window
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .set_title("导出账号")
+        .set_file_name(&suggested)
+        .add_filter("账号迁移文件", &["json"])
+        .save_file(move |path| {
+            let _ = send.send(path);
+        });
+    let Some(selected) = receive.await.map_err(|e| e.to_string())? else {
+        return Ok(None);
+    };
+    let mut path = selected.into_path().map_err(|e| e.to_string())?;
+    // 用户没写扩展名时补上，避免得到一个打不开的文件
+    if path.extension().is_none() {
+        path.set_extension("json");
+    }
+    Ok(Some(path.to_string_lossy().into_owned()))
 }
 
 /// 选一个导入文件（复用已有的文件选择插件）。
