@@ -2486,6 +2486,14 @@ pub async fn export_accounts(
     })
 }
 
+/// 导出对话框的默认目录：下载 → 文档 → 用户主目录。
+fn default_export_dir() -> Option<std::path::PathBuf> {
+    dirs::download_dir()
+        .or_else(dirs::document_dir)
+        .or_else(dirs::home_dir)
+        .filter(|dir| dir.is_dir())
+}
+
 /// 导出文件的建议文件名（按格式区分，方便用户自己认）。
 fn export_file_name(plaintext: bool, cockpit: bool) -> String {
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M");
@@ -2508,16 +2516,20 @@ pub async fn pick_transfer_save_path(
     use tauri_plugin_dialog::DialogExt;
     let suggested = export_file_name(plaintext, cockpit);
     let (send, receive) = tokio::sync::oneshot::channel();
-    window
-        .dialog()
+    let mut builder = window.dialog();
+    let mut picker = builder
         .file()
         .set_parent(&window)
         .set_title("导出账号")
         .set_file_name(&suggested)
-        .add_filter("账号迁移文件", &["json"])
-        .save_file(move |path| {
-            let _ = send.send(path);
-        });
+        .add_filter("账号迁移文件", &["json"]);
+    // 默认落在「下载」目录：用户最容易找到，也不再是上次用过的随机位置
+    if let Some(dir) = default_export_dir() {
+        picker = picker.set_directory(dir);
+    }
+    picker.save_file(move |path| {
+        let _ = send.send(path);
+    });
     let Some(selected) = receive.await.map_err(|e| e.to_string())? else {
         return Ok(None);
     };
