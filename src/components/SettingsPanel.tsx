@@ -3,6 +3,7 @@ import type { AppConfig, CloseAction, Overview, UpdateSource } from "../lib/type
 import { updateInstallKindLabel } from "../lib/update";
 import TimeInput from "./TimeInput";
 import BackupPanel from "./BackupPanel";
+import TransferDialog from "./TransferDialog";
 
 const CLOSE_OPTIONS: Array<{ value: CloseAction; label: string; desc: string }> = [
   { value: "ask", label: "每次询问", desc: "弹确认框，自己选最小化还是退出" },
@@ -175,6 +176,8 @@ export default function SettingsPanel({
   const uiIsPreset = UI_REFRESH_PRESETS.some((p) => p.value === uiSeconds);
   const [uiCustomMode, setUiCustomMode] = useState(false);
   const [uiCustomDraft, setUiCustomDraft] = useState("45");
+  /** 账号迁移对话框：null = 关闭 */
+  const [transferMode, setTransferMode] = useState<"export" | "import" | null>(null);
   const commitUiCustom = () => {
     const n = Number(uiCustomDraft);
     const seconds =
@@ -658,6 +661,33 @@ export default function SettingsPanel({
           <p className="set-path">{overview.dataDir}</p>
         </SetBlock>
 
+        {/* ---------- 账号迁移 ---------- */}
+        <SetBlock
+          title="账号迁移"
+          meta="换电脑导入 / 导出"
+          open={openBlocks.has("transfer")}
+          onToggle={() => toggleBlock("transfer")}
+        >
+          <p className="set-hint">
+            导出的文件可以拿到另一台电脑导入。默认用口令加密，导入时输入同一口令即可；
+            导入前会自动给账号池留一份快照，可随时还原。
+          </p>
+          <p className="set-hint">
+            只有 WorkBuddy / MiniMax Code / Qoder / CodeArts / ZCode / 豆包 / 妙手 的凭据能直接换机使用；
+            <b>Trae CN 的令牌按设备绑定</b>，只导出账号身份，导入后需要重新授权一次。
+          </p>
+          <div className="set-row">
+            <div className="set-row-control">
+              <button className="btn small" onClick={() => setTransferMode("export")}>
+                导出账号…
+              </button>
+              <button className="btn small" onClick={() => setTransferMode("import")}>
+                导入账号…
+              </button>
+            </div>
+          </div>
+        </SetBlock>
+
         {/* ---------- 说明 ---------- */}
         <SetBlock
           title="说明"
@@ -686,6 +716,12 @@ export default function SettingsPanel({
           </ul>
         </SetBlock>
         </div>
+      )}
+      {transferMode && (
+        <TransferDialog
+          mode={transferMode}
+          onClose={() => setTransferMode(null)}
+        />
       )}
     </section>
   );

@@ -2310,6 +2310,301 @@ pub async fn open_data_dir() -> Result<(), String> {
     open::that(dir).map_err(|e| e.to_string())
 }
 
+// ---------------------------------------------------------------------------
+// 账号导入 / 导出（换电脑迁移，见 docs/account-transfer.md）
+// ---------------------------------------------------------------------------
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportOutcome {
+    pub path: String,
+    pub accounts: usize,
+    pub encrypted: bool,
+    pub format: String,
+    pub warnings: Vec<String>,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportPreviewEntry {
+    pub provider: String,
+    pub provider_name: String,
+    pub label: String,
+    pub portable: bool,
+    pub requires_reauth: bool,
+    pub exists: bool,
+    pub note: Option<String>,
+    /// 凭据里有没有可用令牌（没有 = 导入了也签不了到）
+    pub has_token: bool,
+    /// 令牌到期时间（毫秒）；0/未给出 = 未知
+    pub expires_at_ms: i64,
+    /// 已过期（只在有到期时间时才有意义）
+    pub expired: bool,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportPreview {
+    pub format: String,
+    pub encrypted: bool,
+    pub exported_at: Option<String>,
+    pub entries: Vec<ImportPreviewEntry>,
+    pub warnings: Vec<String>,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportOutcome {
+    pub imported: usize,
+    pub skipped: usize,
+    pub requires_reauth: Vec<String>,
+    pub failed: Vec<String>,
+    pub snapshot: Option<String>,
+    pub warnings: Vec<String>,
+}
+
+fn transfer_provider_name(id: &str) -> String {
+    match id {
+        "workbuddy" => "WorkBuddy",
+        "minimax" => "MiniMax Code",
+        "trae" => "Trae CN",
+        "qoder" => "Qoder CN",
+        "codearts" => "CodeArts",
+        "zcode" => "ZCode",
+        "doubao" => "豆包",
+        "miaoshou" => "妙手",
+        other => other,
+    }
+    .to_string()
+}
+
+/// 导入端推导账号池 id（导出包里带 id 时直接用）。
+fn transfer_account_id(entry: &crate::core::transfer::TransferAccount) -> String {
+    if !entry.id.trim().is_empty() {
+        return entry.id.clone();
+    }
+    let uid = entry.credential["uid"]
+        .as_str()
+        .or_else(|| entry.credential["user_id"].as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if entry.provider == "workbuddy" && !uid.is_empty() {
+        return uid;
+    }
+    if !uid.is_empty() {
+        return crate::core::transfer::hash_id(&uid);
+    }
+    crate::core::transfer::hash_id(&format!(
+        "{}:{}:{}",
+        entry.provider,
+        entry.label,
+        entry.credential["access_token"].as_str().unwrap_or("")
+    ))
+}
+
+/// 导出账号池（默认口令加密；`plaintext` 需要前端二次确认后才传 true）。
+#[tauri::command]
+pub async fn export_accounts(
+    state: State<'_, AppState>,
+    passphrase: Option<String>,
+    plaintext: bool,
+    cockpit: bool,
+) -> Result<ExportOutcome, String> {
+    let entries: Vec<crate::core::transfer::TransferAccount> = {
+        let store = state.store.lock().unwrap();
+        store
+            .list()
+            .iter()
+            .filter_map(|account| {
+                store
+                    .credential(&account.provider, &account.id)
+                    .ok()
+                    .map(|cred| crate::core::transfer::account_to_transfer(account, &cred))
+            })
+            .collect()
+    };
+    if entries.is_empty() {
+        return Err("账号池是空的，没有可导出的账号".into());
+    }
+    let pass = passphrase.map(|p| p.trim().to_string()).filter(|p| !p.is_empty());
+    if !plaintext && pass.is_none() {
+        return Err("请先设置一个导出密码（用于加密凭据）".into());
+    }
+    let (bundle, mut warnings) = if cockpit {
+        let (value, warnings) = crate::core::transfer::build_cockpit(&entries);
+        (value, warnings)
+    } else {
+        let value = crate::core::transfer::build_native(
+            &entries,
+            if plaintext { None } else { pass.as_deref() },
+            env!("CARGO_PKG_VERSION"),
+        )
+        .map_err(|e| e.to_string())?;
+        (value, Vec::new())
+    };
+    if cockpit {
+        // cockpit 的迁移包就是明文 JSON，对方不认加密；这点必须让用户知道
+        warnings.push(
+            "cockpit 格式不支持加密：文件里是明文令牌，请只在可信设备间传输，用完即删".into(),
+        );
+        if pass.is_some() {
+            warnings.push("已按 cockpit 格式导出，口令加密对本格式不生效".into());
+        }
+    }
+    if entries.iter().any(|entry| entry.requires_reauth) {
+        warnings.push("Trae CN 的令牌按设备绑定，导出包里只保留身份，换机器需重新授权".into());
+    }
+    let dir = crate::core::paths::data_dir().join("exports");
+    crate::core::paths::ensure_dir(&dir).map_err(|e| e.to_string())?;
+    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
+    let name = if cockpit {
+        format!("cockpit-accounts-{stamp}.json")
+    } else if plaintext {
+        format!("checkinbox-accounts-{stamp}.plain.json")
+    } else {
+        format!("checkinbox-accounts-{stamp}.cbtx.json")
+    };
+    let path = dir.join(name);
+    let text = serde_json::to_string_pretty(&bundle).map_err(|e| e.to_string())?;
+    std::fs::write(&path, text).map_err(|e| format!("写入导出文件失败：{e}"))?;
+    let exported = if cockpit {
+        bundle["summary"]["account_count"].as_u64().unwrap_or(0) as usize
+    } else {
+        entries.len()
+    };
+    Ok(ExportOutcome {
+        path: path.to_string_lossy().into_owned(),
+        accounts: exported,
+        encrypted: !cockpit && !plaintext,
+        format: if cockpit { "cockpit".into() } else { "native".into() },
+        warnings,
+    })
+}
+
+/// 选一个导入文件（复用已有的文件选择插件）。
+#[tauri::command]
+pub async fn pick_transfer_file(window: tauri::WebviewWindow) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let (send, receive) = tokio::sync::oneshot::channel();
+    window
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .set_title("选择账号迁移文件")
+        .add_filter("账号迁移文件", &["json", "cbtx"])
+        .pick_file(move |path| {
+            let _ = send.send(path);
+        });
+    let selected = receive.await.map_err(|e| e.to_string())?;
+    selected
+        .map(|path| {
+            path.into_path()
+                .map(|path| path.to_string_lossy().into_owned())
+                .map_err(|e| e.to_string())
+        })
+        .transpose()
+}
+
+/// 只解析、不写库：给前端展示「将导入哪些账号、哪些需要重新授权」。
+#[tauri::command]
+pub async fn preview_accounts_import(
+    state: State<'_, AppState>,
+    path: String,
+    passphrase: Option<String>,
+    platform: Option<String>,
+) -> Result<ImportPreview, String> {
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("读取文件失败：{e}"))?;
+    let pass = passphrase.filter(|p| !p.trim().is_empty());
+    let parsed = match crate::core::transfer::parse_bundle(&text, pass.as_deref()) {
+        Ok(parsed) => parsed,
+        Err(err) => {
+            // 裸数组（cockpit 单平台导出）需要指定平台
+            match platform.filter(|p| !p.is_empty()) {
+                Some(provider) => {
+                    crate::core::transfer::parse_raw_array(&text, &provider).map_err(|e| e.to_string())?
+                }
+                None => return Err(err.to_string()),
+            }
+        }
+    };
+    let store = state.store.lock().unwrap();
+    let entries = parsed
+        .accounts
+        .iter()
+        .map(|entry| {
+            let id = transfer_account_id(entry);
+            let has_token = ["access_token", "refresh_token", "token", "jwt", "sessionid"]
+                .iter()
+                .any(|key| {
+                    entry.credential[*key]
+                        .as_str()
+                        .map(|value| !value.is_empty())
+                        .unwrap_or(false)
+                });
+            let expires_at_ms = entry.credential["expires_at_ms"].as_i64().unwrap_or(0);
+            let now_ms = chrono::Utc::now().timestamp_millis();
+            ImportPreviewEntry {
+                provider: entry.provider.clone(),
+                provider_name: transfer_provider_name(&entry.provider),
+                label: entry.label.clone(),
+                portable: entry.portable,
+                requires_reauth: entry.requires_reauth,
+                exists: store.contains(&entry.provider, &id),
+                note: entry.note.clone(),
+                has_token,
+                expires_at_ms,
+                expired: expires_at_ms > 0 && expires_at_ms < now_ms,
+            }
+        })
+        .collect();
+    Ok(ImportPreview {
+        format: parsed.format,
+        encrypted: parsed.encrypted,
+        exported_at: parsed.exported_at,
+        entries,
+        warnings: parsed.warnings,
+    })
+}
+
+/// 真正导入：默认跳过已存在账号，`overwrite=true` 时用文件里的凭据覆盖。
+#[tauri::command]
+pub async fn import_accounts_from_file(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+    passphrase: Option<String>,
+    overwrite: bool,
+    platform: Option<String>,
+) -> Result<ImportOutcome, String> {
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("读取文件失败：{e}"))?;
+    let pass = passphrase.filter(|p| !p.trim().is_empty());
+    let accounts_path = crate::core::paths::accounts_file();
+    let report = {
+        let mut store = state.store.lock().unwrap();
+        crate::core::transfer::import_into(
+            &mut store,
+            &accounts_path,
+            &text,
+            pass.as_deref(),
+            overwrite,
+            platform.as_deref(),
+        )
+        .map_err(|e| e.to_string())?
+    };
+    if report.imported > 0 {
+        let _ = app.emit("accounts-changed", ());
+    }
+    Ok(ImportOutcome {
+        imported: report.imported,
+        skipped: report.skipped,
+        requires_reauth: report.requires_reauth,
+        failed: report.failed,
+        snapshot: report.snapshot,
+        warnings: report.warnings,
+    })
+}
+
 /// 把某个账号设为该 agent 的当前账号（多账号切换）。
 #[tauri::command]
 pub async fn set_active_account(

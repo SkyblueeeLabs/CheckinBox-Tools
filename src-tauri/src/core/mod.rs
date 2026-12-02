@@ -23,6 +23,7 @@ pub mod store;
 pub mod trae_db;
 pub mod trae_key;
 pub mod trae_session;
+pub mod transfer;
 pub mod tz;
 pub mod updater;
 pub mod wb_session;

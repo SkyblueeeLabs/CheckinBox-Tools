@@ -102,6 +102,10 @@ pub fn run() {
             commands::switch_client_account,
             commands::sync_now,
             commands::open_data_dir,
+            commands::export_accounts,
+            commands::pick_transfer_file,
+            commands::preview_accounts_import,
+            commands::import_accounts_from_file,
             commands::get_logs,
             commands::open_external,
         ])

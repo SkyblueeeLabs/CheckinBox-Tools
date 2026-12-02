@@ -21,6 +21,9 @@ import type {
   SwitchProgress,
   TaskSummary,
   WindowRequest,
+  ExportOutcome,
+  ImportPreview,
+  ImportOutcome,
 } from "./types";
 
 export const api = {
@@ -137,6 +140,17 @@ export const api = {
     invoke<SwitchOutcome>("switch_client_account", { providerId, accountId }),
   getLogs: (days = 7) => invoke<LogEntry[]>("get_logs", { days }),
   openExternal: (url: string) => invoke<void>("open_external", { url }),
+  exportAccounts: (passphrase: string | null, plaintext: boolean, cockpit: boolean) =>
+    invoke<ExportOutcome>("export_accounts", { passphrase, plaintext, cockpit }),
+  pickTransferFile: () => invoke<string | null>("pick_transfer_file"),
+  previewAccountsImport: (path: string, passphrase: string | null, platform: string | null) =>
+    invoke<ImportPreview>("preview_accounts_import", { path, passphrase, platform }),
+  importAccounts: (
+    path: string,
+    passphrase: string | null,
+    overwrite: boolean,
+    platform: string | null,
+  ) => invoke<ImportOutcome>("import_accounts_from_file", { path, passphrase, overwrite, platform }),
 };
 
 export function onNoticesChanged(handler: (notice: Notice | null) => void): Promise<UnlistenFn> {

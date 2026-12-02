@@ -471,3 +471,56 @@ export interface AuthChallenge {
   /** 授权码有效期（秒）—— 上游 device code 只有 5 分钟 */
   expiresInSecs?: number;
 }
+
+/** 账号导出结果（换电脑迁移） */
+export interface ExportOutcome {
+  /** 落盘路径 */
+  path: string;
+  /** 写进文件的账号数（cockpit 格式可能少于池内总数） */
+  accounts: number;
+  /** 是否口令加密 */
+  encrypted: boolean;
+  /** native / cockpit */
+  format: string;
+  warnings: string[];
+}
+
+/** 导入预览里的一条账号 */
+export interface ImportPreviewEntry {
+  provider: string;
+  providerName: string;
+  label: string;
+  /** 换机器后能否直接用（Trae = false） */
+  portable: boolean;
+  /** 需要在新机器重新授权 */
+  requiresReauth: boolean;
+  /** 账号池里已存在 */
+  exists: boolean;
+  note?: string | null;
+  /** 凭据里有没有可用令牌 */
+  hasToken: boolean;
+  /** 令牌到期时间（毫秒），0 = 未知 */
+  expiresAtMs: number;
+  /** 已过期 */
+  expired: boolean;
+}
+
+export interface ImportPreview {
+  /** native / cockpit / raw */
+  format: string;
+  encrypted: boolean;
+  exportedAt?: string | null;
+  entries: ImportPreviewEntry[];
+  warnings: string[];
+}
+
+export interface ImportOutcome {
+  imported: number;
+  skipped: number;
+  /** 只保留身份、需重新授权的账号说明 */
+  requiresReauth: string[];
+  failed: string[];
+  /** 导入前的账号池快照路径 */
+  snapshot?: string | null;
+  warnings: string[];
+}
