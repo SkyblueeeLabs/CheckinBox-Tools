@@ -509,6 +509,18 @@ pub fn is_running(provider: &str) -> bool {
     client_process_state(provider) == ClientProcessState::Running
 }
 
+/// 某个平台客户端的全部进程 id（给需要读进程内存的模块用，如 Trae 会话库密钥扫描）。
+pub(crate) fn client_process_ids(provider: &str) -> Vec<u32> {
+    match spec_of(provider) {
+        Some(spec) => spec
+            .exe_names
+            .iter()
+            .flat_map(|n| winproc::process_ids_by_image(n))
+            .collect(),
+        None => Vec::new(),
+    }
+}
+
 /// 关闭客户端：先请求**优雅关闭**（等价于点窗口的 X），超时再强制结束树。
 ///
 /// 「切换客户端账号」的一条龙（借鉴 Cockpit 的关闭→写入→重启）用它先收掉
@@ -659,6 +671,16 @@ mod winproc {
         }).collect()
     }
 
+    /// 镜像名（不区分大小写）匹配的全部进程 id。
+    pub fn process_ids_by_image(image: &str) -> Vec<u32> {
+        let Ok(entries) = processes() else { return Vec::new(); };
+        entries
+            .iter()
+            .filter(|(_, actual)| actual.eq_ignore_ascii_case(image))
+            .map(|(pid, _)| *pid)
+            .collect()
+    }
+
     fn image_path(pid: u32) -> Option<PathBuf> {
         // 查询时只打开已经按程序名匹配的进程。
         let mut path = vec![0u16; 32768];
@@ -707,6 +729,10 @@ mod winproc {
 #[cfg(not(windows))]
 mod winproc {
     pub fn matching_image_paths(_names: &[&str]) -> Vec<std::path::PathBuf> {
+        Vec::new()
+    }
+
+    pub fn process_ids_by_image(_image: &str) -> Vec<u32> {
         Vec::new()
     }
 

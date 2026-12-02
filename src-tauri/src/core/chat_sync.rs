@@ -12,8 +12,10 @@
 //!   切号时不搬动数据库或项目文件。
 //!
 //! 触发时机与上游一致：**换号写凭据之前**（客户端已完全退出），见
-//! `client_switch::switch`。MiniMax 的会话在服务端、客户端登录即自动拉取，
-//! 不在本模块职责内（也永不开启此开关）。
+//! `client_switch::switch`。MiniMax Code 的会话存在**本机**（`~/.minimax/v2/sqlite/runtime-state.sqlite`
+//! 的 `local_runtime_sessions` + `~/.minimax/sessions`），但表结构里**没有账号字段** ——
+//! 各账号共用同一份历史（2026-12-02 实证：14 个会话 / 8307 条消息，无 user/account 列），
+//! 所以切号不需要迁移，也不该搬它的库。
 //!
 //! 安全边界（**每次同步都先备份，宁可不同步也不丢数据**）：
 //!   * 动手前把涉及的现有文件**先备份**到
@@ -58,15 +60,20 @@ pub struct ChatSyncReport {
 
 /// 这个平台是否需要用户可配置的会话迁移开关。
 /// Qoder 的本地会话库本来就是跨账号共享；MiniMax 的会话由服务端同步。
+/// Trae CN 的会话库按 `project.user_id` 隔离且加密，迁移在 `core/trae_session.rs`。
 pub fn supports(provider: &str) -> bool {
-    provider == "workbuddy"
+    matches!(provider, "workbuddy" | "trae")
 }
 
 /// 换号入口：把聊天记录从 `from` 账号带到 `to` 账号名下。
 ///
-/// Qoder 使用单机共享会话库，不依赖来源 UID；WorkBuddy 仍需识别来源账号。
+/// Qoder 使用单机共享会话库，不依赖来源 UID；WorkBuddy 仍需识别来源账号；
+/// Trae 的 `from` 是客户端真实 uid（不是账号池里的哈希 id），识别不到就不动数据。
 /// 调用方保证客户端已完全退出；这里再做一次进程防御。
 pub fn sync_on_switch(provider: &str, from: Option<&str>, to: &str) -> Result<ChatSyncReport> {
+    if provider == "trae" {
+        return sync_trae_on_switch(from, to);
+    }
     if !matches!(provider, "workbuddy" | "qoder") {
         return Ok(skipped("该平台不需要/不支持聊天记录同步"));
     }
@@ -147,6 +154,45 @@ fn skipped(reason: &str) -> ChatSyncReport {
         detail: reason.to_string(),
         ..Default::default()
     }
+}
+
+/// Trae CN 换号：把来源账号名下的本地会话挂到目标账号（`core/trae_session.rs`）。
+///
+/// 密钥来自 `core/trae_key.rs`：调用方在**关客户端之前**已尽量扫好并存盘，
+/// 这里只做「存盘密钥 + 首页 HMAC 验证」；拿不到就跳过，绝不阻断换号。
+/// 旧库三件套由原子替换移进 `chat_history\trae\_backups\<操作id>\_old\`。
+fn sync_trae_on_switch(from: Option<&str>, to: &str) -> Result<ChatSyncReport> {
+    if super::launcher::is_running("trae") {
+        return Err(anyhow!("Trae 客户端正在运行，不能迁移会话"));
+    }
+    let Some(db) = super::trae_session::live_db() else {
+        return Ok(skipped("本机没有 Trae 会话库，聊天记录保持原样"));
+    };
+    let Some(from) = from.filter(|f| !f.trim().is_empty()) else {
+        return Ok(skipped("没识别出客户端当前登录的账号，聊天记录保持原样"));
+    };
+    if from == to {
+        return Ok(skipped("目标账号与当前登录账号相同，无需同步"));
+    }
+    let Some(key) = super::trae_key::resolve_key(&db).ok() else {
+        return Ok(skipped(
+            "没拿到 Trae 会话库密钥（客户端未运行且从未存过密钥），本次未处理会话；\
+             请让 Trae 保持运行再切一次号即可自动扫到",
+        ));
+    };
+    let op = operation_id();
+    let report = super::trae_session::sync_on_switch(&db, &key, from, to, &backup_root("trae", &op))?;
+    if report.moved_sessions == 0 {
+        return Ok(skipped(&report.detail));
+    }
+    Ok(ChatSyncReport {
+        action: "moved".into(),
+        detail: report.detail.clone(),
+        files: 1,
+        bytes: report.write.as_ref().map(|w| w.changed_bytes).unwrap_or(0),
+        added: report.moved_sessions,
+        replaced: report.created_projects,
+    })
 }
 
 /// 操作 id：时间戳 + 进程号，备份目录互不覆盖。
@@ -700,7 +746,7 @@ pub fn list_backups() -> Vec<ChatBackupEntry> {
 
 fn list_backups_in(root: &Path) -> Vec<ChatBackupEntry> {
     let mut out = Vec::new();
-    for provider in ["workbuddy", "qoder"] {
+    for provider in ["workbuddy", "qoder", "trae"] {
         let dir = root.join(provider).join("_backups");
         let Ok(entries) = std::fs::read_dir(&dir) else {
             continue;
@@ -780,7 +826,7 @@ pub fn delete_backup(provider: &str, op_id: &str) -> Result<()> {
 }
 
 fn delete_backup_in(root: &Path, provider: &str, op_id: &str) -> Result<()> {
-    if !matches!(provider, "workbuddy" | "qoder") {
+    if !matches!(provider, "workbuddy" | "qoder" | "trae") {
         return Err(anyhow!("未知平台：{provider}"));
     }
     // 外部输入拼路径前必须校验：只允许单级普通路径段（拒绝 .. / 分隔符）

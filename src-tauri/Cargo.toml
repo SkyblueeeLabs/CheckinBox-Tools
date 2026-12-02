@@ -67,6 +67,9 @@ tauri-plugin-dialog = "2"
 url = "2"
 time = { version = "0.3", features = ["formatting"] }
 tempfile = "3"
+# Trae CN 会话库（SQLCipher 4）页级解/加密：mac key 派生 + hex 编解码
+pbkdf2 = "0.12"
+hex = "0.4"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_Security_Credentials", "Win32_System_Threading", "Win32_Storage_FileSystem"] }

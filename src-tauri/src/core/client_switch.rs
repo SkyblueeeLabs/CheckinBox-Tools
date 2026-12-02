@@ -166,21 +166,35 @@ pub fn finish_switch(
     // 会被它的退出回写覆盖，直接拒绝
     ensure_client_stopped(provider)?;
 
-    let chat_target_id = if provider == "workbuddy" {
+    let chat_target_id = match provider {
         // 旧版导入的池内 ID 可能是 token 指纹，WorkBuddy 的聊天只认客户端 UID。
-        cred["uid"]
+        "workbuddy" => cred["uid"]
             .as_str()
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .ok_or_else(|| anyhow!("账号凭据里没有 uid，无法写入 WorkBuddy 登录态"))?
-    } else {
-        account_id
+            .ok_or_else(|| anyhow!("账号凭据里没有 uid，无法写入 WorkBuddy 登录态"))?,
+        // Trae 的池内 ID 是 uid 的哈希；会话库只认 **IDE uid**（`project.user_id`），
+        // 而 OAuth 凭据里的 user_id 是融合后的业务 uid —— 优先用预检阶段解析出的 ide_user_id。
+        "trae" => cred["ide_user_id"]
+            .as_str()
+            .or_else(|| cred["user_id"].as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| anyhow!("Trae 账号凭据里没有 user_id，无法迁移会话"))?,
+        _ => account_id,
     };
 
     // 来源账号必须在覆盖凭据**之前**识别（写完凭据文件，detect 读到的就是
     // 目标账号了）。识别失败 = 聊天记录无法归属，跳过同步（不动数据）。
     let chat_from = if chat_sync_enabled && chat_sync::supports(provider) {
-        detect(provider).ok().flatten().map(|d| d.account_id)
+        if provider == "trae" {
+            // 同理：要真实 uid，不要 detect 给的哈希 id
+            crate::providers::trae::read_local_account()
+                .and_then(|(_, cred)| cred["user_id"].as_str().map(str::to_string))
+                .filter(|s| !s.is_empty())
+        } else {
+            detect(provider).ok().flatten().map(|d| d.account_id)
+        }
     } else {
         None
     };
