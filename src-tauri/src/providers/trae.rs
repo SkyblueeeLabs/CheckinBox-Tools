@@ -474,29 +474,28 @@ impl TraeProvider {
     /// 不能把私钥写进去。
     pub async fn begin_authorization(&self) -> Result<AuthSession> {
         let local = read_local_auth();
+        let app_dir = match local.as_ref() {
+            Some(item) => item.app_dir.clone(),
+            None => default_app_dir()?,
+        };
         let meta = local
             .as_ref()
             .map(|item| item.meta.clone())
-            .unwrap_or_else(|| client_meta(None));
-        let device_id = local
-            .as_ref()
-            .map(|item| item.device_id.clone())
-            .filter(|id| is_valid_device_id(id))
-            .unwrap_or_else(|| machine_device_id(Path::new("trae")));
-        let machine_id = local
-            .as_ref()
-            .map(|item| stable_machine_id(&item.app_dir))
-            .unwrap_or_else(|| stable_machine_id(Path::new("trae")));
-        // 复用客户端设备密钥：OAuth token 绑定这把公钥，之后切进客户端续期才不会被拒。
-        let (private_key_pem, public_key_pem) = local
-            .as_ref()
-            .and_then(|item| {
-                let private = item.device["privateKeyPEM"].as_str()?.to_string();
-                let public = item.device["publicKeyPEM"].as_str()?.to_string();
-                (!private.is_empty() && !public.is_empty()).then_some((private, public))
-            })
-            .or_else(generate_keypair)
-            .ok_or_else(|| anyhow!("生成 Trae 设备密钥失败"))?;
+            .unwrap_or_else(|| client_meta(Some(&app_dir)));
+        // ⚠️ 设备号 / 密钥对必须用**客户端真实设备身份**（见 `client_runtime_device_id`）。
+        // 登录态为空时 `read_local_auth()` 拿不到，以前会退化成自建设备号 → 切进客户端后
+        // `Token device not match` → 客户端清登录态。现在读不到就直接拒绝并说明原因。
+        let (device_id, private_key_pem, public_key_pem) =
+            client_device_identity(&app_dir).ok_or_else(|| {
+                anyhow!(
+                    "读不到 Trae CN 的本机设备身份（{}\\ahanet\\tt_net_config.config 或 \
+                     storage.json 里的设备密钥）。请先启动 Trae 客户端一次（无需登录），再回来添加账号。",
+                    app_dir.display()
+                )
+            })?;
+        let machine_id = stable_machine_id(&app_dir);
+        // 设备密钥已在上面与设备号一起从客户端读取（OAuth token 绑定这把公钥，
+        // 切进客户端后客户端才能用它续期）。
 
         let verifier = random_base64url(48)?;
         let challenge = code_challenge(&verifier);
@@ -673,6 +672,9 @@ impl TraeProvider {
         if user_id.is_empty() {
             bail!("Trae 授权响应缺少 user_id");
         }
+        // 顺手解析 IDE uid（uid 融合前的旧 uid）：账号池身份、客户端 `auth.userId`、
+        // `project.user_id` 用它；解析不到就留空，切号前还会再试一次。
+        let ide_user_id = crate::core::trae_session::lookup_ide_uid(&user_id).unwrap_or_default();
         let nickname = user_field(user_info, &["ScreenName", "screenName", "username", "name"]);
         let avatar = user_field(
             user_info,
@@ -685,6 +687,7 @@ impl TraeProvider {
             "expires_at_ms": fresh["expires_at_ms"].clone(),
             "refresh_expires_at_ms": fresh["refresh_expires_at_ms"].clone(),
             "user_id": user_id,
+            "ide_user_id": ide_user_id,
             "nickname": nickname,
             "avatar": avatar,
             "email": email,
@@ -864,12 +867,43 @@ fn read_storage(path: &Path, allow_missing: bool) -> Result<Value> {
     Ok(storage)
 }
 
+/// 切号前预检：凭据必须自带**独立登录会话**，且能落到当前客户端目录。
+///
+/// ⚠️ 「本机导入」的凭据不具备独立登录会话（2026-12-02 实测）：把它们写进
+/// `storage.json` 后客户端虽然显示已登录，但 HubNet 登录失败
+/// （`loginSucceeded=false`）→ `chat.listSessions` 返回 503 `boot_config_not_ready`
+/// → 会话列表为空、模型 / 页面加载失败，而且会把原账号的会话作废。
+/// 根因是同一台设备的登录态只能对应一次真实登录（导入的是「当前登录账号」的快照）。
+/// 所以只有浏览器授权（`cred_source == "oauth"`，每个账号自己的 refresh token 与设备身份）
+/// 才允许切号；导入账号请先点「添加账号」授权一次。
 pub(crate) fn preflight_switch(cred: &Value) -> Result<()> {
     validate_switch_credential(cred)?;
+    let source = cred["cred_source"].as_str().unwrap_or("");
+    if source != "oauth" {
+        bail!(
+            "Trae CN 的「本机导入」账号不能直接切号：切过去客户端会登录不完整\
+             （会话列表为空、模型与页面加载失败），还会把原账号的登录会话作废。\n\
+             请先对该账号点「添加账号」用浏览器授权一次，再切号。"
+        );
+    }
     let app_dir = match read_local_auth() {
         Some(local) => local.app_dir,
         None => default_app_dir()?,
     };
+    // 凭据的设备号必须与客户端**真实运行时设备号**一致：否则写进去后客户端启动时
+    // `ExchangeToken` 返回 20403 `Token device not match`，然后 clearUserInfo 变未登录。
+    if let Some(runtime_id) = client_runtime_device_id(&app_dir) {
+        let cred_id = credential_text(cred, "login_device_id").unwrap_or("");
+        if cred_id != runtime_id {
+            bail!(
+                "该账号的授权绑定在设备 {} 上，与本机客户端设备 {} 不一致：切过去会被服务端拒绝\
+                 （Token device not match），客户端会退回未登录。\n\
+                 请在本机对该账号重新点「添加账号」授权一次。",
+                if cred_id.is_empty() { "<空>" } else { cred_id },
+                runtime_id
+            );
+        }
+    }
     read_storage(&storage_path(&app_dir), true)?;
     Ok(())
 }
@@ -916,10 +950,17 @@ fn build_login_storage(
     cred: &Value,
     allow_switch: bool,
 ) -> Result<Value> {
-    let uid = credential_text(cred, "user_id")
-        .ok_or_else(|| anyhow!("Trae 凭据缺少 user_id"))?;
+    // `cred.user_id` 是**业务 uid**（OAuth / 续期接口返回的那个）；客户端登录态里的
+    // `userId` 必须写 **IDE uid**（旧 uid，`project.user_id` 用的也是它），
+    // 两者靠 `uidFusionInfo` 关联（见 `trae_session::lookup_ide_uid`）。
+    let business_uid = credential_text(cred, "user_id")
+        .ok_or_else(|| anyhow!("Trae 凭据缺少 user_id"))?
+        .to_string();
+    let uid = credential_text(cred, "ide_user_id")
+        .map(str::to_string)
+        .unwrap_or_else(|| business_uid.clone());
     let local_uid = template.and_then(|auth| auth["userId"].as_str());
-    if !allow_switch && local_uid != Some(uid) {
+    if !allow_switch && local_uid != Some(uid.as_str()) {
         bail!("目标账号不是客户端当前登录账号，拒绝回写");
     }
     let mut auth = template.cloned().unwrap_or_else(|| json!({}));
@@ -946,10 +987,38 @@ fn build_login_storage(
         storage[format!("{DEVICE_KEY_PREFIX}{id}")] = json!(tc_encrypt_json(&json!({
             "privateKeyPEM": private, "publicKeyPEM": public,
         }))?);
+        // 清掉别的设备键：历史版本在「客户端处于登出状态」时自建过设备身份（如 2026-12-02 的
+        // `3782232960342609`），客户端只认 `ahanet\tt_net_config.config` 里那个设备号，
+        // 多余键除了让 storage.json 变乱没有任何作用。只保留本次要用的这一个。
+        if let Some(object) = storage.as_object_mut() {
+            let keep = format!("{DEVICE_KEY_PREFIX}{id}");
+            let stale: Vec<String> = object
+                .keys()
+                .filter(|k| k.starts_with(DEVICE_KEY_PREFIX) && **k != keep)
+                .cloned()
+                .collect();
+            for key in stale {
+                object.remove(&key);
+            }
+        }
         auth["deviceId"] = json!(id);
         auth["userId"] = json!(uid);
         auth["host"] = json!(api_host(cred));
-        if let Some(auth) = auth.as_object_mut().filter(|_| local_uid != Some(uid)) {
+        // uid 融合：客户端按 `uidFusionInfo.oldUid` 认 `userId`，按 `businessUid` 调接口。
+        // 少了它 / 写错 oldUid，客户端会把该账号当成新用户（名下会话全部不可见）。
+        if business_uid != uid {
+            auth["uidFusionInfo"] = json!({
+                "businessUid": business_uid,
+                "oldUid": uid,
+                "newUid": business_uid,
+                "businessStatus": 3,
+            });
+        } else {
+            if let Some(object) = auth.as_object_mut() {
+                object.remove("uidFusionInfo");
+            }
+        }
+        if let Some(auth) = auth.as_object_mut().filter(|_| local_uid != Some(uid.as_str())) {
             for (field, key) in [
                 ("expires_at_ms", "expiredAt"),
                 ("refresh_expires_at_ms", "refreshExpiredAt"),
@@ -981,7 +1050,7 @@ fn build_login_storage(
     storage[AUTH_STORAGE_KEY] = json!(tc_encrypt_json(&auth)?);
 
     let mut tags = read_usertag_map(&storage);
-    tags.insert(uid.to_string(), json!("cn"));
+    tags.insert(uid, json!("cn"));
     storage["iCubeAuthInfo://usertag"] = json!(tc_encrypt_json(&Value::Object(tags))?);
 
     Ok(storage)
@@ -992,7 +1061,10 @@ fn write_verified_login_storage(app_dir: &Path, storage: &Value, cred: &Value) -
     crate::core::paths::atomic_write(&storage_path(app_dir), &bytes)?;
     let verify = read_local_auth_in(app_dir)
         .ok_or_else(|| anyhow!("写入后无法重新读取 Trae 登录态"))?;
-    if verify.auth["userId"].as_str() != credential_text(cred, "user_id") {
+    let expected = credential_text(cred, "ide_user_id")
+        .or_else(|| credential_text(cred, "user_id"))
+        .unwrap_or_default();
+    if verify.auth["userId"].as_str() != Some(expected) {
         bail!("写入后校验失败：Trae 登录态仍不是目标账号");
     }
     Ok(())
@@ -1345,6 +1417,38 @@ pub fn is_valid_device_id(value: &str) -> bool {
     (12..=20).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_digit())
 }
 
+/// 客户端**真实运行时**的设备号（与登录态无关）。
+///
+/// 客户端启动时 ICDRS 打印的 `did/rdid` 就是它，来源是
+/// `%APPDATA%\Trae CN\ahanet\tt_net_config.config` 里的 `device_id&#*<id>`。
+///
+/// ⚠️ 为什么必须用它：token 在服务端是**按设备绑定**的。用别的设备号去授权，
+/// 切进客户端后 `ExchangeToken` 会返回 401 / `20403 Token device not match`，
+/// 客户端随即 `clearUserInfo` 清掉登录态（2026-12-02 实测：授权时客户端处于登出状态，
+/// 我们自建了 `3782232960342609`，而客户端运行时用的是 `4052129379832891`）。
+pub(crate) fn client_runtime_device_id(app_dir: &Path) -> Option<String> {
+    let raw = std::fs::read_to_string(app_dir.join("ahanet").join("tt_net_config.config")).ok()?;
+    let (_, rest) = raw.split_once("device_id&#*")?;
+    let id: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+    is_valid_device_id(&id).then_some(id)
+}
+
+/// 本机设备身份：客户端真实设备号 + `storage.json` 里对应的密钥对。
+///
+/// 登录态被清空后 `icube-dc:<id>` 条目仍在，所以这条路径不依赖登录。
+pub(crate) fn client_device_identity(app_dir: &Path) -> Option<(String, String, String)> {
+    let id = client_runtime_device_id(app_dir)?;
+    let storage = read_storage(&storage_path(app_dir), true).ok()?;
+    let object = storage.as_object()?;
+    let device = object
+        .get(&format!("{DEVICE_KEY_PREFIX}{id}"))?
+        .as_str()
+        .and_then(|raw| tc_decrypt_json(raw).ok())?;
+    let private = device["privateKeyPEM"].as_str().filter(|s| !s.is_empty())?.to_string();
+    let public = device["publicKeyPEM"].as_str().filter(|s| !s.is_empty())?.to_string();
+    Some((id, private, public))
+}
+
 fn derive_sibling(base: &str, used: &[String]) -> Option<String> {
     if !is_valid_device_id(base) {
         return None;
@@ -1609,7 +1713,7 @@ fn cred_from_local(local: &LocalAuth) -> Value {
 }
 
 fn account_from_cred(cred: &Value) -> Account {
-    let uid = cred["user_id"].as_str().unwrap_or("");
+    let uid = credential_uid(cred);
     let nickname = cred["nickname"].as_str().unwrap_or("").trim();
     let id = sha256_hex(uid);
     let label = if !nickname.is_empty() {
@@ -1877,12 +1981,31 @@ fn device_info(cred: &Value) -> Value {
 }
 
 /// 读取本机当前登录的账号，判断是不是池里的这个账号。
+/// 账号身份用的 uid：**IDE uid**（旧 uid），不是 OAuth 返回的业务 uid。
+///
+/// 账号池 id 由它哈希而来，`project.user_id` 与客户端 `auth.userId` 也都是它；
+/// 用业务 uid 当身份会导致「同一个账号出现两条」以及「与当前登录账号不一致」的误判。
+pub(crate) fn credential_uid<'a>(cred: &'a Value) -> &'a str {
+    cred["ide_user_id"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or_else(|| cred["user_id"].as_str().map(str::trim))
+        .unwrap_or("")
+}
+
+/// 账号池 id（`sha256(uid)[..16]`），供账号池迁移复用。
+pub(crate) fn pool_id_for_uid(uid: &str) -> String {
+    let h = sha256_hex(uid);
+    h[..h.len().min(16)].to_string()
+}
+
 pub fn client_login_state(_account: &Account, cred: &Value) -> ClientLoginState {
     let Some(local) = read_local_auth() else {
         return ClientLoginState::Unknown;
     };
     let local_uid = local.auth["userId"].as_str().unwrap_or("");
-    let uid = cred["user_id"].as_str().unwrap_or("");
+    let uid = credential_uid(cred);
     if local_uid.is_empty() || uid.is_empty() {
         return ClientLoginState::Unknown;
     }
@@ -1971,6 +2094,19 @@ mod tests {
                 assert!(local.auth.get("refreshExpiredAt").is_none());
             }
             assert_eq!(read_storage(&path, false).unwrap()["unrelated-setting"], "keep");
+            // 设备键只保留当前账号这一个（历史遗留的自建设备键会被清掉）
+            let device_keys: Vec<String> = read_storage(&path, false)
+                .unwrap()
+                .as_object()
+                .unwrap()
+                .keys()
+                .filter(|k| k.starts_with(DEVICE_KEY_PREFIX))
+                .cloned()
+                .collect();
+            assert_eq!(
+                device_keys,
+                vec![format!("{DEVICE_KEY_PREFIX}{}", cred["login_device_id"].as_str().unwrap())]
+            );
         }
     }
 
@@ -2221,5 +2357,17 @@ mod tests {
         let signature = Signature::from_der(&der).unwrap();
         let public = p256::ecdsa::VerifyingKey::from_public_key_pem(&public_pem).unwrap();
         assert!(public.verify(data, &signature).is_ok());
+    }
+
+    /// 真机只读：客户端运行时设备号与授权用的设备身份必须是同一个。
+    #[test]
+    #[ignore]
+    fn 本机Trae设备身份与客户端运行时一致() {
+        let dir = default_app_dir().expect("没有 Trae CN 数据目录");
+        let runtime = client_runtime_device_id(&dir).expect("读不到 ahanet\\tt_net_config.config 里的设备号");
+        eprintln!("[dev] runtime={runtime}");
+        let (id, private, public) = client_device_identity(&dir).expect("读不到设备密钥对");
+        eprintln!("[dev] identity={id} pem={}/{}", private.len(), public.len());
+        assert_eq!(id, runtime, "授权用设备号必须等于客户端运行时设备号");
     }
 }

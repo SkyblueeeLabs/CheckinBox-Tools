@@ -25,10 +25,26 @@ pub struct StoredAccount {
 }
 
 /// 账号池文件结构。
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AccountStore {
     #[serde(default)]
     pub accounts: BTreeMap<String, StoredAccount>,
+    /// `true` = **未绑定磁盘**：`save()` 不落盘。
+    ///
+    /// 只有 `load()` / `load_from()` 出来的实例才是落盘的；`default()`（测试、解析失败兜底）
+    /// 一律分离 —— 否则单测里 `upsert()` 会写到**真实** `accounts.json`，把用户账号池覆盖掉
+    ///（2026-12-02 真实事故：一条单测把 14 个账号冲成 1 条）。
+    #[serde(skip)]
+    detached: bool,
+}
+
+impl Default for AccountStore {
+    fn default() -> Self {
+        Self {
+            accounts: BTreeMap::new(),
+            detached: true,
+        }
+    }
 }
 
 impl AccountStore {
@@ -47,14 +63,25 @@ impl AccountStore {
     /// 不备份就等于把用户账号静默删掉。
     fn load_from(path: &Path) -> Result<Self> {
         if !path.exists() {
-            return Ok(Self::default());
+            return Ok(Self::default().attached());
         }
         let raw = std::fs::read_to_string(path)?;
         if raw.trim().is_empty() {
-            return Ok(Self::default());
+            return Ok(Self::default().attached());
         }
-        match serde_json::from_str(&raw) {
-            Ok(store) => Ok(store),
+        match serde_json::from_str::<AccountStore>(&raw) {
+            Ok(mut store) => {
+                store.detached = false;
+                // 历史数据修复：Trae 账号身份键统一到 IDE uid（见 `migrate_trae_identity`）。
+                // 迁移会重写整池，先在旁边留一份带时间戳的快照，出问题能直接对回去。
+                if store.migrate_trae_identity() {
+                    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
+                    let snap = PathBuf::from(format!("{}.pre-migrate-{stamp}", path.display()));
+                    let _ = std::fs::copy(path, snap);
+                    let _ = store.save_to(path);
+                }
+                Ok(store)
+            }
             Err(err) => {
                 let backup = backup_corrupt(path);
                 Err(anyhow!(
@@ -70,9 +97,27 @@ impl AccountStore {
 
     /// 原子写盘。
     pub fn save(&self) -> Result<()> {
-        let path = accounts_file();
+        if self.detached {
+            return Ok(());
+        }
+        self.save_to(&accounts_file())
+    }
+
+    /// 标记为「已绑定磁盘」（只有 `load_from` 该调用）。
+    fn attached(mut self) -> Self {
+        self.detached = false;
+        self
+    }
+
+    fn save_to(&self, path: &Path) -> Result<()> {
+        // 覆盖前留一版上一代内容（`accounts.json.bak`）：误写、迁移出错时可直接还原。
+        // 账号池只有十几 KB，这个代价可以忽略。
+        if path.is_file() && std::fs::metadata(path).map(|m| m.len() > 0).unwrap_or(false) {
+            let bak = PathBuf::from(format!("{}.bak", path.display()));
+            let _ = std::fs::copy(path, bak);
+        }
         let text = serde_json::to_string_pretty(self)?;
-        atomic_write(&path, text.as_bytes())
+        atomic_write(path, text.as_bytes())
     }
 
     /// 列出全部账号（按 provider、创建时间排序）。
@@ -109,7 +154,17 @@ impl AccountStore {
     }
 
     /// 写入（或覆盖）一个账号。
+    ///
+    /// Trae 特殊处理：同一账号（同业务 uid / 同 IDE uid）**必须覆盖原条目**，不能再插一条。
+    /// 授权时若本地库拿不到 `uid_fusion_mapping`，`ide_user_id` 会为空、算出的 id 与历史条目不同，
+    /// 直接插入就会变成「同一账号两条」。这里按凭据身份先找现有条目，找到就沿用它的 id。
     pub fn upsert(&mut self, account: Account, cred: &Value) -> Result<()> {
+        let mut account = account;
+        if account.provider == "trae" {
+            if let Some(existing_id) = self.find_trae_same_identity(&account.id, cred) {
+                account.id = existing_id;
+            }
+        }
         let plain = serde_json::to_vec(cred)?;
         let cipher = dpapi::protect(&plain)?;
         let key = Self::key(&account.provider, &account.id);
@@ -121,6 +176,28 @@ impl AccountStore {
             },
         );
         self.save()
+    }
+
+    /// 在池里找与 `cred` 属于同一 Trae 账号的现有条目（按 IDE uid 或业务 uid 比对）。
+    fn find_trae_same_identity(&self, self_id: &str, cred: &Value) -> Option<String> {
+        let uid = crate::providers::trae::credential_uid(cred);
+        let business = cred["user_id"].as_str().unwrap_or("").trim();
+        if uid.is_empty() && business.is_empty() {
+            return None;
+        }
+        for entry in self.accounts.values() {
+            if entry.account.provider != "trae" || entry.account.id == self_id {
+                continue;
+            }
+            let Ok(other) = self.credential("trae", &entry.account.id) else { continue };
+            let same_uid = !uid.is_empty() && crate::providers::trae::credential_uid(&other) == uid;
+            let same_business = !business.is_empty()
+                && other["user_id"].as_str().map(str::trim) == Some(business);
+            if same_uid || same_business {
+                return Some(entry.account.id.clone());
+            }
+        }
+        None
     }
 
     #[allow(dead_code)] // 多账号 UI 的「改备注」会用到
@@ -147,6 +224,97 @@ impl AccountStore {
     pub fn contains(&self, provider: &str, id: &str) -> bool {
         self.accounts.contains_key(&Self::key(provider, id))
     }
+
+    /// 一次性迁移：把 Trae 账号的身份键从「业务 uid」改成「IDE uid」。
+    ///
+    /// Trae 做过 uid 融合：OAuth 返回业务 uid、客户端登录态与 `project.user_id` 用旧 IDE uid。
+    /// 早期授权把业务 uid 当身份，于是同一个账号在池里出现两条（导入一条 + 授权一条），
+    /// 且「客户端当前登录账号」与池内 id 对不上（提示不在账号池）。
+    /// 这里按 `ide_user_id` 重算 id：目标不存在就改名，已存在就合并（**优先保留可切号的 oauth 凭据**）。
+    pub(crate) fn migrate_trae_identity(&mut self) -> bool {
+        let keys: Vec<String> = self
+            .accounts
+            .keys()
+            .filter(|k| k.starts_with("trae:"))
+            .cloned()
+            .collect();
+        let mut changed = false;
+        for key in keys {
+            let Some(mut entry) = self.accounts.get(&key).cloned() else { continue };
+            let Ok(mut cred) = self.credential("trae", &entry.account.id) else { continue };
+            // 早期授权没存 `ide_user_id`：用本地库的 `uid_fusion_mapping` 补上（顺带写回凭据，
+            // 之后切号就不用再查了）。查不到就维持原状，下次启动再试。
+            if cred["ide_user_id"].as_str().map(str::trim).map_or(true, str::is_empty) {
+                if let Some(business) = cred["user_id"].as_str().filter(|s| !s.is_empty()) {
+                    if let Some(ide) = crate::core::trae_session::lookup_ide_uid(business) {
+                        cred["ide_user_id"] = serde_json::json!(ide);
+                        if let Ok(plain) = serde_json::to_vec(&cred) {
+                            if let Ok(cipher) = dpapi::protect(&plain) {
+                                entry.credential = BASE64.encode(cipher);
+                                changed = true;
+                            }
+                        }
+                    }
+                }
+            }
+            let uid = crate::providers::trae::credential_uid(&cred);
+            if uid.is_empty() {
+                if changed {
+                    self.accounts.insert(key, entry);
+                }
+                continue;
+            }
+            let want = crate::providers::trae::pool_id_for_uid(uid);
+            if want == entry.account.id {
+                if changed {
+                    self.accounts.insert(key, entry);
+                }
+                continue;
+            }
+            let target_key = Self::key("trae", &want);
+            match self.accounts.get(&target_key) {
+                Some(existing) => {
+                    let new_is_oauth = cred_is_oauth(&cred);
+                    let old_is_oauth = stored_is_oauth(&existing.credential);
+                    let keep_new = if new_is_oauth == old_is_oauth {
+                        entry.account.created_at > existing.account.created_at
+                    } else {
+                        new_is_oauth
+                    };
+                    if keep_new {
+                        let mut account = entry.account.clone();
+                        account.id = want.clone();
+                        self.accounts.insert(
+                            target_key,
+                            StoredAccount { account, credential: entry.credential.clone() },
+                        );
+                    }
+                    self.accounts.remove(&key);
+                    changed = true;
+                }
+                None => {
+                    let mut stored = entry.clone();
+                    stored.account.id = want.clone();
+                    self.accounts.remove(&key);
+                    self.accounts.insert(target_key, stored);
+                    changed = true;
+                }
+            }
+        }
+        changed
+    }
+}
+
+/// 凭据密文是否来自浏览器授权（可切号）。
+fn stored_is_oauth(credential_b64: &str) -> bool {
+    let Ok(cipher) = BASE64.decode(credential_b64.as_bytes()) else { return false };
+    let Ok(plain) = dpapi::unprotect(&cipher) else { return false };
+    let Ok(value) = serde_json::from_slice::<Value>(&plain) else { return false };
+    cred_is_oauth(&value)
+}
+
+fn cred_is_oauth(cred: &Value) -> bool {
+    cred["cred_source"].as_str() == Some("oauth")
 }
 
 /// 把解析失败的账号池文件改名留档，成功时返回备份路径。
@@ -232,6 +400,116 @@ mod tests {
         assert_eq!(loaded.accounts.len(), 1);
         assert_eq!(loaded.accounts["minimax:u1"].account.label, "测试账号");
         assert!(path.exists(), "正常读取不应移动文件");
+        std::fs::remove_dir_all(path.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn Trae账号按IDE_uid合并并优先保留oauth凭据() {
+        let path = temp_file("trae-migrate");
+        let business = "168680521850617";
+        let ide = "498558650815546";
+        let biz_id = crate::providers::trae::pool_id_for_uid(business);
+        let ide_id = crate::providers::trae::pool_id_for_uid(ide);
+        assert_ne!(biz_id, ide_id);
+
+        let mk = |id: &str, uid: &str, ide_uid: &str, source: &str, created: i64| StoredAccount {
+            account: Account {
+                id: id.into(),
+                provider: "trae".into(),
+                label: format!("{source}-{uid}"),
+                created_at: created,
+                last_used: None,
+                origin: "测试".into(),
+            },
+            credential: BASE64.encode(
+                dpapi::protect(
+                    &serde_json::to_vec(&serde_json::json!({
+                        "user_id": uid, "ide_user_id": ide_uid, "cred_source": source,
+                    }))
+                    .unwrap(),
+                )
+                .unwrap(),
+            ),
+        };
+        let mut store = AccountStore::default();
+        // 导入条目（IDE uid 当身份，较早）+ 授权条目（业务 uid 当身份，较晚）
+        store.accounts.insert(
+            AccountStore::key("trae", &ide_id),
+            mk(&ide_id, ide, "", "client_import", 100),
+        );
+        store.accounts.insert(
+            AccountStore::key("trae", &biz_id),
+            mk(&biz_id, business, ide, "oauth", 200),
+        );
+        std::fs::write(&path, serde_json::to_string_pretty(&store).unwrap()).unwrap();
+
+        let loaded = AccountStore::load_from(&path).unwrap();
+
+        assert_eq!(loaded.accounts.len(), 1, "同一账号只应保留一条");
+        let entry = &loaded.accounts[&AccountStore::key("trae", &ide_id)];
+        assert_eq!(entry.account.id, ide_id);
+        let cred = loaded.credential("trae", &ide_id).unwrap();
+        assert_eq!(cred["cred_source"], "oauth", "应保留可切号的授权凭据");
+        std::fs::remove_dir_all(path.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn 分离账号池的写入不落盘() {
+        // 回归：单测里 upsert() 绝不能写到真实 accounts.json
+        let real = accounts_file();
+        let before = std::fs::read(&real).ok();
+        let mut store = AccountStore::default();
+        store
+            .upsert(
+                Account {
+                    id: "u-test".into(),
+                    provider: "trae".into(),
+                    label: "测试".into(),
+                    created_at: 1,
+                    last_used: None,
+                    origin: "测试".into(),
+                },
+                &serde_json::json!({"user_id": "u-test"}),
+            )
+            .unwrap();
+        assert_eq!(store.accounts.len(), 1, "内存里应写入");
+        assert_eq!(std::fs::read(&real).ok(), before, "真实账号池不允许被测试改写");
+    }
+
+    #[test]
+    fn Trae重新授权覆盖原条目而不是新增() {
+        let path = temp_file("trae-reauth");
+        let business = "168680521850617";
+        let ide = "498558650815546";
+        let biz_id = crate::providers::trae::pool_id_for_uid(business);
+        let ide_id = crate::providers::trae::pool_id_for_uid(ide);
+
+        let mut store = AccountStore::default();
+        let account = |id: &str, label: &str| Account {
+            id: id.into(),
+            provider: "trae".into(),
+            label: label.into(),
+            created_at: 1,
+            last_used: None,
+            origin: "浏览器授权".into(),
+        };
+        // 第一次授权（当时拿不到 ide_user_id）→ 身份按业务 uid
+        store
+            .upsert(account(&biz_id, "旧授权"), &serde_json::json!({"user_id": business, "cred_source": "oauth"}))
+            .unwrap();
+        // 重新授权（这次带上了 ide_user_id）→ 必须覆盖上面那条，而不是新增
+        store
+            .upsert(
+                account(&ide_id, "新授权"),
+                &serde_json::json!({"user_id": business, "ide_user_id": ide, "cred_source": "oauth"}),
+            )
+            .unwrap();
+
+        assert_eq!(store.accounts.len(), 1, "同一账号重新授权不应出现两条");
+        let entry = &store.accounts[&AccountStore::key("trae", &biz_id)];
+        assert_eq!(entry.account.label, "新授权");
+        let cred = store.credential("trae", &biz_id).unwrap();
+        assert_eq!(cred["ide_user_id"], ide);
         std::fs::remove_dir_all(path.parent().unwrap()).ok();
     }
 }

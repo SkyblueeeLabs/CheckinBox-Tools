@@ -429,10 +429,12 @@ fn effective_claim_mode(state: &AppState, provider_id: &str, capability: ClaimMo
 
 /// 汇总所有账号的今日状态。
 #[tauri::command]
-pub async fn overview(state: State<'_, AppState>) -> Result<Overview, String> {
-    // ZCode 切号由客户端自己的 OAuth 完成，我们只能看到本地 jwt 变了：
+pub async fn overview(state: State<'_, AppState>) -> Result<Overview, String> {    // ZCode 切号由客户端自己的 OAuth 完成，我们只能看到本地 jwt 变了：
     // 每轮概览先对一下，池里没有就把新登录的账号补进去（切完自动入池）。
     capture_zcode_login_if_new(&state).await;
+    // 修掉 config 里指向「已不在池里」的当前账号标记：否则界面会一直显示
+    // 「与当前账号不一致 / 不在账号池」（删号、或账号池被重置后都会留下这种野指针）。
+    heal_active_accounts(&state);
     let store = state.store.lock().unwrap().clone();
     let config = state.config.lock().unwrap().clone();
     let scheduler = state.scheduler.lock().unwrap().clone();
@@ -1179,6 +1181,7 @@ pub async fn import_client_accounts(
     }
     let mut store = state.store.lock().unwrap();
     let mut imported = Vec::with_capacity(refreshed.len());
+    let mut last_imported: Option<String> = None;
     for (mut account, mut cred) in refreshed {
         if provider_id == "workbuddy" {
             reuse_workbuddy_pool_id(&store, &mut account);
@@ -1210,10 +1213,22 @@ pub async fn import_client_accounts(
         }
         let already_added = store.contains(&account.provider, &account.id);
         store.upsert(account.clone(), &cred).map_err(|e| e.to_string())?;
+        // 「从本机导入」导入的就是客户端当前登录的那个号 —— 直接设为当前账号，
+        // 否则 config 里的旧标记可能指向已删除的 id（界面显示「与当前账号不一致」）。
+        let current = account.id.clone();
+        last_imported = Some(current);
         imported.push(ImportedClientAccount {
             account,
             already_added,
         });
+    }
+    drop(store);
+    if let Some(id) = last_imported {
+        let mut config = state.config.lock().unwrap();
+        if config.active_of(&provider_id).as_deref() != Some(id.as_str()) {
+            config.set_active(&provider_id, &id);
+            let _ = config.save();
+        }
     }
     Ok(imported)
 }
@@ -1862,7 +1877,7 @@ pub async fn set_chat_sync(
 ) -> Result<AppConfig, String> {
     if !crate::core::chat_sync::supports(&provider_id) {
         return Err(format!(
-            "{provider_id} 不支持聊天记录同步（MiniMax 由客户端自动同步）"
+            "{provider_id} 不需要同步聊天记录：该平台的会话不按账号隔离（本机共用或由客户端自动同步），换号不用迁移"
         ));
     }
     state.update_config(|config| {
@@ -2473,6 +2488,48 @@ fn reuse_qoder_pool_id(store: &AccountStore, account: &mut Account) {
 /// 里的 jwt 就变成新账号了。每轮概览对它一次：池里没有就补进来，有但 jwt 变了
 /// 就更新（同一账号重新登录会换 token，旧 jwt 可能被服务端作废）；
 /// 顺带清掉旧版认错人留下的重复条目。
+/// 修正 `config.active_accounts` 里指向已不存在账号的野指针。
+///
+/// 触发场景：删掉当前账号、账号池被重置/迁移、或旧版本留下的 id（如 Trae 之前用业务 uid
+/// 当身份时的那条）。不修的话界面会一直提示「与当前账号不一致 / 不在账号池」。
+/// 规则：该平台池里只剩一个账号 ⇒ 指过去；否则清空标记，让用户自己选。
+fn heal_active_accounts(state: &AppState) {
+    let by_provider: std::collections::HashMap<String, Vec<String>> = {
+        let store = match state.store.lock() {
+            Ok(store) => store,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        let mut map: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
+        for account in store.list() {
+            map.entry(account.provider).or_default().push(account.id);
+        }
+        map
+    };
+    let mut config = match state.config.lock() {
+        Ok(config) => config,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    let providers: Vec<String> = config.active_accounts.keys().cloned().collect();
+    let mut changed = false;
+    for provider in providers {
+        let Some(current) = config.active_of(&provider) else { continue };
+        let ids = by_provider.get(&provider);
+        if ids.is_some_and(|list| list.contains(&current)) {
+            continue;
+        }
+        match ids.and_then(|list| (list.len() == 1).then(|| list[0].clone())) {
+            Some(only) => config.set_active(&provider, &only),
+            None => {
+                config.active_accounts.remove(&provider);
+            }
+        }
+        changed = true;
+    }
+    if changed {
+        let _ = config.save();
+    }
+}
+
 async fn capture_zcode_login_if_new(state: &AppState) {
     let Some(provider) = state.provider("zcode") else {
         return;
@@ -2720,6 +2777,28 @@ async fn switch_account(
     }
     let mut report_progress = |stage: &str| report(&account, stage);
 
+    // 「同步聊天记录」开关：开着且平台支持时，换号会把本地会话记录带给目标账号
+    let chat_sync_enabled = {
+        let config = state.config.lock().unwrap();
+        config.scheduler.agent(provider_id).chat_sync_enabled
+    };
+
+    // Trae 的会话库密钥只存在于**运行中的客户端进程内存**里，关客户端之前先扫好存盘；
+    // 扫不到只记录，不阻断切号（sync 阶段会如实报「没拿到密钥」）。
+    if provider_id == "trae" && chat_sync_enabled {
+        if crate::core::trae_key::prepare_before_close().is_none() {
+            let entry = crate::core::logging::LogEntry::new(
+                provider_id,
+                account_id,
+                &account.label,
+                "failed",
+                0,
+                "未拿到 Trae 会话库密钥，本次切号不迁移会话（不影响换号）".to_string(),
+            );
+            let _ = crate::core::logging::append(&entry);
+        }
+    }
+
     // 第一步：关客户端。捕获放在关**之后** —— 客户端退出前最后一次提交的凭据
     // 最活（它自己会按点刷新并轮换 RT，先捕获可能拿到下一分钟就作废的 RT）
     report_progress("closing");
@@ -2745,12 +2824,6 @@ async fn switch_account(
             }
             return Err(e.into());
         }
-    };
-
-    // 「同步聊天记录」开关：开着且平台支持时，换号会把本地会话记录带给目标账号
-    let chat_sync_enabled = {
-        let config = state.config.lock().unwrap();
-        config.scheduler.agent(provider_id).chat_sync_enabled
     };
 
     let mut outcome = crate::core::client_switch::finish_switch(
@@ -3178,6 +3251,15 @@ async fn prepare_switch_cred(
             if trae::validate_switch_credential(&repaired).is_err() {
                 if let trae::ClientLoginState::Same(local) = trae::client_login_state(account, &cred) {
                     repaired = local;
+                }
+            }
+            // 客户端登录态里的 `userId` 是 **IDE uid**，OAuth 凭据存的是 **业务 uid**；
+            // 本地库 `uid_fusion_mapping` 里有两者的对应关系，写登录态前先查出来。
+            if repaired["ide_user_id"].as_str().map(str::trim).map_or(true, str::is_empty) {
+                if let Some(business_uid) = repaired["user_id"].as_str().filter(|s| !s.is_empty()) {
+                    if let Some(ide) = crate::core::trae_session::lookup_ide_uid(business_uid) {
+                        repaired["ide_user_id"] = serde_json::json!(ide);
+                    }
                 }
             }
             trae::preflight_switch(&repaired).map_err(|e| e.to_string())?;
