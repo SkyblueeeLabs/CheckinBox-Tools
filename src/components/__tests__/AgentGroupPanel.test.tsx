@@ -104,6 +104,32 @@ describe("AgentGroupPanel（换号同步聊天记录开关）", () => {
       })
     );
     expect(screen.queryByText("换号同步聊天记录")).not.toBeInTheDocument();
+    // 但仍然要在「换号」区说明为什么没有开关
+    expect(screen.getByText("换号")).toBeInTheDocument();
+    expect(screen.getByText(/会话索引在本机共享/)).toBeInTheDocument();
+  });
+
+  it("MiniMax 换号区说明会话在本机、不按账号隔离（无开关）", () => {
+    renderSettings(
+      group({
+        provider: provider({ id: "minimax", name: "MiniMax Code" }),
+        schedule: { ...group().schedule, chatSyncSupported: false },
+      })
+    );
+    expect(screen.queryByText("换号同步聊天记录")).not.toBeInTheDocument();
+    expect(screen.getByText(/会话存在本机/)).toBeInTheDocument();
+  });
+
+  it("Trae CN 提供开关并说明「挂到目标账号 + 需要客户端运行扫密钥」的边界", () => {
+    renderSettings(
+      group({
+        provider: provider({ id: "trae", name: "Trae CN" }),
+        schedule: { ...group().schedule, chatSyncSupported: true },
+      })
+    );
+    expect(screen.getByText("换号同步聊天记录")).toBeInTheDocument();
+    expect(screen.getByText(/挂到目标账号/)).toBeInTheDocument();
+    expect(screen.getByText(/会话库密钥/)).toBeInTheDocument();
   });
 
   it("不支持的 agent（如 MiniMax）不渲染开关", () => {

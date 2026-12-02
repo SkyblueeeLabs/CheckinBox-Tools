@@ -17,8 +17,9 @@
 | [01-backup-generations.md](01-backup-generations.md) | B | 换号备份改成多代可回滚 | **已执行 ✅** | 中 |
 | [02-import-auth-file.md](02-import-auth-file.md) | C | 设备授权导入时记录客户端登录态路径 | **已执行 ✅** | 中 |
 | [03-quota-membership-api.md](03-quota-membership-api.md) | D | 配额数据源对齐上游会员接口 | **暂缓 ⏸**（无订阅账号，不猜测实现） | 低 |
+| [05-session-locality.md](05-session-locality.md) | E | 会话归属：在本机、不按账号隔离（订正「存服务端」的错误口径） | **已核实 ✅** | 低 |
 
-**执行顺序**：A（✅ 已完成）→ B（✅ 已完成）→ C（✅ 已完成）→ D（⏸ 暂缓）。
+**执行顺序**：A（✅ 已完成）→ B（✅ 已完成）→ C（✅ 已完成）→ D（⏸ 暂缓）→ E（✅ 已核实，只改文档与文案）。
 
 **回归状态（2026-11-12）**：A / B / C 的人工回归**全部通过**，
 判定点明细见 [REGRESSION-CHECKLIST.md](REGRESSION-CHECKLIST.md) §6。
@@ -44,6 +45,7 @@ D 暂缓的原因：手上没有订阅了会员套餐的账号，接口返回结
 | 换号备份 | ✅ 多代 + 成组 + 可回滚（命令行可回滚） | 只保留第一次 | 上游仍是 R7 |
 | 多开隔离 | 不做（明确列为待办） | 每实例独立 `MINIMAX_DATA_DIR` | 方向不同 |
 | 配额数据源 | `credit/details`（分页流水） | 后端已换会员接口，**前端没跟上** | 见 D |
+| 会话归属 | **本机 sqlite，无账号字段**（见 E） | 未核实 | 换号不需要迁移，也不该搬它的库 |
 
 ## 验收标准
 
@@ -74,5 +76,6 @@ B/C/D 里：
 
 ## 相关背景文档
 
+- [`05-session-locality.md`](05-session-locality.md) —— 会话在本地、不按账号隔离的实测证据（2026-12-02）
 - [`../MONITOR-FINDINGS-minimax.md`](../MONITOR-FINDINGS-minimax.md) —— 2026-10-27 RT 吊销与刷屏回归的实战记录
 - [`../PROJECT-STATUS.md`](../PROJECT-STATUS.md) —— 项目总状态（换号、凭据、调度相关章节）

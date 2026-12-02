@@ -1,5 +1,32 @@
 # Changelog
 
+## [Unreleased]
+
+### 新增
+
+- **换电脑迁移账号**（设置 → 账号迁移）：账号池可整体导出 / 导入。导出默认口令加密（PBKDF2-SHA256 21 万轮 + AES-256-GCM），可勾选导出 cockpit-tools 兼容迁移包；导入先预览（可导入 / 已存在 / 需重新授权），确认后写库，并在导入前自动留 `accounts.json.pre-import-<时间戳>` 快照。凭据只导出白名单字段（MiniMax 的本机路径、Trae 的设备密钥不会被带走）；Trae 令牌按设备绑定，只导身份、导入后需重新授权。方案见 `docs/account-transfer.md`。
+
+- Trae CN 支持**换号同步聊天记录**（平台设置 → 换号，默认关）：Trae 的本地会话库是 SQLCipher 加密、按 `project.user_id` 隔离的，切号后旧会话不丢但新账号看不到。开启后切号会把当前账号名下的本地会话挂到目标账号（切回来再挂回去，不复制副本、不重复）。密钥只存在于运行中的客户端进程内存里，工具会在关闭客户端之前自动扫描并 DPAPI 存盘，之后复用；扫不到密钥时本次只换号、不动会话，并如实提示。旧库三件套通过原子替换整体移入备份目录，可在「历史备份」里查看 / 删除。实现移植自 [TwinSwitch](https://github.com/bean0283/twin-switch)（MIT）。
+
+### 修复
+
+- Trae CN 禁止用「本机导入」的凭据切号：这类凭据只是当前登录的一次性快照，写进客户端后 HubNet 登录不完整（`boot_config_not_ready`），会导致会话列表为空、模型与页面加载失败，还会作废原账号的登录会话。现在切号前直接拒绝并提示先用「添加账号」浏览器授权（只有 `cred_source=oauth` 的账号可切）。详见 `docs/trae-hardening.md` §13。
+- 修复 Trae CN 浏览器授权的账号切过去后「显示未登录」：授权时若客户端处于登出状态，以前会自建设备号（`machine_device_id`），token 绑到错误设备上，切进客户端后 `ExchangeToken` 返回 `20403 Token device not match` → 客户端清登录态。现在授权与切号都强制使用客户端真实运行时设备号（读 `ahanet/tt_net_config.config` 的 `device_id`），设备号不一致的旧授权会在切号前被拦下并提示重新授权。
+- 修复 Trae CN 切号后被当成「新用户」、名下会话全不可见：Trae 做过 uid 融合，客户端登录态的 `userId` 是旧 IDE uid（`project.user_id` 也用旧 uid），而 OAuth 返回的是业务 uid，两者靠 `uidFusionInfo` 关联。现在切号前会从本地库 `uid_fusion_mapping` 解析出 IDE uid，写 `userId` + `uidFusionInfo`，会话迁移也用 IDE uid 作目标。
+- 修复 Trae CN 同一账号在账号池里出现两条、「提示不在账号池 / 与当前账号不一致」：账号身份 id 以前按凭据里的 uid 计算，导入条目用 IDE uid、授权条目用业务 uid，于是同一账号有两个 id、与客户端当前登录账号比对也永远不等。现在身份统一按 IDE uid（`credential_uid`），授权时补 `ide_user_id`；启动时一次性迁移：按 IDE uid 重命名并合并重复条目（优先保留可切号的授权凭据）。
+- Trae CN 切号时顺带清掉 `storage.json` 里历史遗留的多余设备键（`iCubeAuthInfo://icube-dc:*`），只保留客户端真实设备号那一个。
+- Trae CN 重新授权不会再产生重复条目：账号池按「同 IDE uid 或同业务 uid」识别为同一账号，直接覆盖原条目（`AccountStore::upsert` + 启动时迁移双保险）。
+
+### 数据安全
+
+- 账号池写入加三道保护：单测/临时实例（`AccountStore::default()`）**永不落盘**；每次覆盖前保留上一版 `accounts.json.bak`；Trae 身份迁移重写前留 `accounts.json.pre-migrate-<时间戳>` 快照。
+- 修复「与当前账号不一致 / 不在账号池」的根因之一：`config.activeAccounts` 可能指向已删除的账号 id（删号、账号池重置、Trae 早期业务 uid 身份都会留下）。现在每次刷新概览会自动校正：池里只剩一个就指过去，否则清空；「从本机导入」成功后也会把导入的账号设为当前账号。
+
+### 调整
+
+- 「换号」设置区对**不需要会话同步**的平台（Qoder / CodeArts / MiniMax / 妙手）也给出说明，写清「换号只切登录态、会话为什么不用迁移」，不再只有一片空白让人以为功能缺失；README 增加「各平台会话归属」对照表。
+- 纠正 MiniMax 会话归属的说法：不是「存服务端」，而是**存在本机**（`~/.minimax/v2/sqlite/runtime-state.sqlite` 的 `local_runtime_sessions` + `~/.minimax/sessions/`，2026-12-02 实证 14 会话 / 8307 条消息），表里没有账号字段，所以各账号共用同一份历史、切号不需要迁移。相关文案（设置页说明、README、内部文档、`set_chat_sync` 报错）一并更正。
+
 ## [0.2.6] - 2026-11-30
 
 ### 新增

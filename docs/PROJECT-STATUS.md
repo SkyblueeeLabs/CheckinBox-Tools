@@ -85,7 +85,8 @@ Trae CN / CodeArts（华为码道）/ Qoder CN（排最后）；需手动领取 
 | 积分趋势（快照 + 迷你图 + 悬浮数值） | ✅ | `core/quota_history.rs`、`components/TrendLine.tsx` |
 | 积分预警阈值（低于阈值标红） | ✅ | `config.rs::alert_threshold_of` |
 | 客户端换号（关客户端→捕获→写入→启动） | ✅ **五个平台**（Qoder / WorkBuddy / MiniMax / Trae / CodeArts；Qoder 走 safeStorage 解密重加密；WorkBuddy 5.6+ 走共享 auth 文件的官方加密信封读写、5.6 前走 state.vscdb secret 键；MiniMax 写前强制保活；CodeArts 写回 `{session, loginContext}`，旧 `codearts-agent` 凭据需重新授权）；ZCode 单账号，无换号入口 | `core/client_switch.rs`、`core/wb_session.rs`、`commands.rs::switch_cred_guard` |
-| 换号会话保留（WorkBuddy 迁移开关；Qoder 本机会话与工作区目录默认共享、切号不搬库） | ✅ 有 WorkBuddy 合并与备份测试 | `core/chat_sync.rs` |
+| 换号会话保留（WorkBuddy 迁移开关；Qoder 本机会话与工作区目录默认共享、切号不搬库；**Trae 按账号隔离、库加密，2026-12-02 起支持「挂到目标账号」迁移**） | ✅ 有 WorkBuddy 合并与备份测试；Trae 页级加解密 / 归属改写单测 + 真机临时副本端到端 | `core/chat_sync.rs`、`core/trae_key.rs`、`core/trae_db.rs`、`core/trae_session.rs` |
+| 换电脑迁移账号（导出 / 导入，口令加密 + cockpit 兼容包） | ✅ 7 条单测（加解密往返、篡改拒绝、版本拒绝、cockpit 映射、白名单、薄凭据、裸数组）+ 真机账号池往返 | `core/transfer.rs`、`commands.rs`、`components/TransferDialog.tsx` |
 | 历史备份管理（设置页 tab：按平台列出每次换号备份，逐条/按天批量删除） | ✅ 有前端测试（只列 `_backups`，账号归档不可删） | `components/BackupPanel.tsx` |
 | 换号前检测客户端是否在运行（运行则拦截） | ✅ 已实测（Toolhelp32 快照） | `core/launcher.rs::client_process_state`（三态）、`is_running`（布尔兼容层） |
 | 自动更新（NSIS 安装版） | ✅ v0.1.0→v0.2.0 覆盖安装、安装形态识别、`latest.json` 签名清单已验证；v0.2.5 起多源（Gitee 优先 / GitHub 兜底）与运行时选源，Gitee 端到端待发版复验 | `tauri-plugin-updater`、`core/updater.rs`、`scripts/build-update-manifest.mjs`、`scripts/sync-gitee-release.mjs`、`components/UpdateDialog.tsx`、`docs/auto-update.md`、`docs/cn-update-mirror.md` |
@@ -191,7 +192,7 @@ scheduler_loop（30s）
 | **跨天强制同步，不看间隔** | 否则界面会停在昨天的「今日已签」 | 每天第一次同步一定发生 |
 | **活动周期用「今天 10:00 起的窗口」判定** | 活动行是跨天窗口（10:00 → 次日 09:59） | 修掉了「10:00 前显示今日已签」的假阳性，有 6 个单测 |
 | **客户端换号 = 改写客户端凭据文件** | 客户端单账号，没有官方多账号机制 | 必须先完全退出客户端，否则内存里的旧登录态会覆盖；**运行中会被自动拦截**（Toolhelp32 进程检测）；会留 `.bak` 备份；换号成功后「当前账号」自动同步 |
-| **换号时保留本地会话** | WorkBuddy 5.x 使用 `~/.workbuddy/workbuddy.db` 的 `sessions.user_id` 过滤会话；Qoder 的本地数据库和项目文件没有账号归属，开源方案也保持共享；MiniMax 存服务端自动同步 | WorkBuddy 先备份数据库主文件及 WAL/SHM，再将未删除会话索引更新到目标 UID；旧版扩展会话目录仍做文件级合并；Qoder 切号不搬动本地历史，旧归档恢复同时补齐 `workspaces` 工作区目录；只有 WorkBuddy 提供迁移开关，关闭时不改动会话数据 |
+| **换号时保留本地会话** | WorkBuddy 5.x 使用 `~/.workbuddy/workbuddy.db` 的 `sessions.user_id` 过滤会话；Trae CN 用加密库 `chat_session → project.user_id`；Qoder 的本地数据库和项目文件没有账号归属；**MiniMax Code 的会话也在本机**（`~/.minimax/v2/sqlite/runtime-state.sqlite` 的 `local_runtime_sessions`，无账号字段，2026-12-02 实证 14 会话 / 8307 消息） | WorkBuddy 备份后把未删除会话索引改到目标 UID；Trae 页级解密 + 改归属 + 原子替换；Qoder / CodeArts / MiniMax 切号不搬本地历史（会话本就共用）；只有 WorkBuddy 与 Trae 提供迁移开关，关闭时不改动会话数据 |
 | **Qoder 换号 = safeStorage 解密重加密** | token 是 `v10`+AES-256-GCM，密钥在 `Local State` 里由 DPAPI 保护，同用户可解可写 | 依赖 `core/os_crypt.rs`；roundtrip 在 `--selftest` 常驻验证；上游改加密方案时 selftest 会立刻暴露 |
 | **客户端 exe 动态定位**（App Paths 注册表 + 标准目录两级扫描 + 旧路径兜底） | 换机器/换安装位置不用改代码 | `core/launcher.rs`；Qoder 的 `.qoder-versions\<版本>\` 布局单独处理 |
 | **数据目录已改为 `CheckinBox`**（2026-10-29） | 旧名 `AgentCheckinTools` 与产品名不一致，用户也找不到数据 | `paths.rs::data_dir` 首次访问时把旧目录**整目录复制**（先写临时目录再 rename）到新目录；新目录已存在则不动（绝不覆盖），旧目录保留作备份；迁移失败退回旧目录；有 4 个单测 |
@@ -205,6 +206,10 @@ scheduler_loop（30s）
 | **Trae 刷新与客户端共存** | 当前登录账号在客户端运行时自行刷新会轮换 RT，可能把桌面端顶掉 | `ensure_fresh_trae`：Same + Running/Unknown 只捕获；Same + Absent 才刷新并回写 storage；非当前账号才自刷；OAuth 账号独立 |
 | **Trae 多账号设备号** | 同一设备一天只能签一个账号（9095） | 导入时给每个账号分配 `checkin_device_id`；第一个账号用真机号，其余同源衍生；已有合法号沿用 |
 | **Trae 换号先校验 CheckLogin**（2026-11-17） | 手动登录另一账号会作废旧账号会话；写死凭据会让客户端启动后清空登录态 | `switch_cred_guard`：临期刷新 → `CheckLogin` → 强制刷新再校验；失败拒绝写入并重新拉起当前客户端 |
+| **Trae 只有 OAuth 账号能切号**（2026-12-02） | 本机导入的凭据是「当前登录」的一次性快照；写进客户端后 HubNet 登录不完整（`loginSucceeded=false` → `chat.listSessions` 503 `boot_config_not_ready`），会话列表空、模型/页面加载失败，还会作废原账号会话。两个导入账号共用同一设备号 `4052129379832891`，服务端同一设备只保留一次有效登录 | `providers/trae.rs::preflight_switch` 要求 `cred_source == "oauth"`，否则拒绝并提示先用「添加账号」授权；CLI 同拦 |
+| **Trae 授权必须绑客户端真实设备号**（2026-12-02） | 客户端登出时 `read_local_auth()` 为空，以前会退化成 `machine_device_id()` 自建设备号；token 按设备绑定，切进客户端后 `ExchangeToken` 401 `20403 Token device not match` → `clearUserInfo` 变未登录（真机日志实证） | 新增 `client_runtime_device_id()`（读 `%APPDATA%\Trae CN\ahanet\tt_net_config.config` 的 `device_id`）与 `client_device_identity()`；授权只用它，切号前校验 `login_device_id` 必须相等 |
+| **Trae 账号身份 = IDE uid，不是业务 uid**（2026-12-02） | uid 融合后 OAuth 返回业务 uid（`168680521850617`），客户端 `auth.userId` 与 `project.user_id` 用旧 IDE uid（`498558650815546`）。用业务 uid 算账号池 id ⇒ 同账号出现两条；`client_login_state` 拿两者对比 ⇒ 永远「与当前账号不一致」 | `providers/trae.rs::credential_uid()` 统一取 `ide_user_id`；`AccountStore::migrate_trae_identity()` 在启动时按 IDE uid 重命名/合并（oauth 优先），缺 `ide_user_id` 的凭据用 `uid_fusion_mapping` 回填 |
+| **账号池绝不能被「非用户操作」改写**（2026-12-02 事故） | 一条单测对真实 `AccountStore` 调了 `upsert()`，`save()` 直接写真实 `accounts.json`，把 14 个账号冲成 1 条 | ① `AccountStore::default()` = `detached`，`save()` no-op，只有 `load*()` 出来的实例才落盘（回归测试 `分离账号池的写入不落盘`）；② `save_to()` 覆盖前留 `accounts.json.bak`；③ 迁移重写前留 `accounts.json.pre-migrate-<时间戳>` |
 | **Trae 多账号用 OAuth 独立授权**（2026-11-17） | 客户端单一登录态，手动换号会作废旧会话 | 每个账号独立 refresh token；OAuth token 绑定客户端同一把设备密钥，切进客户端后可继续续期 |
 | **客户端运行中刷新护栏**（2026-11-02 实测掉线） | 旧逻辑：`capture_current_cred` 探测失败 → 当作非当前账号，自行刷新 RT；而 RT 每次轮换，客户端手里的旧 RT 随即 `invalid_grant`（16:00:46 实测） | 三态 `ClientLoginState`：`Same` 只捕获不刷、`Other` 可刷、**`Unknown` 且客户端运行时不刷**；401 抢救同样先判断。宁可本次签到失败，也不能把客户端顶下线 |
 | **客户端运行态用三态而不是布尔**（2026-11-12） | 布尔 `is_running` 分不出「探测失败」和「确实没跑」；上游正是这样在客户端运行时抄 RT 去刷新，RT 一轮换客户端就掉线（2026-11-11 在上游实测复现） | `core/launcher.rs::client_process_state` 返回 `Running`/`Absent`/`Unknown`（非 Windows 一律 `Unknown`）；`allow_self_refresh` 只在 `Absent` 时允许自刷新，`Unknown` 保守当作「可能在跑」；401 路径新增 `blocked` 原因写进错误文案 |
@@ -359,8 +364,16 @@ refreshTokenExpiresAt, user:{id,name,email,phone,avatarUrl}, authenticationConte
 - 换号：写入前必须 `CheckLogin`。实测在客户端手动登录新号后，老号的 access/refresh 均已失效，
   直接写会让客户端启动后清空登录态；已加预检，失败时重新拉起当前客户端。
 - 浏览器授权：PKCE + 127.0.0.1 回调 + v3 AuthCode 交换；OAuth token 绑定客户端同一把设备密钥，
-  独立于客户端当前登录。2026-11-17 真机完成 A↔B↔A：storage 按代备份，会话目录共享未清空，
+  独立于客户端当前登录。2026-11-17 真机完成 A↔B↔A：storage 按代备份，会话目录文件保留未清空，
   两个账号都可继续签到/续期。
+- 会话记录与账号（2026-12-01 实证）：切号后聊天列表**按账号隔离**，旧会话不丢但新账号看不到。
+  本地库 `%APPDATA%\Trae CN\ModularData\ai-agent\database.db` 为 SQLCipher 加密（key 在
+  `harness.dll` 内，未逆向），归属链 `chat_session.project_id → project.user_id`；SOLO 远程会话列表来自
+  服务端 `GET /api/remote/v1/chat_sessions`。详见 `docs/trae-hardening.md` §10。
+- 会话迁移（2026-12-02 实现，借鉴 bean0283/twin-switch MIT）：密钥从运行中的客户端进程内存扫
+  （`x'<key>'` 字面量，本机 3.5 s）并 DPAPI 存盘；页级解密 + 合并 WAL + 把来源账号的会话挂到目标账号的
+  同路径 project（move 语义，不复制副本）+ 增量回写 + 原子替换。「换号同步聊天记录」开关默认关；
+  扫不到密钥时只换号不动会话。真机 A→B 切号验证待做。详见 `docs/trae-hardening.md` §11–§12。
 - 多账号签到：两个账号同机实测通过（A 用真机号、B 用同源衍生号），均 +100，未触发
   9074/9095；B 的累计发放 2,100（注册 1,500 + 每月 500 + 签到 100）。
 - v3 刷新（DeviceProof）真机通过：OAuth 独立凭据刷新成功，新 token 回写账号池；旧 RT

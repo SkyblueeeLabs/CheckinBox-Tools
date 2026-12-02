@@ -69,11 +69,27 @@ const CLAIM_MODE_OPTIONS: { mode: ClaimMode; label: string }[] = [
 const CHAT_SYNC_HINT: Record<string, string> = {
   workbuddy:
     "开启后，切换客户端账号时会把当前账号的本地会话合并进目标账号；关闭则不碰聊天记录，各账号只看到自己名下的会话",
+  trae:
+    "开启后，切换客户端账号时会把当前账号名下的本地会话挂到目标账号（切回来再挂回去，不复制、不丢）。需要 Trae 客户端在切号时处于运行状态以读取会话库密钥；扫不到密钥时本次只换号、不动会话。SOLO 远程会话的正文在服务端，本地只迁移缓存行",
 };
 
-/** 与 MiniMax 自动同步的关系说明（开关只在 WorkBuddy 上渲染）。 */
+/**
+ * 换号时**不需要**同步会话的平台，说明原因（没有开关时也要讲清楚，别让人以为功能缺失）。
+ * 依据见 docs/PROJECT-STATUS.md「各平台会话归属」。
+ */
+const CHAT_SYNC_NOT_NEEDED: Record<string, string> = {
+  qoder:
+    "换号只切登录态，不动聊天数据：Qoder 的会话索引在本机共享（没有账号字段），各账号看到的是同一份历史",
+  codearts:
+    "换号只切登录态，不动聊天数据：码道的会话按工作区存放、不记账号，各账号共用同一份",
+  minimax:
+    "换号只切登录态，不动聊天数据：MiniMax Code 的会话存在本机（~/.minimax，不按账号隔离），各账号共用同一份历史",
+  miaoshou: "换号只切登录态：本平台没有对话记录，不涉及会话迁移",
+};
+
+/** 与 MiniMax 自动同步的关系说明（开关只在 WorkBuddy / Trae 上渲染）。 */
 const CHAT_SYNC_MINIMAX_NOTE =
-  "MiniMax 不受此开关影响：它的会话存在服务端，客户端登录即自动同步，优先于本地记录";
+  "MiniMax 不受此开关影响：它的会话存在本机且不按账号隔离，换号后看到的是同一份历史";
 
 /**
  * 单个 agent 的面板。
@@ -447,23 +463,32 @@ export default function AgentGroupPanel({
               </p>
             )}
           </section>
-          {schedule.chatSyncSupported && (
+          {(schedule.switchable || schedule.chatSyncSupported) && (
             <section className="agent-settings-section">
               <h3>换号</h3>
-              <div className="chat-sync">
-                <label className="switch">
-                  <input
-                    type="checkbox"
-                    checked={schedule.chatSyncEnabled}
-                    onChange={(e) => onChatSyncChange(provider.id, e.target.checked)}
-                  />
-                  <span>换号同步聊天记录</span>
-                </label>
-                <span className="chat-sync-hint" title={CHAT_SYNC_MINIMAX_NOTE}>
-                  {CHAT_SYNC_HINT[provider.id] ?? "切换客户端账号时保留各账号的本地会话"}
-                  <em className="chat-sync-note"> · {CHAT_SYNC_MINIMAX_NOTE}</em>
-                </span>
-              </div>
+              {schedule.chatSyncSupported ? (
+                <div className="chat-sync">
+                  <label className="switch">
+                    <input
+                      type="checkbox"
+                      checked={schedule.chatSyncEnabled}
+                      onChange={(e) => onChatSyncChange(provider.id, e.target.checked)}
+                    />
+                    <span>换号同步聊天记录</span>
+                  </label>
+                  <span className="chat-sync-hint" title={CHAT_SYNC_MINIMAX_NOTE}>
+                    {CHAT_SYNC_HINT[provider.id] ?? "切换客户端账号时保留各账号的本地会话"}
+                    <em className="chat-sync-note"> · {CHAT_SYNC_MINIMAX_NOTE}</em>
+                  </span>
+                </div>
+              ) : (
+                <div className="chat-sync">
+                  <span className="chat-sync-hint">
+                    {CHAT_SYNC_NOT_NEEDED[provider.id] ??
+                      "换号只切登录态，不动聊天数据：本平台的会话不按账号隔离，不需要迁移"}
+                  </span>
+                </div>
+              )}
             </section>
           )}
         </AgentSettingsDialog>

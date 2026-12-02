@@ -63,14 +63,42 @@
 
 - **一条龙切换**：自动关闭客户端 → 捕获当前登录态 → 多代备份 → 写入目标凭据 → 以目标账号重启，全程不用手动退出。
 - **客户端运行中护栏**：身份探测分 `Same / Other / Unknown` 三态。客户端正在运行且状态未知时**不自动刷新**——宁可这次签到失败，也不把客户端手里的 refresh token 轮换掉导致掉登录。
-- **会话留存（WorkBuddy / Qoder）**：
+- **会话留存（WorkBuddy / Trae CN / Qoder）**：
   - WorkBuddy 在面板里有 **「换号同步聊天记录」** 开关（默认关）：开启后切号会把本地会话带给目标账号，目标账号已有会话只增不删。用 NTFS 目录联接（`mklink /J`）把多个账号的会话目录指到同一物理目录也能正常工作（只拒绝真符号链接）。
+  - Trae CN 同样有这个开关（默认关）：它的会话库是 SQLCipher 加密、按 `project.user_id` 隔离的（切号后旧会话不丢但看不到）。开启后切号会把当前账号名下的本地会话**挂到目标账号**（切回来再挂回去，不复制、不重复）。密钥只存在于运行中的客户端进程内存里，所以**切号时 Trae 要在运行**（工具会在关闭它之前自动扫描并存盘，之后复用）；扫不到密钥时本次只换号、不动会话。SOLO 远程会话的正文在服务端，本地只迁移缓存行。⚠️ Trae 的**本机导入账号不能切号**（导入的只是当前登录的一次性快照，切过去客户端会登录不完整：会话列表空、页面加载失败），请先点「添加账号」走一次浏览器授权。
   - Qoder 的本地会话索引没有账号归属字段，各账号共用；切号只保留、不搬库、不清空。
   - CodeArts（华为码道）的本地会话在 `~/.codearts/kernel/sessions`，按工作区分组、元数据里没有账号字段，各账号共用；切号同样只保留、不搬、不清空。
   - 码道切号写回的是 `secretStorage` 里的 `{session, loginContext}`（PKCE + DPoP），写前自动备份；只有通过「添加账号」授权过的账号可切，本机导入的薄凭据不具备续期材料。
-  - MiniMax 的会话存在服务端，换号后客户端登录即自动拉取，不需要本地处理。
-- **改之前先备份**：WorkBuddy 会话合并、Qoder 旧归档恢复前，都会把数据库与 WAL/SHM 完整备份到独立目录；每次换号的客户端凭据也按「代」留存，可列出、回滚、裁剪。
+  - MiniMax Code 的会话存在**本机**（`~/.minimax/v2/sqlite/runtime-state.sqlite` 的 `local_runtime_sessions`，另有 `~/.minimax/sessions/` 目录），但表结构**没有账号字段**，各账号共用同一份历史，切号不需要迁移。
+  - 一张表看清各平台：**只有 WorkBuddy 与 Trae CN 的会话按账号隔离、需要迁移**；Qoder / CodeArts / MiniMax Code / ZCode 的会话都在本机且不记账号，换号直接可见。详见下表。
+- **改之前先备份**：WorkBuddy 会话合并、Qoder 旧归档恢复前，都会把数据库与 WAL/SHM 完整备份到独立目录；Trae 会话迁移用「原子替换」保证旧库三件套整体移入备份目录、替换失败自动回滚；每次换号的客户端凭据也按「代」留存，可列出、回滚、裁剪。
 - **同步失败不阻塞换号**：结果如实显示在切换提示里；客户端运行中拒绝执行会话修改。
+
+### 换电脑迁移账号
+
+设置 → **账号迁移**：
+
+- **导出账号…**：默认用口令加密（PBKDF2-SHA256 21 万轮 + AES-256-GCM），文件落在 `<数据目录>\exports\`；
+  明文导出需要勾两次确认。也可以勾「兼容 cockpit-tools 格式」，导出对方能直接导入的迁移包。
+- **导入账号…**：先解析预览（谁会进来、谁已存在、谁需重新授权），确认后才写库；导入前自动给账号池留
+  `accounts.json.pre-import-<时间戳>` 快照。默认跳过已存在账号，可勾选覆盖。
+- **凭据端口性**：WorkBuddy / MiniMax Code / Qoder / CodeArts（浏览器授权）/ ZCode / 豆包 / 妙手 的令牌可直接换机使用；
+  **Trae CN 的令牌按设备绑定**，只导出账号身份，导入后需在新机器重新授权；本机导入的「薄凭据」（只有 user_id、
+  没有令牌）同样会被标为需重新授权。
+- 兼容范围：cockpit-tools 迁移包支持 WorkBuddy / MiniMax / Qoder / ZCode / Trae CN 五个平台互通
+  （Trae 因设备绑定不会写入对方包）。方案与格式细节见 `docs/account-transfer.md`。
+
+### 各平台会话归属（换号要不要同步）
+
+| 平台 | 会话存在哪 | 换号后 | 需要同步 | 面板里的开关 |
+|---|---|---|---|---|
+| WorkBuddy | `~/.workbuddy/workbuddy.db`（`sessions.user_id` 过滤） | 新账号看不到旧会话 | **要** | 「换号同步聊天记录」 |
+| Trae CN | 加密库 `database.db`（`chat_session → project.user_id`） | 列表直接空 | **要** | 「换号同步聊天记录」 |
+| Qoder CN | `main.sqlite`，无账号字段 | 照常可见 | 不要（本机共享） | 无，面板里写明原因 |
+| CodeArts（码道） | `~/.codearts/kernel/sessions/`，无账号字段 | 照常可见 | 不要（本机共享） | 无，面板里写明原因 |
+| MiniMax Code | `~/.minimax/v2/sqlite/runtime-state.sqlite`（`local_runtime_sessions`，无账号字段） | 照常可见 | 不要（本机共享） | 无，面板里写明原因 |
+| 豆包 / ZCode | 网页账号态 / 本地工程目录 | — | 不涉及 | 不支持在工具内切号 |
+| 妙手 | 没有对话记录 | — | 不涉及 | 无 |
 
 ### 托盘、后台与提醒
 
@@ -428,6 +456,7 @@ docs/
 ## 致谢
 
 - [Cockpit Tools](https://github.com/jlcodes99/cockpit-tools)
+- [TwinSwitch](https://github.com/bean0283/twin-switch)（MIT）—— Trae 会话库（SQLCipher 4）页级解 / 加密、进程内存扫密钥、原子替换的做法与部分代码（`src-tauri/src/core/trae_db.rs`、`trae_key.rs`）移植自此项目，Copyright (c) 2026 TwinSwitch (bean0283)
 
 ---
 
