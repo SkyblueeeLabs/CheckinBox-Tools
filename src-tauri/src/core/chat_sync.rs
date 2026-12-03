@@ -949,7 +949,14 @@ pub(crate) fn remap_workbuddy_database_user_id(
         return Ok(ChatSyncReport::default());
     }
     let has_deleted_at = columns.iter().any(|column| column == "deleted_at");
-    let active_filter = if has_deleted_at { " AND deleted_at IS NULL" } else { "" };
+    // 活跃（未删除）判定：deleted_at = -1 是老版本数据的"未删除"哨兵，
+    // NULL 也是未删除；正数时间戳才是已删除。只按 IS NULL 过滤会把
+    // -1 的活跃会话/分组永远留在旧账号名下（2026-12-03 真机数据实证）。
+    let active_filter = if has_deleted_at {
+        " AND (deleted_at IS NULL OR deleted_at = -1)".to_string()
+    } else {
+        String::new()
+    };
     let count_sql = format!("SELECT COUNT(*) FROM sessions WHERE user_id != ?1{active_filter}");
     let moved: usize = connection.query_row(&count_sql, [target_uid], |row| row.get(0))?;
     // 分组（spaces）同样带 user_id：只迁会话不迁分组，会话会挂在不属于当前账号的
@@ -970,7 +977,7 @@ pub(crate) fn remap_workbuddy_database_user_id(
             0
         } else {
             if space_cols.iter().any(|column| column == "deleted_at") {
-                space_filter.push_str(" AND deleted_at IS NULL");
+                space_filter.push_str(" AND (deleted_at IS NULL OR deleted_at = -1)");
             }
             let sql = format!("SELECT COUNT(*) FROM spaces WHERE user_id != ?1{space_filter}");
             connection.query_row(&sql, [target_uid], |row| row.get(0))?
@@ -1567,10 +1574,12 @@ mod tests {
                 id TEXT PRIMARY KEY, user_id TEXT, name TEXT,
                 deleted_at INTEGER, updated_at INTEGER
             );
-            INSERT INTO sessions VALUES ('s1', 'uid-a', '会话A', NULL, 'sp1', 100);
+            -- 与真机一致：-1 = 未删除哨兵，NULL 也是未删除，正数时间戳 = 已删除
+            INSERT INTO sessions VALUES ('s1', 'uid-a', '会话A', -1,   'sp1', 100);
             INSERT INTO sessions VALUES ('s2', 'uid-a', '会话B', 1,    'sp1', 100);
             INSERT INTO sessions VALUES ('s3', 'uid-b', '会话C', NULL, NULL,  200);
-            INSERT INTO spaces   VALUES ('sp1', 'uid-a', 'CheckinBox-Tools', NULL, 100);
+            INSERT INTO sessions VALUES ('s4', 'uid-b', '会话D', -1,   NULL,  300);
+            INSERT INTO spaces   VALUES ('sp1', 'uid-a', 'CheckinBox-Tools', -1, 100);
             INSERT INTO spaces   VALUES ('sp2', 'uid-a', '已删分组', 1, 100);
             INSERT INTO spaces   VALUES ('sp3', 'uid-b', '旧账号分组', NULL, 200);
             "#,
@@ -1580,11 +1589,12 @@ mod tests {
         let report = remap_workbuddy_database_user_id(&db, "uid-t", &backup).unwrap();
 
         // 2 条未删会话 + 2 个未删分组（uid-a 的 sp1、uid-b 的 sp3）都归入 uid-t
-        assert_eq!(report.added, 2, "未删会话应全部归入目标账号");
+        assert_eq!(report.added, 3, "未删会话（含 -1 哨兵）应全部归入目标账号");
         let con = Connection::open(&db).unwrap();
         let spaces: String = con
             .query_row(
-                "SELECT group_concat(id || ':' || user_id, ',') FROM spaces WHERE deleted_at IS NULL",
+                "SELECT group_concat(id || ':' || user_id, ',') FROM spaces
+                 WHERE deleted_at = -1 OR deleted_at IS NULL",
                 [],
                 |row| row.get(0),
             )
@@ -1596,12 +1606,13 @@ mod tests {
         assert_eq!(deleted_space, "uid-a", "已删分组保持原归属（与已删会话口径一致）");
         let sessions: String = con
             .query_row(
-                "SELECT group_concat(user_id, ',') FROM sessions WHERE deleted_at IS NULL",
+                "SELECT group_concat(user_id, ',') FROM sessions
+                 WHERE deleted_at = -1 OR deleted_at IS NULL",
                 [],
                 |row| row.get(0),
             )
             .unwrap();
-        assert_eq!(sessions, "uid-t,uid-t");
+        assert_eq!(sessions, "uid-t,uid-t,uid-t", "三条活跃会话（s1/s3/s4，含 -1 哨兵与 NULL）都应归入目标账号；已删的 s2 保持原归属");
     }
 
     use super::*;
