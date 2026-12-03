@@ -80,11 +80,15 @@ fn validate_segment(value: &str, what: &str) -> Result<()> {
 
 /// 操作 id：时间戳 + 进程号，与聊天记录备份同一套命名，目录互不覆盖。
 fn operation_id() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    // 毫秒 + pid 在同一毫秒内会撞（小文件连备几次就能复现），再挂一个进程内自增序号
+    static SEQ: AtomicU64 = AtomicU64::new(0);
     let ts = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis();
-    format!("{ts}-{}", std::process::id())
+    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+    format!("{ts}-{}-{seq}", std::process::id())
 }
 
 /// 备份一次换号前的现场。
@@ -108,8 +112,15 @@ pub fn backup_client_login_in(
     reason: &str,
 ) -> Result<ClientLoginBackup, String> {
     validate_segment(provider, "平台名").map_err(|e| e.to_string())?;
-    let op_id = operation_id();
-    let dir = root.join(&op_id);
+    // 目录已存在说明撞了 id（跨进程 / 时钟回拨）：顺着加后缀，绝不覆盖已有备份
+    let mut op_id = operation_id();
+    let mut dir = root.join(&op_id);
+    let mut attempt = 0;
+    while dir.exists() {
+        attempt += 1;
+        op_id = format!("{}-{attempt}", operation_id());
+        dir = root.join(&op_id);
+    }
     std::fs::create_dir_all(&dir).map_err(|e| format!("创建备份目录失败：{e}"))?;
 
     let mut source_files = Vec::new();

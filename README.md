@@ -427,6 +427,10 @@ npx tsc --noEmit                            # 前端类型检查
 # 列出 / 回滚客户端登录态的多代备份
 .\src-tauri\target\release\CheckinBox.exe --list-client-backups minimax
 .\src-tauri\target\release\CheckinBox.exe --restore-client-backup minimax <操作id>
+
+# 导入换机迁移包（等价于设置 → 账号迁移 → 导入账号），可选 --overwrite / --platform
+.\src-tauri\target\release\CheckinBox.exe --import-accounts <迁移包.json> --password <口令>
+.\src-tauri\target\release\CheckinBox.exe --list-accounts
 ```
 
 > release 版没有控制台：`--import-local` 的结果写到

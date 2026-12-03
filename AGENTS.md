@@ -8,6 +8,11 @@ npm run tauri:build                               # release exe（tauri build --
 npx vitest run                                     # 前端测试
 cd src-tauri && cargo test --lib                   # Rust 测试
 npx tsc --noEmit                                   # 前端类型检查
+
+# 无 GUI 的常用入口（mac 上把 exe 换成 ./target/debug/CheckinBox）
+./target/debug/CheckinBox --selftest                       # 自检：加解密 / 时区 / 各平台发现
+./target/debug/CheckinBox --import-accounts <包> --password <口令>   # 导入迁移包
+./target/debug/CheckinBox --list-accounts                  # 核对账号池
 ```
 
 ## 构建 release：先杀进程，不用问用户

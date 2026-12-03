@@ -187,7 +187,7 @@ pub fn run() {
     });
 
     // ---- 5. 账号池读写 ----
-    println!("\n[5] 账号池读写（DPAPI 加密落盘）");
+    println!("\n[5] 账号池读写（{} 加密落盘）", crypto::backend());
     let mut store = AccountStore::load().unwrap_or_default();
     let before = store.list().len();
     println!("    现有账号 {} 个", before);

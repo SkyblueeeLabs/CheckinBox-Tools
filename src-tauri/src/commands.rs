@@ -4241,6 +4241,82 @@ pub async fn scheduler_loop(app: AppHandle) {
 //   CheckinBox --device-auth qoder
 // ---------------------------------------------------------------------------
 
+/// 命令行导入迁移包（换机时用，不需要开 GUI）。
+///
+/// 与 GUI 的「设置 → 账号迁移 → 导入账号」走同一份 `transfer::import_into`：
+/// 先留 `accounts.json.pre-import-<时间戳>` 快照，再逐条写入；`requires_reauth`
+/// 的条目（Trae 设备绑定 / 薄凭据）只报告、不写库。
+///
+/// 口令来源优先级：`--password` > 环境变量 `CHECKINBOX_TRANSFER_PASSWORD`。
+/// 明文包不需要口令（传 None）。
+pub fn cli_import_accounts(
+    path: &str,
+    password: Option<&str>,
+    overwrite: bool,
+    platform: Option<&str>,
+) -> Result<(), String> {
+    let file = std::path::PathBuf::from(path);
+    let text = std::fs::read_to_string(&file)
+        .map_err(|e| format!("读取 {} 失败：{e}", file.display()))?;
+    let accounts_path = crate::core::paths::accounts_file();
+    let mut store = AccountStore::load().map_err(|e| e.to_string())?;
+    let report = crate::core::transfer::import_into(
+        &mut store,
+        &accounts_path,
+        &text,
+        password,
+        overwrite,
+        platform,
+    )
+    .map_err(|e| e.to_string())?;
+
+    println!("导入完成：新增 {} 条", report.imported);
+    if report.skipped > 0 {
+        println!("已存在跳过：{} 条（要覆盖请加 --overwrite）", report.skipped);
+    }
+    for item in &report.requires_reauth {
+        println!("需重新授权：{item}");
+    }
+    for item in &report.failed {
+        println!("失败：{item}");
+    }
+    for item in &report.warnings {
+        println!("提示：{item}");
+    }
+    if let Some(snapshot) = &report.snapshot {
+        println!("导入前快照：{snapshot}");
+    }
+    println!("账号池：{}", accounts_path.display());
+    if report.imported == 0 && report.skipped == 0 && report.requires_reauth.is_empty() && report.failed.is_empty() {
+        return Err("文件里没有可导入的账号".to_string());
+    }
+    Ok(())
+}
+
+/// 命令行列出账号池（`--list-accounts`）：核对导入结果用，账号 id 打码。
+pub fn cli_list_accounts() -> Result<(), String> {
+    let store = AccountStore::load().map_err(|e| e.to_string())?;
+    let accounts = store.list();
+    if accounts.is_empty() {
+        println!("账号池为空：{}", crate::core::paths::accounts_file().display());
+        return Ok(());
+    }
+    println!("共 {} 个账号（{}）", accounts.len(), crate::core::paths::accounts_file().display());
+    for account in accounts {
+        // 只露头尾，控制台/日志里不留完整 id
+        let chars: Vec<char> = account.id.chars().collect();
+        let masked = if chars.len() > 10 {
+            let head: String = chars[..4].iter().collect();
+            let tail: String = chars[chars.len() - 4..].iter().collect();
+            format!("{head}…{tail}")
+        } else {
+            account.id.clone()
+        };
+        println!("  {:<10} {:<28} {}", account.provider, account.label, masked);
+    }
+    Ok(())
+}
+
 /// 把所有「读本机客户端登录态」的平台账号导入账号池
 /// （MiniMax / Qoder / 妙手 / WorkBuddy / ZCode）。
 pub fn cli_import_local() -> Result<(), String> {

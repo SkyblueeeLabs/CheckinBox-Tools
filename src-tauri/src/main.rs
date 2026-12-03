@@ -37,6 +37,45 @@ fn main() {
         return;
     }
 
+    // 命令行导入迁移包（换机）：--import-accounts <file> [--password <pw>]
+    //                                        [--overwrite] [--platform <provider>]
+    if let Some(pos) = args.iter().position(|a| a == "--import-accounts") {
+        let path = args.get(pos + 1).cloned().unwrap_or_default();
+        if path.is_empty() {
+            eprintln!("用法：--import-accounts <文件> [--password <口令>] [--overwrite] [--platform <provider>]");
+            std::process::exit(1);
+        }
+        let password = args
+            .iter()
+            .position(|a| a == "--password")
+            .and_then(|i| args.get(i + 1))
+            .cloned()
+            .or_else(|| std::env::var("CHECKINBOX_TRANSFER_PASSWORD").ok())
+            .filter(|p| !p.is_empty());
+        let overwrite = args.iter().any(|a| a == "--overwrite");
+        let platform = args
+            .iter()
+            .position(|a| a == "--platform")
+            .and_then(|i| args.get(i + 1))
+            .cloned();
+        if let Err(e) =
+            commands::cli_import_accounts(&path, password.as_deref(), overwrite, platform.as_deref())
+        {
+            eprintln!("失败：{e}");
+            std::process::exit(1);
+        }
+        return;
+    }
+
+    // 命令行列出账号池：核对导入结果
+    if args.iter().any(|a| a == "--list-accounts") {
+        if let Err(e) = commands::cli_list_accounts() {
+            eprintln!("失败：{e}");
+            std::process::exit(1);
+        }
+        return;
+    }
+
     // 命令行版切换客户端账号（会备份原登录态并启动客户端）
     if let Some(pos) = args.iter().position(|a| a == "--switch-client") {
         let provider = args.get(pos + 1).cloned().unwrap_or_default();

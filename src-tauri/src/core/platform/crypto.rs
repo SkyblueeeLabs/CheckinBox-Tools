@@ -112,30 +112,115 @@ mod imp {
     /// 这里只是兜底。
     #[cfg(not(test))]
     fn load_or_create_key() -> Result<[u8; KEY_LEN]> {
-        match get_generic_password(SERVICE, ACCOUNT) {
-            Ok(bytes) if bytes.len() == KEY_LEN => {
-                return Ok(bytes.as_slice().try_into().expect("长度已校验"));
-            }
-            Ok(bytes) => {
-                return Err(anyhow!(
-                    "Keychain 里的 CheckinBox 主密钥长度异常（{} 字节，应为 {KEY_LEN}）：\
-                     请到「钥匙串访问」删除 {SERVICE} / {ACCOUNT} 后重启应用重新生成",
-                    bytes.len()
-                ));
-            }
-            // 条目不存在（或当前进程无权读）都走生成流程；写失败会如实报错
-            Err(_) => {}
+        if let Some(key) = read_key()? {
+            return Ok(key);
         }
-
         let mut key = [0u8; KEY_LEN];
         getrandom::getrandom(&mut key).map_err(|e| anyhow!("取随机数失败：{e}"))?;
-        set_generic_password(SERVICE, ACCOUNT, &key)
-            .map_err(|e| anyhow!("写入 Keychain 主密钥失败：{e}"))?;
+        write_key(&key)?;
+        Ok(read_key()?.unwrap_or(key))
+    }
 
-        match get_generic_password(SERVICE, ACCOUNT) {
-            Ok(bytes) if bytes.len() == KEY_LEN => Ok(bytes.as_slice().try_into().expect("长度已校验")),
-            _ => Ok(key),
+    /// 读 Keychain 里的主密钥；条目不存在 / 当前进程无权读时 `Ok(None)`。
+    ///
+    /// 读写都用 `/usr/bin/security`，保持同一个 keychain 作用域：crate 的
+    /// `get_generic_password` 在新版 macOS 上走的是 data protection keychain，
+    /// 看不到 `security add-generic-password` 写进登录钥匙串的条目 —— 混用会陷入
+    /// 「读到空 → 再建一把 → 还是读到空」的死循环（实测卡死）。
+    ///
+    /// 值在本实现里是 64 位 hex，同时兼容早期直接写 32 字节二进制的形态。
+    #[cfg(not(test))]
+    fn read_key() -> Result<Option<[u8; KEY_LEN]>> {
+        let bytes = match read_raw() {
+            Ok(Some(bytes)) => bytes,
+            Ok(None) => return Ok(None),
+            Err(err) => return Err(err),
+        };
+        if bytes.len() == KEY_LEN {
+            return Ok(Some(bytes.as_slice().try_into().expect("长度已校验")));
         }
+        let text = String::from_utf8(bytes)
+            .map_err(|_| anyhow!("Keychain 里的主密钥既不是 {KEY_LEN} 字节，也不是 hex 文本"))?;
+        let text = text.trim();
+        if text.len() != KEY_LEN * 2 {
+            return Err(anyhow!(
+                "Keychain 里的 CheckinBox 主密钥长度异常（{} 字符）：\
+                 请到「钥匙串访问」删除 {SERVICE} / {ACCOUNT} 后重启应用重新生成",
+                text.len()
+            ));
+        }
+        let mut key = [0u8; KEY_LEN];
+        for (i, slot) in key.iter_mut().enumerate() {
+            *slot = u8::from_str_radix(&text[i * 2..i * 2 + 2], 16)
+                .map_err(|_| anyhow!("Keychain 里的主密钥不是合法 hex"))?;
+        }
+        Ok(Some(key))
+    }
+
+    /// 从钥匙串取出原始值（不确定编码，交给 [`read_key`] 判断形态）。
+    #[cfg(not(test))]
+    fn read_raw() -> Result<Option<Vec<u8>>> {
+        let output = std::process::Command::new("/usr/bin/security")
+            .args(["find-generic-password", "-s", SERVICE, "-a", ACCOUNT, "-w"])
+            .stdin(std::process::Stdio::null())
+            .output();
+        if let Ok(out) = output {
+            if out.status.success() {
+                let mut value = out.stdout;
+                while value.last().is_some_and(|b| *b == b'\n' || *b == b'\r') {
+                    value.pop();
+                }
+                return Ok(Some(value));
+            }
+            // 非零退出 = 条目不存在（未找到）。真出别的错也按「没有」处理：
+            // 调用方会重新创建，创建失败时 write_key 会如实报错。
+            return Ok(None);
+        }
+        // CLI 都起不来（极端情况）：退回 crate，读不到就当没有
+        match get_generic_password(SERVICE, ACCOUNT) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(_) => Ok(None),
+        }
+    }
+
+    /// 写主密钥。
+    ///
+    /// 优先走 `/usr/bin/security` 并带 `-A`（任何应用可访问、不弹授权框）：
+    /// crate 的 `set_generic_password` 把 ACL 绑到**当前二进制**，重新编译后 cdhash
+    /// 变了，系统就当它是「另一个应用」，读旧条目必弹框 —— 未签名的开发版会天天
+    /// 卡在这里（实测：`cargo test` / `--selftest` 直接挂死）。
+    ///
+    /// `-A` 之后的安全级别与 Windows 的 DPAPI 相当：**本机本用户可读，换用户、
+    /// 换机器、只拿到 accounts.json 都解不开**。代价是密钥作为命令行参数传给
+    /// `security`，同一台机器上 `ps` 有毫秒级可见性，且只在首次创建时发生一次。
+    #[cfg(not(test))]
+    fn write_key(key: &[u8; KEY_LEN]) -> Result<()> {
+        let hex: String = key.iter().map(|b| format!("{b:02x}")).collect();
+        let ok = std::process::Command::new("/usr/bin/security")
+            .args([
+                "add-generic-password",
+                "-U",
+                "-A",
+                "-s",
+                SERVICE,
+                "-a",
+                ACCOUNT,
+                "-l",
+                "CheckinBox 凭据主密钥",
+                "-w",
+                &hex,
+            ])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .map(|status| status.success())
+            .unwrap_or(false);
+        if ok {
+            return Ok(());
+        }
+        // 兜底：CLI 不可用时退回 crate（ACL 绑当前二进制，重建后可能要授权一次）
+        set_generic_password(SERVICE, ACCOUNT, hex.as_bytes())
+            .map_err(|e| anyhow!("写入 Keychain 主密钥失败：{e}"))
     }
 
     fn seal(key: &[u8; KEY_LEN], plain: &[u8]) -> Result<Vec<u8>> {
