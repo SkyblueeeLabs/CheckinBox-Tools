@@ -59,4 +59,7 @@
       MiniMax / WorkBuddy / Trae 切号已实测；剩下 MiniMax「领取」、码道换号（需浏览器授权账号）
 - [x] **M3 凭据层**：`platform::crypto` mac 实现完成（Keychain 主密钥 + AES-256-GCM），
       Electron safeStorage 也补齐（`platform::safe_storage`：钥匙串 `<App> Safe Storage` → PBKDF2-SHA1 1003 轮 → AES-128-CBC 固定 IV）
-- [ ] **M4 发版**：CI 出 dmg + 更新 manifest，双平台 tag 一次发布（前置：签名公证决策）
+- [ ] **M4 发版**：CI 出 dmg + 更新 manifest，双平台 tag 一次发布（前置：签名公证决策）。
+      本地已能出未签名包：`npm run dmg:mac` → `target/release/bundle/dmg/CheckinBox_<ver>_<arch>.dmg`。
+      走不通的是 tauri 自带的 dmg 步骤（`bundle_dmg.sh` 在当前 macOS 上因 hdiutil 输出变化失败），
+      所以脚本改成 `.app` 出来后用 `hdiutil create` 压，见 `scripts/build-mac-dmg.sh`

@@ -120,7 +120,7 @@ Trae CN / CodeArts（华为码道）/ Qoder CN（排最后）；需手动领取 
 | 独立 exe / NSIS / MSI 打包 | ✅ | 见 README「快速开始」 |
 | 单元测试 | ✅ Rust **152 passed / 0 failed / 21 ignored**（诊断测试默认跳过）；前端 **159 passed** | `cargo test --lib`、`npx vitest run` |
 | 前端自动化测试 | ✅ 159 个（分组聚合与三区分档 + 账号卡/签到记录渲染/折叠 + 聊天同步开关 + 设置页 tab/折叠/关闭行为/通知开关 + 关闭确认框 + 备份管理 + 到期计算/到期文案/总览到期列表 + Qoder 本地批次 + ZCode 不代领与新用户/周末福利 + 码道福利口径） | `npm test` |
-| CI | ✅ GitHub Actions：`windows` 全量测试 + `macos` 编译检查（mac 任务暂为 `continue-on-error`，M1 绿后转合并门禁） |
+| CI | ✅ GitHub Actions：`windows` 全量测试 + `macos` 编译检查与 `cargo test --lib`（已转为硬门禁，mac 任务不再 `continue-on-error`） |
 
 ---
 

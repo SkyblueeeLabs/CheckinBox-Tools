@@ -50,3 +50,9 @@ jobs:
       - name: cargo check（mac 目标）
         run: cargo check --lib
         working-directory: src-tauri
+      # 只 check 不够：平台分支（`#[cfg(target_os = "macos")]`）在 Windows 上被整段编译掉，
+      # Windows 跑的 `cargo test` 碰不到它们。mac 任务必须真的跑一遍，否则
+      # launcher / crypto / safe_storage 这些 mac 实现的回归在 CI 里是盲区。
+      - name: Rust 测试（mac 实现）
+        run: cargo test --lib
+        working-directory: src-tauri

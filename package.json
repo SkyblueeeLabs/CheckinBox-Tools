@@ -13,6 +13,8 @@
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build --no-bundle --features custom-protocol",
     "tauri:build:installer": "tauri build --features custom-protocol",
+    "tauri:build:mac": "tauri build --features custom-protocol --bundles app --config '{\"bundle\":{\"createUpdaterArtifacts\":false}}'",
+    "dmg:mac": "sh scripts/build-mac-dmg.sh",
     "sync-version": "node scripts/sync-version.mjs"
   },
   "dependencies": {
