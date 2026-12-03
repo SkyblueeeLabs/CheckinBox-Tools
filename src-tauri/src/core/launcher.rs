@@ -98,6 +98,7 @@ fn spec_of(provider: &str) -> Option<ClientSpec> {
 /// App Paths 注册表：安装器会在这里注册 exe 的完整路径。
 ///
 /// 用 `winreg` 直接调 W 版 API，中文路径不会有 `reg query` 的控制台编码问题。
+#[cfg(windows)]
 fn app_paths_lookup(exe_name: &str) -> Option<PathBuf> {
     use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
     use winreg::RegKey;
@@ -114,6 +115,12 @@ fn app_paths_lookup(exe_name: &str) -> Option<PathBuf> {
             }
         }
     }
+    None
+}
+
+/// macOS：没有 App Paths 注册表，走 `/Applications` 扫描（M2 里程碑实现）。
+#[cfg(not(windows))]
+fn app_paths_lookup(_exe_name: &str) -> Option<PathBuf> {
     None
 }
 

@@ -144,6 +144,16 @@ impl Strategy {
 }
 
 /// 同 [`scan_running_client`]，带阶段日志（用于真机排查扫描耗时）。
+/// macOS：SIP 禁止读取其他进程的内存，密钥扫描**永久不支持**。
+/// 走到这里的含义：本地没有存过密钥、且客户端没在 Windows 上扫过 ——
+/// 本次换号只能"只换号、不动会话"。
+#[cfg(not(windows))]
+pub fn scan_running_client_with(_db: &Path, log: &dyn Fn(&str)) -> Result<String> {
+    log("macOS 不支持从客户端进程扫描会话库密钥（SIP 限制），本次只换号、不动会话");
+    Err(anyhow!("macOS 版暂不支持 Trae 会话迁移（SIP 限制）"))
+}
+
+#[cfg(windows)]
 pub fn scan_running_client_with(db: &Path, log: &dyn Fn(&str)) -> Result<String> {
     let page1 = read_page1(db).map_err(|e| anyhow!("读取 {} 首页失败：{e}", db.display()))?;
     let salt_hex = hex_encode(&page1[..SALT_SZ]).into_bytes();
