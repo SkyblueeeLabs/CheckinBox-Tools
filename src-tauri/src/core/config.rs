@@ -329,7 +329,7 @@ pub struct AppConfig {
     /// 「换号同步聊天记录」默认改为开启后的一次性迁移标记。
     ///
     /// 老配置里存的是 `false`（旧默认），但分不清是默认值还是用户主动关的。
-    /// v0.3.0 起统一打开一次并置位，之后用户再关就尊重用户的选择。
+    /// v0.2.7 起统一打开一次并置位，之后用户再关就尊重用户的选择。
     #[serde(default)]
     pub chat_sync_default_on_migrated: bool,
     /// 已经写入过应用内提醒的版本号（每个版本只发一次更新说明）。
@@ -402,7 +402,7 @@ impl AppConfig {
         Ok(config)
     }
 
-    /// 一次性把「换号同步聊天记录」打开（v0.3.0 默认值变更）。
+    /// 一次性把「换号同步聊天记录」打开（v0.2.7 默认值变更）。
     /// 返回是否发生了修改，调用方据此决定要不要落盘。
     pub fn apply_chat_sync_default_on(&mut self) -> bool {
         if self.chat_sync_default_on_migrated {

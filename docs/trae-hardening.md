@@ -262,7 +262,7 @@ cargo test --lib trae
 `project.user_id` 与 `project_kind`），③ SOLO 远程会话在服务端、本地改不了。
 
 CheckinBox 现状（2026-12-02 起）：`core/chat_sync.rs::supports()` 对 `workbuddy | trae` 开放，Trae 切号时按
-「换号同步聊天记录」开关（v0.3.0 起默认开）走 `core/trae_session.rs::sync_on_switch`，实现见 §12。
+「换号同步聊天记录」开关（v0.2.7 起默认开）走 `core/trae_session.rs::sync_on_switch`，实现见 §12。
 （之前：只对 `workbuddy` 开放，Trae 切号只备份 `storage.json`，不迁移会话。）
 
 ## 11. GitHub 方案调研与借鉴评估（2026-12-01）
