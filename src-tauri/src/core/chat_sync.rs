@@ -1984,4 +1984,25 @@ mod tests {
         assert_eq!(op_timestamp_ms("bogus"), 0);
         assert_eq!(op_timestamp_ms(""), 0);
     }
+
+    /// mac 上 Trae 的会话库密钥只存在于客户端进程内存，SIP 禁读 → 永久不支持。
+    /// 切号流程靠这个判断决定「要不要扫密钥」，判错了就会每次切号往流水里记一条
+    /// 假的 failed（2026-12-03 修）。
+    #[test]
+    fn 会话迁移支持判断按平台() {
+        #[cfg(target_os = "macos")]
+        {
+            assert!(!supports("trae"), "macOS 读不到 Trae 会话库密钥，必须判为不支持");
+            assert!(supports("workbuddy"));
+            assert!(supports("qoder"), "Qoder 的库本机共享，mac 照样可用");
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            assert!(supports("trae"));
+            assert!(supports("workbuddy"));
+        }
+        // 没有会话库的平台永远不支持
+        assert!(!supports("miaoshou"));
+        assert!(!supports("doubao"));
+    }
 }

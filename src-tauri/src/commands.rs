@@ -3175,7 +3175,11 @@ async fn switch_account(
 
     // Trae 的会话库密钥只存在于**运行中的客户端进程内存**里，关客户端之前先扫好存盘；
     // 扫不到只记录，不阻断切号（sync 阶段会如实报「没拿到密钥」）。
-    if provider_id == "trae" && chat_sync_enabled {
+    //
+    // 但先问 `chat_sync::supports`：macOS 上这条链路永久不可用（SIP 禁读进程内存），
+    // sync 阶段本来就会整体跳过。这里要是还去扫，每次切号都会往签到流水里记一条
+    // failed，看着像故障 —— 平台不支持就连扫都不扫。
+    if provider_id == "trae" && chat_sync_enabled && crate::core::chat_sync::supports(provider_id) {
         if crate::core::trae_key::prepare_before_close().is_none() {
             let entry = crate::core::logging::LogEntry::new(
                 provider_id,
