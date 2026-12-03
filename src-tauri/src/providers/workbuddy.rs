@@ -1569,8 +1569,16 @@ mod tests {
         assert_eq!(package_refresh_ms(&acc), 1795654809000);
 
         // 探针实测：CycleResetTime=null，CycleEndTime 与 DeductionEndTime 同一时刻
+        // 注意：CycleEndTime 字符串按「本地时区」解析（生产语义），期望值不能用固定
+        // 毫秒数硬编码，否则在 UTC 时区的 CI 上必挂（差 8 小时）。
+        let end_ms = chrono::NaiveDateTime::parse_from_str("2026-11-26 09:00:09", "%Y-%m-%d %H:%M:%S")
+            .unwrap()
+            .and_local_timezone(chrono::Local)
+            .single()
+            .map(|d| d.timestamp_millis())
+            .unwrap_or(0);
         let acc = json!({"CycleResetTime": null, "CycleEndTime": "2026-11-26 09:00:09", "DeductionEndTime": 1795654809000i64});
-        assert_eq!(package_refresh_ms(&acc), 1795654809000 + 1000);
+        assert_eq!(package_refresh_ms(&acc), end_ms + 1000);
 
         assert_eq!(package_refresh_ms(&json!({})), 0);
     }
