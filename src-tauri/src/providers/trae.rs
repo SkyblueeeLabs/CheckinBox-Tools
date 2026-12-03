@@ -1538,9 +1538,9 @@ fn read_usertag_map(storage: &Value) -> serde_json::Map<String, Value> {
 }
 
 fn read_local_auth() -> Option<LocalAuth> {
-    let appdata = std::env::var_os("APPDATA")?;
+    let root = crate::core::platform::appdata::roaming()?;
     for dir in APP_DIRS {
-        let app_dir = PathBuf::from(&appdata).join(dir);
+        let app_dir = root.join(dir);
         if let Some(local) = read_local_auth_in(&app_dir) {
             return Some(local);
         }

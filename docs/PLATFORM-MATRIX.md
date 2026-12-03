@@ -28,7 +28,7 @@
 | 找客户端 | 注册表 App Paths（`winreg`） | ✅ 扫 `/Applications`、`~/Applications` 的 `.app`，返回应用包路径 |
 | 客户端进程检测 | `Toolhelp32`（`core/launcher.rs`） | ✅ `pgrep -fl` 按命令行里的 `.app` 路径匹配（Trae / WorkBuddy 包内可执行文件都叫 `Electron`，只能这样区分） |
 | 打开 / 关闭客户端 | `explorer.exe` / `taskkill` | ✅ `open <app>` / `SIGTERM`→`SIGKILL`（AppleScript `quit` 会等应用回话，客户端弹确认框就挂死，已弃用） |
-| 换号写入客户端登录态 | 各平台凭据格式 | ⚠️ 只放行 MiniMax / 妙手（明文 JSON、`~` 路径）；其余待 safeStorage 适配 |
+| 换号写入客户端登录态 | 各平台凭据格式 | ⚠️ 放行 MiniMax / 妙手 / **Trae**（storage.json 自有 tc 加密，格式与 Windows 一致，2026-12-03 实测切号成功）；WorkBuddy / Qoder / 码道待 safeStorage 适配 |
 | Trae 会话库密钥扫描 | 进程内存扫描（`core/trae_key.rs`） | ❌ **永久不支持**：SIP 禁止扫进程内存 |
 
 ## 各平台业务功能
@@ -41,7 +41,7 @@
 | WorkBuddy（签到/切号/会话迁移） | ✅ | ⚠️ 只读可用 | 账号池凭据能查签到状态与额度；**换号/本机导入**依赖 safeStorage（mac 在 Keychain，未适配），会话迁移逻辑跨平台 |
 | Qoder CN | ✅ | ⚠️ 只读可用 | 额度可读；签到活动当天未下发、换号依赖 `auth.v1.dat` safeStorage（未适配） |
 | CodeArts（码道） | ✅ | ❌ | 路径已改走 `platform::appdata`（`~/Library/Application Support/codearts`），但客户端在 mac 上还没登录过，`secretStorage` 不存在 |
-| Trae CN | ✅ 签到/切号/迁移 | ❌ | 迁移包里的令牌按设备绑定，只能重授权；会话迁移**永久不支持**（SIP） |
+| Trae CN | ✅ 签到/切号/迁移 | ⚠️ 签到/切号已实测 | 本机导入按 `~/Library/Application Support/Trae CN` 读 storage.json；切号写入同一格式（写前按代备份）；**会话迁移永久不支持**（SIP 禁读进程内存），切号时自动跳过 |
 | 豆包 | ✅ 导入/状态 | ⚠️ 只读可用 | 路径改走 `platform::appdata::local()`；状态与额度已实测，代签本来就不做 |
 
 ## 已知问题（跨平台共性，与 mac 无关）

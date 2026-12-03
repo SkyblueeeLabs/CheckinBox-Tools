@@ -85,7 +85,9 @@ pub fn is_switchable(provider: &str) -> bool {
     // 其余平台在 mac 上提供「打开客户端」，由用户在客户端里登录/切换。
     #[cfg(target_os = "macos")]
     {
-        return matches!(provider, "minimax" | "miaoshou");
+        // Trae 的登录态在 storage.json（自有 tc 加密 + 设备密钥同文件），
+        // 格式与 Windows 一致，写入链路跨平台可用；会话迁移在 mac 上自动跳过。
+        return matches!(provider, "minimax" | "miaoshou" | "trae");
     }
     #[cfg(not(target_os = "macos"))]
     matches!(
@@ -174,22 +176,29 @@ pub fn finish_switch(
     // 会被它的退出回写覆盖，直接拒绝
     ensure_client_stopped(provider)?;
 
-    let chat_target_id = match provider {
-        // 旧版导入的池内 ID 可能是 token 指纹，WorkBuddy 的聊天只认客户端 UID。
-        "workbuddy" => cred["uid"]
-            .as_str()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .ok_or_else(|| anyhow!("账号凭据里没有 uid，无法写入 WorkBuddy 登录态"))?,
-        // Trae 的池内 ID 是 uid 的哈希；会话库只认 **IDE uid**（`project.user_id`），
-        // 而 OAuth 凭据里的 user_id 是融合后的业务 uid —— 优先用预检阶段解析出的 ide_user_id。
-        "trae" => cred["ide_user_id"]
-            .as_str()
-            .or_else(|| cred["user_id"].as_str())
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .ok_or_else(|| anyhow!("Trae 账号凭据里没有 user_id，无法迁移会话"))?,
-        _ => account_id,
+    // 只有真要迁移会话时才需要 uid：mac 上 Trae 不支持会话迁移（SIP 禁读进程内存），
+    // 不该因为凭据里缺 user_id 把换号本身拦下来。
+    let chat_wanted = chat_sync_enabled && chat_sync::supports(provider);
+    let chat_target_id: &str = if !chat_wanted {
+        account_id
+    } else {
+        match provider {
+            // 旧版导入的池内 ID 可能是 token 指纹，WorkBuddy 的聊天只认客户端 UID。
+            "workbuddy" => cred["uid"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| anyhow!("账号凭据里没有 uid，无法写入 WorkBuddy 登录态"))?,
+            // Trae 的池内 ID 是 uid 的哈希；会话库只认 **IDE uid**（`project.user_id`），
+            // 而 OAuth 凭据里的 user_id 是融合后的业务 uid —— 优先用预检阶段解析出的 ide_user_id。
+            "trae" => cred["ide_user_id"]
+                .as_str()
+                .or_else(|| cred["user_id"].as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| anyhow!("Trae 账号凭据里没有 user_id，无法迁移会话"))?,
+            _ => account_id,
+        }
     };
 
     // 来源账号必须在覆盖凭据**之前**识别（写完凭据文件，detect 读到的就是
@@ -562,7 +571,9 @@ pub(crate) fn minimax_switch_path(cred: &Value) -> Result<PathBuf> {
         .map(PathBuf::from)
         .filter(|path| path.is_file())
         .or_else(minimax_auth_file)
-        .ok_or_else(|| anyhow!("没找到 MiniMax Code 的登录态文件，请先启动客户端"))
+        .ok_or_else(|| {
+            anyhow!("没找到 MiniMax Code 的登录态文件：客户端还没登录过。先在客户端里登录一个账号，再回来切换")
+        })
 }
 
 // ---------------------------------------------------------------------------

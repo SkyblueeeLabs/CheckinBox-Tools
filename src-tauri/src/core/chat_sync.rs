@@ -62,6 +62,13 @@ pub struct ChatSyncReport {
 /// Qoder 的本地会话库本来就是跨账号共享；MiniMax 的会话由服务端同步。
 /// Trae CN 的会话库按 `project.user_id` 隔离且加密，迁移在 `core/trae_session.rs`。
 pub fn supports(provider: &str) -> bool {
+    // Trae 的会话库是 SQLCipher，密钥只存在于客户端进程内存里 —— macOS 的 SIP
+    // 禁止读别的进程内存，这条链路在 mac 上永久不可用（换号本身照常）。
+    #[cfg(target_os = "macos")]
+    {
+        return provider == "workbuddy";
+    }
+    #[cfg(not(target_os = "macos"))]
     matches!(provider, "workbuddy" | "trae")
 }
 
