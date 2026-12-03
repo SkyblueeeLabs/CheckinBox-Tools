@@ -3943,8 +3943,8 @@ button:disabled {
   color: var(--blue);
   background: color-mix(in srgb, var(--blue) 7%, var(--surface));
   border: 1px solid color-mix(in srgb, var(--blue) 22%, var(--line));
-  padding: 3px 9px;
-  border-radius: var(--r-md);
+  padding: 3px 10px;
+  border-radius: 999px;
   text-decoration: none;
   cursor: pointer;
   z-index: 1;
