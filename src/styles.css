@@ -3889,3 +3889,37 @@ button:disabled {
   gap: 8px;
   margin-top: 6px;
 }
+
+/* ---------- 设置：说明块（跨两列） ---------- */
+.set-block.wide {
+  grid-column: 1 / -1;
+}
+.about-cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 14px 22px;
+}
+.about-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.about-title {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--text);
+}
+.about-warn {
+  margin: 2px 0 0;
+  padding: 9px 12px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--warn-text, #7c2d12);
+  background: var(--warn-bg, #fff7ed);
+  border: 1px solid var(--warn-line, #fed7aa);
+  border-radius: var(--r-md);
+}
+.set-block.wide .set-list {
+  margin: 0;
+}

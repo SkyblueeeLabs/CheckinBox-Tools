@@ -28,6 +28,7 @@ function SetBlock({
   title,
   meta,
   action,
+  wide,
   open,
   onToggle,
   children,
@@ -35,12 +36,14 @@ function SetBlock({
   title: string;
   meta?: string;
   action?: ReactNode;
+  /** 占满整行（说明这类长文本块用） */
+  wide?: boolean;
   open: boolean;
   onToggle: () => void;
   children: ReactNode;
 }) {
   return (
-    <div className={`set-block ${open ? "open" : ""}`}>
+    <div className={`set-block ${open ? "open" : ""} ${wide ? "wide" : ""}`.trim()}>
       <div className="set-block-head">
         <button
           type="button"
@@ -151,7 +154,8 @@ export default function SettingsPanel({
   /** 设置页分 tab：「常规」放同步/调度/数据说明，「历史备份」放换号聊天记录的备份管理。 */
   const [tab, setTab] = useState<"general" | "backups">("general");
   /** 展开的卡片（默认全收起）。允许多张同时展开。 */
-  const [openBlocks, setOpenBlocks] = useState<Set<string>>(() => new Set());
+  // 「说明」默认展开：里面是使用边界与风险声明，第一次打开设置就该看到
+  const [openBlocks, setOpenBlocks] = useState<Set<string>>(() => new Set(["about"]));
   const toggleBlock = (id: string) =>
     setOpenBlocks((prev) => {
       const next = new Set(prev);
@@ -688,16 +692,44 @@ export default function SettingsPanel({
           </div>
         </SetBlock>
 
-        {/* ---------- 说明 ---------- */}
+        {/* ---------- 说明（占满整行：使用边界 / 风险 / 分区口径） ---------- */}
         <SetBlock
           title="说明"
+          meta="使用边界 · 风险 · 分区口径"
+          wide
           open={openBlocks.has("about")}
           onToggle={() => toggleBlock("about")}
         >
-          <p className="set-hint">
-            本工具调用的是各客户端的非公开内部接口，仅用于把自己的多个账号聚合到一处管理，
-            请遵守各平台的服务条款。接口随时可能变更，变更后这里的显示可能不准确。
+          <div className="about-cols">
+            <div className="about-col">
+              <h4 className="about-title">这是什么</h4>
+              <ul className="set-list">
+                <li>一个<b>本地</b> Windows 桌面工具：账号、凭据、聊天归档都只存在你自己的电脑上。</li>
+                <li>只操作<b>你自己已登录</b>的账号，把每日领取、额度查询、多账号切换收进一个窗口。</li>
+                <li>相当于替你在各平台的官方客户端上点「领取」，帮你把多个账号的进度对齐。</li>
+                <li>调用的是各客户端的内部接口（非公开 OpenAPI），因此接口变更后功能可能失效。</li>
+              </ul>
+            </div>
+            <div className="about-col">
+              <h4 className="about-title">这不是什么</h4>
+              <ul className="set-list">
+                <li>
+                  <b>不是反向代理</b>：不监听任何端口，不对外提供 API，不转发模型请求。
+                </li>
+                <li><b>不共享、不代领、不转售</b>账号或积分；账号只属于你自己。</li>
+                <li>不修改客户端程序本体（只写登录态、清理多余设备键，且写入前一律备份）。</li>
+                <li>不是官方产品，与各平台没有合作关系。</li>
+              </ul>
+            </div>
+          </div>
+
+          <p className="about-warn">
+            风险提示：本工具使用非公开内部接口，<b>可能违反各平台服务条款</b>；多账号签到（含为每个
+            Trae 账号分配独立签到设备号）属于规避单设备限制的行为，存在被限制或封号的风险。
+            请只添加你自己真实持有的账号，并自行承担使用后果。导出的迁移文件里是可直接登录的凭据
+            （加密包需口令，兼容格式为明文），不要发给他人、用完及时删除。
           </p>
+
           <p className="set-hint">
             平台按「每天能不能自动领」分三区，可在侧栏拖到别的区，或在平台「设置 → 自动化」里改：
           </p>
