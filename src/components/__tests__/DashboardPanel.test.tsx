@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import DashboardPanel from "../DashboardPanel";
 import { buildGroups } from "../../lib/groups";
+import { api } from "../../lib/api";
 import type { AccountView, Overview } from "../../lib/types";
 
 const DAY = 86_400_000;
@@ -131,6 +132,25 @@ describe("DashboardPanel（7 天内到期）", () => {
     expect(titles).toEqual(["自动签到", "需手动领取", "仅查看额度"]);
     // 无每日福利的平台也上首页，状态如实写「仅查看额度」
     expect(screen.getAllByText("仅查看额度").length).toBeGreaterThan(0);
+  });
+
+  it("agent 卡片带官网角标：href 指向官方地址，点击走系统浏览器而非页面跳转", () => {
+    const openExternal = vi.spyOn(api, "openExternal").mockResolvedValue(undefined);
+    render(
+      <DashboardPanel
+        overview={overview}
+        groups={buildGroups(overview)}
+        visibility={{}}
+        onOpenAgent={vi.fn()}
+      />
+    );
+    const link = document.querySelector<HTMLAnchorElement>(".dash-agent-site")!;
+    expect(link).not.toBeNull();
+    expect(link.textContent).toContain("官网");
+    expect(link.getAttribute("href")).toBe("https://qoder.com.cn");
+    link.click();
+    expect(openExternal).toHaveBeenCalledWith("https://qoder.com.cn");
+    openExternal.mockRestore();
   });
 
   it("agent 卡片展示福利画像：每日数量 / 自动或手动 / 时间窗", () => {

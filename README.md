@@ -135,6 +135,17 @@
 
 ## 支持的平台
 
+> 官方客户端下载入口（需装客户端或浏览器授权的平台从这里下载）：
+> WorkBuddy <https://www.workbuddy.cn/> ·
+> MiniMax Code <https://code.minimax.cn/about> ·
+> Trae CN <https://www.trae.cn/ide> ·
+> Qoder CN <https://qoder.com.cn> ·
+> CodeArts（华为码道）<https://codearts.huaweicloud.com/> ·
+> 豆包 <https://www.doubao.com/download/desktop> ·
+> ZCode <https://zcode.z.ai/> ·
+> 妙手（美团 CatPaw）<https://catpaw.meituan.com>
+
+
 侧栏与首页都按「**能不能自动领**」分成三区。拖拽侧栏里的平台就能换区，也可以在平台「设置 → 自动化」里三选一，自动签到会跟着改。
 
 ### 自动签到（工具自己领）

@@ -3923,3 +3923,37 @@ button:disabled {
 .set-block.wide .set-list {
   margin: 0;
 }
+
+/* ---------- 首页卡片：官网角标 ---------- */
+.dash-agent-wrap {
+  position: relative;
+  min-width: 0;
+}
+.dash-agent-wrap .dash-agent {
+  width: 100%;
+  height: 100%;
+}
+.dash-agent-site {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  flex: none;
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--text-2);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  padding: 3px 8px;
+  border-radius: var(--r-md);
+  text-decoration: none;
+  cursor: pointer;
+  z-index: 1;
+  transition: color 0.12s, border-color 0.12s;
+}
+.dash-agent-site:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.dash-agent-wrap .dash-agent-head {
+  padding-right: 64px;
+}
