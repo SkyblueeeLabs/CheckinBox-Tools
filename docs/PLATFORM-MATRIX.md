@@ -11,16 +11,20 @@
 | 账号池 / 调度器 / 积分流水 | ✅ | ✅ | 纯逻辑，无平台分支 |
 | 换电脑迁移（导出/导入） | ✅ | ✅ | `core/transfer.rs` 只依赖文件系统与加密原语 |
 | 托盘 / 单实例 | ✅ | ✅ | Tauri 插件自带 mac 支持 |
+| 系统时区 → IANA | ✅ 注册表 + 映射表 | ✅ `/etc/localtime` | `core/platform/timezone.rs`；两边都在，取不到才回落 `Asia/Shanghai` |
 | 开机自启 | ✅ 注册表 | 🔜 LaunchAgent | `tauri-plugin-autostart` 自带 mac 实现，待验证 |
 | 应用内自动更新 | ✅ | 🔜 | Tauri updater 支持 mac，但分发必须签名+公证 |
 | 分发签名 | 未签名可用 | ❌ 待办 | mac 陌生用户安装必须 Apple Developer（$99/年）+ notarize |
 
-## 平台依赖层（`core/platform/` 待建）
+## 平台依赖层（`core/platform/`）
+
+平台分支只允许写在这里。已建：`crypto`（凭据加密）、`timezone`（系统时区）。
 
 | 能力 | Windows 实现 | macOS 实现 |
 |---|---|---|
-| 凭据加密 | DPAPI（`core/dpapi.rs`） | ❌ Keychain（Electron safeStorage 的密钥也在 Keychain） |
-| 找客户端 exe | 注册表 App Paths（`winreg`） | ❌ 扫 `/Applications` |
+| 账号池凭据加密 | ✅ DPAPI（`core/dpapi.rs`，`platform::crypto` 转发） | ✅ Keychain 主密钥 + AES-256-GCM（`com.skyblueee.checkinbox` / `credential-master-key`） |
+| 客户端登录态解密（Electron safeStorage） | ✅ DPAPI 解 `Local State` 的 `encrypted_key` | ❌ 待做：mac 的 safeStorage 密钥在 Keychain 条目 `<App> Safe Storage`，派生算法是 PBKDF2-SHA1 1003 轮 + AES-128-CBC |
+| 找客户端 exe | 注册表 App Paths（`winreg`） | ❌ 扫 `/Applications`（`core/launcher.rs` 仍是空桩） |
 | 客户端进程检测 | `Toolhelp32`（`core/launcher.rs`） | ❌ 待实现（可用 `pgrep`/sysinfo） |
 | Trae 会话库密钥扫描 | 进程内存扫描（`core/trae_key.rs`） | ❌ **永久不支持**：SIP 禁止扫进程内存 |
 
@@ -46,7 +50,10 @@
 
 ## 里程碑
 
-- [ ] **M1 编译通过**：`feat/macos` 分支在 CI macos runner 上 `cargo check --lib` 绿
+- [x] **M1 编译通过**：`feat/macos` 在 CI macos runner 上 `cargo check --lib` 绿；
+  2026-12-03 本地 arm64 复验：`cargo check`（lib + bin）零告警、`cargo test --lib` **193 passed / 0 failed**
 - [ ] **M2 P0 三平台**：MiniMax / ZCode / 妙手 在 mac 真机完成导入 + 签到 + 额度
-- [ ] **M3 凭据层**：`PlatformCrypto` mac 实现（Keychain），WorkBuddy 导入签到可用
+      （前置：`platform::client` 客户端定位与进程检测，现在 `core/launcher.rs` 里还是空桩）
+- [x] **M3 凭据层（账号池）**：`platform::crypto` mac 实现完成（Keychain 主密钥 + AES-256-GCM），
+      账号池能落盘；**仍缺**客户端登录态解密（Electron safeStorage 在 mac 的 Keychain 条目）
 - [ ] **M4 发版**：CI 出 dmg + 更新 manifest，双平台 tag 一次发布（前置：签名公证决策）

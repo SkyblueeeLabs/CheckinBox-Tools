@@ -41,8 +41,6 @@ jobs:
     name: macOS（编译检查）
     runs-on: macos-latest
     timeout-minutes: 30
-    # M1 起步阶段：先让编译问题"可见"，绿了之后去掉 continue-on-error 变成合并门禁
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

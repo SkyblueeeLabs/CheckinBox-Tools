@@ -3,7 +3,7 @@
 > 这份文档面向**接手这个项目的人或 AI**。目标是：读完它 + `README.md`，就能在没有
 > 原作者在场的情况下继续开发、排查、发布。
 >
-> 最后更新：2026-12-03 · 版本 `0.2.7` · 分支 `master`
+> 最后更新：2026-12-03 · 版本 `0.2.7` · 主线 `master`（macOS 适配在 `feat/macos`）
 
 ---
 
@@ -15,7 +15,7 @@
   CodeArts（华为码道）、Qoder CN（排在自动签到区最后，免费老用户已停发但新注册 / 付费
   用户每日可领）；需手动领取（只展示 + 提醒）：豆包、ZCode；仅查看额度：妙手。
   账号接入 / 签到 / 积分 / 趋势 / 流水全部打通，能出独立 exe 和 NSIS/MSI 安装包。
-- **0.2.7（2026-12-03，待发版）**：Trae CN 换号**保留聊天记录**（默认开启）、**换电脑迁移账号**
+- **0.2.7（2026-12-03，已打 tag `v0.2.7`）**：Trae CN 换号**保留聊天记录**（默认开启）、**换电脑迁移账号**
   （加密导出 / 预览导入 / cockpit 兼容包）；修复 Trae 切号未登录、会话不可见、账号重复与导出丢 uid；
   账号池写入加三道保护；设置「说明」重写。
 - **0.2.6（2026-11-30，已发布）**：CodeArts（华为码道）支持**浏览器授权多账号**与
@@ -37,7 +37,8 @@
   设备授权导入锚定登录态路径；人工回归全项通过。设计与实施记录见 `docs/minimax-hardening/`。
 - **最大不确定性**：所有接口都是**客户端内部非公开接口**，没有文档、没有契约、随时可能变。
   代码里每处协议都写了实测结论，改之前先读注释。
-- **最需要注意的约束**：这是**纯 Windows** 项目（凭据用 DPAPI 加密），不要指望在 mac/linux 上跑。
+- **最需要注意的约束**：`master` 仍是**纯 Windows** 项目（凭据用 DPAPI 加密）；macOS 适配在
+  `feat/macos` 分支推进，进度以 `docs/PLATFORM-MATRIX.md` 为准，合并前不得影响 Windows 发版。
 - **数据目录**：2026-10-29 起为 `%APPDATA%\CheckinBox\`，旧目录 `AgentCheckinTools`
   首次启动时自动复制迁移（见 §5 / §7）。
 
@@ -117,9 +118,9 @@ Trae CN / CodeArts（华为码道）/ Qoder CN（排最后）；需手动领取 
 | 签到记录 id 副名字 + 每 agent 打码开关 + 按 id 解析当前名字 | ✅ 有前端测试 | `LogPanel.tsx`、`lib/mask.ts` |
 | 命令行入口（`--selftest` / `--import-local` / `--device-auth` / `--switch-client`） | ✅ | `main.rs` |
 | 独立 exe / NSIS / MSI 打包 | ✅ | 见 README「快速开始」 |
-| 单元测试 | ✅ Rust **152 passed / 0 failed / 21 ignored**（诊断测试默认跳过）；前端 **155 passed** | `cargo test --lib`、`npx vitest run` |
-| 前端自动化测试 | ✅ 155 个（分组聚合与三区分档 + 账号卡/签到记录渲染/折叠 + 聊天同步开关 + 设置页 tab/折叠/关闭行为/通知开关 + 关闭确认框 + 备份管理 + 到期计算/到期文案/总览到期列表 + Qoder 本地批次 + ZCode 不代领与新用户/周末福利 + 码道福利口径） | `npm test` |
-| CI | ❌ 无 | — |
+| 单元测试 | ✅ Rust **152 passed / 0 failed / 21 ignored**（诊断测试默认跳过）；前端 **159 passed** | `cargo test --lib`、`npx vitest run` |
+| 前端自动化测试 | ✅ 159 个（分组聚合与三区分档 + 账号卡/签到记录渲染/折叠 + 聊天同步开关 + 设置页 tab/折叠/关闭行为/通知开关 + 关闭确认框 + 备份管理 + 到期计算/到期文案/总览到期列表 + Qoder 本地批次 + ZCode 不代领与新用户/周末福利 + 码道福利口径） | `npm test` |
+| CI | ✅ GitHub Actions：`windows` 全量测试 + `macos` 编译检查（mac 任务暂为 `continue-on-error`，M1 绿后转合并门禁） |
 
 ---
 
@@ -531,7 +532,7 @@ refreshTokenExpiresAt, user:{id,name,email,phone,avatarUrl}, authenticationConte
 7. **数据目录迁移只做一次**：仅当 `%APPDATA%\CheckinBox\` 不存在且旧目录存在时复制；
    迁移后又运行旧版本往旧目录写，新目录不会二次同步（数据不丢，手动复制即可）。
    确认新目录数据正常后，旧目录 `AgentCheckinTools` 可手动删除。
-8. 没有 CI。Rust 152 个单测 + 前端 155 个测试都只能本地跑。
+8. CI 已有（`.github/workflows/ci.yml`）：Windows 全量、macOS 编译检查。Rust 单测仍只能在 Windows 上全跑。
 9. **积分到期时间不是所有平台都有**（2026-10-29 真机核对）：
    - MiniMax：每个批次都有 `expire_at_ms`，最准；
    - WorkBuddy：取 `PackageEndTime`（`CycleEndTime` 在纯积分包上常为 0）；

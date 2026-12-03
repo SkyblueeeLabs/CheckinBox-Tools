@@ -46,6 +46,37 @@ tasklist //FI "IMAGENAME eq CheckinBox.exe"   # 确认杀干净
 - **禁止在业务代码里散落 `#[cfg(windows)]`**：平台分支只允许出现在
   `src-tauri/src/core/platform/` 与 provider 内部的平台子模块里。
 
+### 平台层现状（`src-tauri/src/core/platform/`）
+
+平台分支的**唯一合法落点**。目前收进来的能力：
+
+| 模块 | 提供 | Windows | macOS |
+|---|---|---|---|
+| `platform::crypto` | `protect` / `unprotect` / `backend` | DPAPI（`core/dpapi.rs`） | Keychain 主密钥 + AES-256-GCM（密文前缀 `MC1`） |
+| `platform::timezone` | `hint()` 系统时区 → IANA | 注册表 + 映射表 | `/etc/localtime` 符号链接 |
+
+**新代码一律调 `platform::*`，不要再直接调 `core::dpapi`**（`dpapi` 现在只是 Windows 实现细节，
+`core/os_crypt.rs` 里那一处是唯一例外：它解的是 Chromium 自己的 DPAPI blob）。
+
+**还散落在业务文件里的 cfg**（M2 待收口，改到这些文件时顺手处理，别新增）：
+
+- `core/launcher.rs` —— 客户端 exe 定位、Toolhelp32 进程检测
+- `core/wb_session.rs` —— WorkBuddy 登录态解密（借客户端 exe 跑 Electron 脚本）
+- `core/chat_sync.rs` —— junction / 符号链接判定
+- `core/trae_key.rs` —— 进程内存扫密钥（mac 永久不支持，桩函数已在）
+
+### 本机 mac 开发环境（不走系统代理）
+
+rustup 官方源在国内实测约 50 KB/s，装一次要半小时以上。装工具链用 USTC 镜像：
+
+```bash
+export RUSTUP_DIST_SERVER=https://mirrors.ustc.edu.cn/rust-static
+export RUSTUP_UPDATE_ROOT=https://mirrors.ustc.edu.cn/rust-static/rustup
+sh rustup-init.sh -y --default-toolchain stable --profile minimal --no-modify-path
+```
+
+`--no-modify-path` 意味着 PATH 要自己加：`export PATH="$HOME/.cargo/bin:$PATH"`。
+
 ### 平台差异的三个已知事实
 
 1. 凭据加密：Windows 用 DPAPI，macOS 用 Keychain（Electron safeStorage 的密钥也在 Keychain）；
