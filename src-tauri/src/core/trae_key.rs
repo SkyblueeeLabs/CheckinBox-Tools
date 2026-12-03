@@ -20,7 +20,9 @@
 use anyhow::{anyhow, Context, Result};
 use std::path::{Path, PathBuf};
 
-use super::trae_db::{read_page1, verify_page1_hmac, SALT_SZ};
+use super::trae_db::{read_page1, verify_page1_hmac};
+#[cfg(any(windows, test))]
+use super::trae_db::SALT_SZ;
 
 /// 本机会话库路径：`%APPDATA%\Trae CN\ModularData\ai-agent\database.db`。
 pub fn database_path() -> Option<PathBuf> {
@@ -37,30 +39,33 @@ fn key_file() -> PathBuf {
     crate::core::paths::data_dir().join("trae_session_key.bin")
 }
 
-/// 读取已存盘（DPAPI）的密钥。
+/// 读取已存盘的密钥（平台加密：Windows DPAPI / macOS Keychain）。
 pub fn load_saved_key() -> Option<String> {
     let cipher = std::fs::read(key_file()).ok()?;
-    let plain = crate::core::dpapi::unprotect(&cipher).ok()?;
+    let plain = crate::core::platform::crypto::unprotect(&cipher).ok()?;
     let s = String::from_utf8(plain).ok()?;
     s.trim().len().eq(&64).then(|| s.trim().to_string())
 }
 
-/// 用 DPAPI 存盘密钥（当前 Windows 用户可解）。
+/// 存盘密钥（平台加密，只有本机本用户可解）。
 pub fn save_key(key_hex: &str) -> Result<()> {
-    let cipher = crate::core::dpapi::protect(key_hex.trim().as_bytes())?;
+    let cipher = crate::core::platform::crypto::protect(key_hex.trim().as_bytes())?;
     crate::core::paths::atomic_write(&key_file(), &cipher)
         .context("写入 Trae 会话库密钥文件失败")
 }
 
+#[cfg(any(windows, test))]
 fn is_hex_char(b: u8) -> bool {
     b.is_ascii_hexdigit()
 }
 
+#[cfg(any(windows, test))]
 fn hex_encode(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
 /// 在内存块里找密钥候选并验证。`brute = true` 时退化为每个 64 位 hex 窗口都校验。
+#[cfg(any(windows, test))]
 fn scan_region(data: &[u8], salt_hex: &[u8], page1: &[u8], brute: bool) -> Option<String> {
     let n = data.len();
     if n < 64 {
@@ -91,6 +96,7 @@ fn scan_region(data: &[u8], salt_hex: &[u8], page1: &[u8], brute: bool) -> Optio
 
 /// 找 SQLCipher 的 hex 密钥字面量 `x'<64hex>'`（客户端以 `"x'<key>'"` 形式传 PRAGMA key，
 /// 本机实测密钥后**不**紧跟库盐，盐预筛命中不了，但这个形态非常稳定）。
+#[cfg(any(windows, test))]
 fn scan_region_xliteral(data: &[u8], page1: &[u8]) -> Option<String> {
     let n = data.len();
     if n < 67 {
@@ -123,6 +129,7 @@ pub fn scan_running_client(db: &Path) -> Result<String> {
     scan_running_client_with(db, &|_| {})
 }
 
+#[cfg(any(windows, test))]
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Strategy {
     /// `x'<key>'` 字面量：本机版本的真实形态，最快。
@@ -133,6 +140,7 @@ enum Strategy {
     Brute,
 }
 
+#[cfg(any(windows, test))]
 impl Strategy {
     fn label(self) -> &'static str {
         match self {
@@ -377,9 +385,9 @@ mod tests {
     fn 密钥存盘往返() {
         let dir = tempfile::tempdir().unwrap();
         let key = "ab".repeat(32);
-        let cipher = crate::core::dpapi::protect(key.as_bytes()).unwrap();
+        let cipher = crate::core::platform::crypto::protect(key.as_bytes()).unwrap();
         std::fs::write(dir.path().join("k.bin"), &cipher).unwrap();
-        let back = crate::core::dpapi::unprotect(&std::fs::read(dir.path().join("k.bin")).unwrap()).unwrap();
+        let back = crate::core::platform::crypto::unprotect(&std::fs::read(dir.path().join("k.bin")).unwrap()).unwrap();
         assert_eq!(String::from_utf8(back).unwrap(), key);
     }
 

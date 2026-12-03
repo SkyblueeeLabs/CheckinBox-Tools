@@ -1,7 +1,7 @@
 //! 账号池持久化。
 //!
-//! 凭据（access token / refresh token 等）用 Windows DPAPI 加密后 base64 存盘，
-//! 明文只存在于内存。账号索引信息（昵称、来源、时间）明文存，方便 UI 直接读。
+//! 凭据（access token / refresh token 等）经平台加密后端（`platform::crypto`，
+//! Windows DPAPI / macOS Keychain）加密后 base64 存盘，明文只存在于内存。账号索引信息（昵称、来源、时间）明文存，方便 UI 直接读。
 
 use anyhow::{anyhow, Result};
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -11,7 +11,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use super::dpapi;
+use super::platform::crypto;
 use super::paths::{accounts_file, atomic_write};
 use super::provider::Account;
 
@@ -20,7 +20,7 @@ use super::provider::Account;
 #[serde(rename_all = "camelCase")]
 pub struct StoredAccount {
     pub account: Account,
-    /// DPAPI 密文的 base64
+    /// 平台加密后的密文（base64）
     pub credential: String,
 }
 
@@ -149,7 +149,7 @@ impl AccountStore {
         let cipher = BASE64
             .decode(entry.credential.as_bytes())
             .map_err(|e| anyhow!("凭据密文格式错误：{e}"))?;
-        let plain = dpapi::unprotect(&cipher)?;
+        let plain = crypto::unprotect(&cipher)?;
         serde_json::from_slice(&plain).map_err(|e| anyhow!("凭据解析失败：{e}"))
     }
 
@@ -166,7 +166,7 @@ impl AccountStore {
             }
         }
         let plain = serde_json::to_vec(cred)?;
-        let cipher = dpapi::protect(&plain)?;
+        let cipher = crypto::protect(&plain)?;
         let key = Self::key(&account.provider, &account.id);
         self.accounts.insert(
             key,
@@ -249,7 +249,7 @@ impl AccountStore {
                     if let Some(ide) = crate::core::trae_session::lookup_ide_uid(business) {
                         cred["ide_user_id"] = serde_json::json!(ide);
                         if let Ok(plain) = serde_json::to_vec(&cred) {
-                            if let Ok(cipher) = dpapi::protect(&plain) {
+                            if let Ok(cipher) = crypto::protect(&plain) {
                                 entry.credential = BASE64.encode(cipher);
                                 changed = true;
                             }
@@ -308,7 +308,7 @@ impl AccountStore {
 /// 凭据密文是否来自浏览器授权（可切号）。
 fn stored_is_oauth(credential_b64: &str) -> bool {
     let Ok(cipher) = BASE64.decode(credential_b64.as_bytes()) else { return false };
-    let Ok(plain) = dpapi::unprotect(&cipher) else { return false };
+    let Ok(plain) = crypto::unprotect(&cipher) else { return false };
     let Ok(value) = serde_json::from_slice::<Value>(&plain) else { return false };
     cred_is_oauth(&value)
 }
@@ -422,7 +422,7 @@ mod tests {
                 origin: "测试".into(),
             },
             credential: BASE64.encode(
-                dpapi::protect(
+                crypto::protect(
                     &serde_json::to_vec(&serde_json::json!({
                         "user_id": uid, "ide_user_id": ide_uid, "cred_source": source,
                     }))

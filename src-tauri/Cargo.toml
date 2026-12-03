@@ -74,6 +74,10 @@ hex = "0.4"
 winreg = "0.55"
 windows-sys = { version = "0.59", features = ["Win32_Security_Credentials", "Win32_System_Threading", "Win32_Storage_FileSystem"] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+# macOS 凭据加密的主密钥存放（core/platform/crypto.rs）：Keychain generic password
+security-framework = "3"
+
 [features]
 # 生产构建必带：启用后 `generate_context!` 才会把 ../dist 的界面嵌入 exe；
 # 不带的话 exe 会去连 devUrl（http://localhost:5173）的开发服务器，

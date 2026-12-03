@@ -6,7 +6,7 @@
 
 use serde_json::Value;
 
-use crate::core::dpapi;
+use crate::core::platform::crypto;
 use crate::core::provider::Provider;
 use crate::core::store::AccountStore;
 use crate::providers::minimax::MiniMaxProvider;
@@ -15,10 +15,10 @@ use crate::providers::qoder::QoderProvider;
 pub fn run() {
     println!("=== CheckinBox 自检 ===\n");
 
-    // ---- 1. DPAPI 加解密 ----
-    println!("[1] DPAPI 凭据加解密");
-    match dpapi::protect(b"secret-token-123") {
-        Ok(cipher) => match dpapi::unprotect(&cipher) {
+    // ---- 1. 凭据加解密 ----
+    println!("[1] 凭据加解密（{}）", crypto::backend());
+    match crypto::protect(b"secret-token-123") {
+        Ok(cipher) => match crypto::unprotect(&cipher) {
             Ok(plain) => {
                 let ok = plain == b"secret-token-123";
                 println!(

@@ -5,14 +5,19 @@
 //! 更安全，也省掉密钥文件管理。
 //!
 //! 直接声明 extern 函数，不依赖 `windows` crate，避免 API 版本漂移导致编译失败。
+//!
+//! 非 Windows 上是会报错的桩：本平台不调用它（mac 走 `platform::crypto` 的 Keychain 实现），
+//! 保留桩只是为了让「Windows 实现细节」在两端都能编译通过。
+
+#![cfg_attr(not(windows), allow(dead_code))]
 
 use anyhow::{anyhow, Result};
-use std::ffi::c_void;
-use std::ptr;
 
 #[cfg(windows)]
 mod imp {
     use super::*;
+    use std::ffi::c_void;
+    use std::ptr;
 
     const CRYPTPROTECT_UI_FORBIDDEN: u32 = 0x1;
 

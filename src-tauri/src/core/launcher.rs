@@ -517,6 +517,9 @@ pub fn is_running(provider: &str) -> bool {
 }
 
 /// 某个平台客户端的全部进程 id（给需要读进程内存的模块用，如 Trae 会话库密钥扫描）。
+///
+/// 只有 Windows 的 Trae 密钥扫描会用；mac 上 SIP 禁止读别的进程内存，这条链路不存在。
+#[cfg(windows)]
 pub(crate) fn client_process_ids(provider: &str) -> Vec<u32> {
     match spec_of(provider) {
         Some(spec) => spec
@@ -739,10 +742,6 @@ mod winproc {
         Vec::new()
     }
 
-    pub fn process_ids_by_image(_image: &str) -> Vec<u32> {
-        Vec::new()
-    }
-
     /// 非 Windows 上没有进程枚举 —— 一律「不知道」，
     /// 不能当成「客户端没在跑」（那会让凭据刷新顶掉客户端的登录）。
     pub fn process_names_result() -> Result<Vec<String>, String> {
@@ -822,6 +821,7 @@ mod tests {
         assert!(resolve_client_exe("workbuddy", Some(setting)).is_err());
     }
 
+    #[cfg(windows)]
     #[test]
     fn 进程名可枚举() {
         // 至少能列出当前进程（测试进程自身）
@@ -829,6 +829,7 @@ mod tests {
         assert!(!names.is_empty(), "Toolhelp32 应该能枚举到进程");
     }
 
+    #[cfg(windows)]
     #[test]
     fn 可读取运行中进程的实际路径() {
         let exe = std::env::current_exe().unwrap();

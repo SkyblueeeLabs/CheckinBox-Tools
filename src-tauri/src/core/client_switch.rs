@@ -1185,9 +1185,15 @@ mod tests {
     /// 从登录态文件路径反推命名空间：`<authHome>/<buildEnv>/<region>/mcode-public/auth.json`
     #[test]
     fn MiniMax命名空间_从登录态路径反推() {
-        let path = PathBuf::from(r"C:\Users\admin\.minimax\auth\prod\cn\mcode-public\auth.json");
-        let (auth_home, build_env, region) = minimax_namespace(&path).unwrap();
-        assert_eq!(auth_home, PathBuf::from(r"C:\Users\admin\.minimax\auth"));
+        // 用 join 拼路径：Windows 路径字面量在 unix 上是「一个组件」，测不出层级
+        let auth_home = PathBuf::from("home").join("admin").join(".minimax").join("auth");
+        let path = auth_home
+            .join("prod")
+            .join("cn")
+            .join("mcode-public")
+            .join("auth.json");
+        let (home, build_env, region) = minimax_namespace(&path).unwrap();
+        assert_eq!(home, auth_home);
         assert_eq!(build_env, "prod");
         assert_eq!(region, "cn");
     }

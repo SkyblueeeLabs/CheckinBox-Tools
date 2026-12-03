@@ -16,6 +16,7 @@ pub mod launcher;
 pub mod logging;
 pub mod os_crypt;
 pub mod paths;
+pub mod platform;
 pub mod provider;
 pub mod quota_history;
 pub mod scheduler;

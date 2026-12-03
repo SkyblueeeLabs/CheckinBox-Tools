@@ -1301,7 +1301,7 @@ pub async fn begin_device_auth(
             let profile_dir = std::env::temp_dir().join(format!("checkinbox-doubao-login-{short}"));
             let url = tauri::Url::parse(crate::providers::doubao::LOGIN_WINDOW_URL)
                 .map_err(|e| format!("无效的豆包登录地址：{e}"))?;
-            let mut builder = tauri::WebviewWindowBuilder::new(
+            let builder = tauri::WebviewWindowBuilder::new(
                 &app,
                 &win_label,
                 tauri::WebviewUrl::External(url),
@@ -1309,11 +1309,12 @@ pub async fn begin_device_auth(
             .title("登录豆包账号 — CheckinBox")
             .inner_size(980.0, 720.0)
             .center();
+            // 独立数据目录是 WebView2 的能力，只有 Windows 上需要
             #[cfg(windows)]
-            {
+            let builder = {
                 let _ = std::fs::create_dir_all(&profile_dir);
-                builder = builder.data_directory(profile_dir.clone());
-            }
+                builder.data_directory(profile_dir.clone())
+            };
             builder
                 .build()
                 .map_err(|e| format!("打开豆包内置登录窗口失败：{e}"))?;
@@ -2516,6 +2517,8 @@ pub async fn pick_transfer_save_path(
     use tauri_plugin_dialog::DialogExt;
     let suggested = export_file_name(plaintext, cockpit);
     let (send, receive) = tokio::sync::oneshot::channel();
+    // `file()` 在部分平台上不取 &mut，允许多余的可变绑定
+    #[allow(unused_mut)]
     let mut builder = window.dialog();
     let mut picker = builder
         .file()
@@ -4491,7 +4494,7 @@ mod tests {
         old.provider = "workbuddy".into();
         old.created_at = 100;
         let plain = serde_json::to_vec(&json!({"uid": "real-uid"})).unwrap();
-        let cipher = crate::core::dpapi::protect(&plain).unwrap();
+        let cipher = crate::core::platform::crypto::protect(&plain).unwrap();
         let mut store = AccountStore::default();
         store.accounts.insert(
             AccountStore::key("workbuddy", &old.id),
@@ -4518,7 +4521,7 @@ mod tests {
         old.created_at = 100;
         let real_uid = "recovered-qoder-uid";
         let plain = serde_json::to_vec(&json!({"user_id": real_uid})).unwrap();
-        let cipher = crate::core::dpapi::protect(&plain).unwrap();
+        let cipher = crate::core::platform::crypto::protect(&plain).unwrap();
         let mut store = AccountStore::default();
         store.accounts.insert(
             AccountStore::key("qoder", &old.id),
