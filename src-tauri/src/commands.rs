@@ -1936,7 +1936,25 @@ pub async fn restore_client_login_backup(
     op_id: String,
 ) -> Result<Vec<crate::core::client_backup::ClientLoginBackup>, String> {
     crate::core::client_backup::restore_client_login_backup(&provider, &op_id)?;
+    realign_workbuddy_sessions_after_restore(&provider);
     Ok(crate::core::client_backup::list_client_login_backups(&provider))
+}
+
+/// 回滚登录态后，把 WorkBuddy 的本地会话归属同步回当前账号。
+///
+/// 回滚只替换登录态文件、不走换号流程，`workbuddy.db` 里 `sessions.user_id`
+/// 仍可能指向被回滚掉的那个账号 —— 表现是「客户端列表空了，但数据其实还在」
+/// （2026-12-03 真机踩到：回滚到 A 之后列表为空，53 条会话全挂在 B 名下）。
+/// 客户端在跑时不碰数据库（它拿着连接），由用户关闭后再切一次即可。
+fn realign_workbuddy_sessions_after_restore(provider: &str) {
+    if provider != "workbuddy" || crate::core::launcher::is_running("workbuddy") {
+        return;
+    }
+    let Some((uid, _)) = crate::core::wb_session::detect_identity() else {
+        return;
+    };
+    // from == to 也要跑：要不要迁以数据库实际归属为准（见 chat_sync 注释）
+    let _ = crate::core::chat_sync::sync_on_switch("workbuddy", Some(&uid), &uid);
 }
 
 /// 裁剪客户端登录态备份：只保留最近 N 代，返回删除后的最新列表。
@@ -3345,6 +3363,21 @@ fn needs_refresh(cred: &serde_json::Value, now_ms: i64) -> bool {
     expires <= now_ms + 5 * 60_000
 }
 
+/// 换号写入前的余量：剩不到 30 分钟就直接刷新，交给客户端一个「立刻可用」的 token。
+///
+/// MiniMax 的 access token 有效期 8 小时，30 分钟的提前量可以忽略；
+/// 但客户端空闲时不会主动续期（2026-12-03 实测：写入剩 12 分钟的 token，
+/// 用户切完离开 15 分钟回来，token 已过期），余量太小会把风险留给用户。
+const MINIMAX_SWITCH_AHEAD_MS: i64 = 30 * 60_000;
+
+fn minimax_switch_needs_refresh(cred: &serde_json::Value, now_ms: i64) -> bool {
+    let expires = cred
+        .get("expires_at_ms")
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0);
+    expires <= now_ms + MINIMAX_SWITCH_AHEAD_MS
+}
+
 /// 凭据到期时间（毫秒）：MiniMax 用 `expires_at_ms`，Qoder 用 `expires_at`。
 fn cred_expiry_ms(cred: &serde_json::Value) -> i64 {
     cred.get("expires_at_ms")
@@ -3560,6 +3593,21 @@ fn codearts_needs_refresh(cred: &serde_json::Value, now_ms: i64) -> bool {
             <= now_ms + crate::providers::codearts::BROWSER_REFRESH_AHEAD_MS
 }
 
+/// WorkBuddy 凭据提前多久算「临期」（30 分钟）。
+const WORKBUDDY_REFRESH_AHEAD_MS: i64 = 30 * 60 * 1000;
+
+/// WorkBuddy 凭据到期时间（ms）：优先 `expires_at`，没有就从 access token 的 exp 推。
+fn workbuddy_expiry_ms(cred: &serde_json::Value) -> i64 {
+    let stored = cred["expires_at"].as_i64().unwrap_or(0);
+    if stored > 0 {
+        return stored;
+    }
+    cred["access_token"]
+        .as_str()
+        .and_then(crate::providers::workbuddy::token_exp_ms)
+        .unwrap_or(0)
+}
+
 fn trae_needs_refresh(cred: &serde_json::Value, now_ms: i64) -> bool {
     let expires = cred["expires_at_ms"].as_i64().unwrap_or(0);
     // 到期时间未知（0）时不主动刷，避免每轮都换 RT。
@@ -3737,12 +3785,43 @@ async fn switch_cred_guard(
         return Ok(fresh);
     }
     if account.provider == "workbuddy" {
-        return state
+        // 写进客户端的必须是活凭据：池里的快照可能是很久以前捕获的，
+        // 它的 refresh token 也可能已被客户端自己轮换（客户端启动后刷新
+        // invalid_grant → 退回登录页，用户被迫重新登录）。有效期 28 天，
+        // 只在真正临期时刷新，避免无谓轮换 RT。
+        let lock = refresh_lock_for(account).await;
+        let _guard = lock.lock().await;
+        let current = state
             .store
             .lock()
             .unwrap()
-            .credential(&account.provider, &account.id)
-            .map_err(|e| e.to_string());
+            .credential("workbuddy", &account.id)
+            .map_err(|e| e.to_string())?;
+        let now = chrono::Utc::now().timestamp_millis();
+        let expires = workbuddy_expiry_ms(&current);
+        if expires == 0 || expires > now + WORKBUDDY_REFRESH_AHEAD_MS {
+            return Ok(current);
+        }
+        let Some(provider) = state.provider("workbuddy") else {
+            return Err("WorkBuddy 适配器未注册".into());
+        };
+        return match provider.refresh(account, &current).await {
+            Ok(Some(fresh)) => {
+                let fresh_expires = workbuddy_expiry_ms(&fresh);
+                if fresh_expires != 0 && fresh_expires <= now {
+                    return Err(format!(
+                        "账号「{}」的 WorkBuddy 凭据已过期且续期后仍无效：请重新在客户端登录该账号并导入",
+                        account.label
+                    ));
+                }
+                persist_cred(state, account, &fresh);
+                Ok(fresh)
+            }
+            _ => Err(format!(
+                "账号「{}」的 WorkBuddy 凭据已过期且无法续期（refresh token 可能已被客户端轮换）：请先在客户端登录该账号并重新导入",
+                account.label
+            )),
+        }
     }
     if account.provider == "trae" {
         // 换号时客户端已经关闭。先校验目标账号的登录态：客户端手动换号会
@@ -3812,7 +3891,10 @@ async fn switch_cred_guard(
     };
     minimax::switch_tokens(&cred).map_err(|e| e.to_string())?;
 
-    if !needs_refresh(&cred, chrono::Utc::now().timestamp_millis()) {
+    // 换号要交给客户端「够用一会儿」的 token：5 分钟余量太紧 ——
+    // 2026-12-03 实测，写进去的 token 只剩 12 分钟，用户切完就离开，
+    // 客户端空闲时**不会**主动续期，回来时已经是过期状态。
+    if !minimax_switch_needs_refresh(&cred, chrono::Utc::now().timestamp_millis()) {
         return Ok(cred);
     }
 
@@ -4332,13 +4414,19 @@ pub fn cli_diagnose() -> Result<(), String> {
         "minimax", "qoder", "miaoshou", "trae", "workbuddy", "zcode", "doubao", "codearts",
     ] {
         let exe = launcher::client_exe(provider);
+        let current = crate::core::client_switch::detect(provider)
+            .ok()
+            .flatten()
+            .map(|d| d.label)
+            .unwrap_or_else(|| "-".into());
         body.push_str(&format!(
-            "{provider}: exe={} state={:?} running={}\n",
+            "{provider}: exe={} state={:?} running={} client={}\n",
             exe.as_ref()
                 .map(|p| p.display().to_string())
                 .unwrap_or_else(|| "-".into()),
             launcher::client_process_state(provider),
             launcher::is_running(provider),
+            current,
         ));
     }
 
@@ -4485,7 +4573,7 @@ pub fn cli_list_accounts() -> Result<(), String> {
 }
 
 /// 把所有「读本机客户端登录态」的平台账号导入账号池
-/// （MiniMax / Qoder / 妙手 / WorkBuddy / ZCode）。
+/// （MiniMax / Qoder / 妙手 / WorkBuddy / ZCode / Trae / 豆包 / 码道）。
 pub fn cli_import_local() -> Result<(), String> {
     let rt = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
     rt.block_on(async {
@@ -4497,7 +4585,13 @@ pub fn cli_import_local() -> Result<(), String> {
         let providers: Vec<Arc<dyn Provider>> = state
             .providers
             .iter()
-            .filter(|p| matches!(p.id(), "minimax" | "qoder" | "miaoshou" | "workbuddy" | "zcode" | "trae" | "doubao"))
+            .filter(|p| {
+                matches!(
+                    p.id(),
+                    "minimax" | "qoder" | "miaoshou" | "workbuddy" | "zcode" | "trae" | "doubao"
+                        | "codearts"
+                )
+            })
             .cloned()
             .collect();
 
@@ -4623,6 +4717,7 @@ pub fn cli_list_client_backups(provider: &str) -> Result<(), String> {
 ///   CheckinBox --restore-client-backup <minimax|miaoshou|qoder> <操作id>
 pub fn cli_restore_client_backup(provider: &str, op_id: &str) -> Result<(), String> {
     crate::core::client_backup::restore_client_login_backup(provider, op_id)?;
+    realign_workbuddy_sessions_after_restore(provider);
     cli_emit(
         provider,
         &format!("已回滚 {provider} 的客户端登录态到 {op_id}"),
@@ -4824,6 +4919,20 @@ mod tests {
         // 老凭据没这个字段时宁可多刷一次，也不要因为"看着没过期"而永远不刷
         assert!(needs_refresh(&json!({ "access_token": "x" }), 0));
         assert!(needs_refresh(&serde_json::Value::Null, 0));
+    }
+
+    #[test]
+    fn 换号写入比后台刷新留更大余量() {
+        let now = 1_000_000i64;
+        // 剩 20 分钟：后台刷新觉得够用，但换号要刷（客户端空闲不续期）
+        let cred = json!({ "expires_at_ms": now + 20 * 60_000 });
+        assert!(!needs_refresh(&cred, now));
+        assert!(minimax_switch_needs_refresh(&cred, now));
+        // 剩 40 分钟：两边都不刷
+        let cred = json!({ "expires_at_ms": now + 40 * 60_000 });
+        assert!(!minimax_switch_needs_refresh(&cred, now));
+        // 没有到期时间：换号一律刷
+        assert!(minimax_switch_needs_refresh(&json!({}), now));
     }
 
     #[test]

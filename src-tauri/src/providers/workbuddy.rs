@@ -394,6 +394,13 @@ fn token_claims(access: &str) -> Option<Value> {
     serde_json::from_slice(&decoded).ok()
 }
 
+/// access token 的 `exp`（毫秒时间戳）；不是 JWT 或没有 exp 时返回 None。
+pub fn token_exp_ms(access: &str) -> Option<i64> {
+    let claims = token_claims(access)?;
+    let exp = parse_epoch_ms(&claims["exp"]);
+    (exp > 0).then_some(exp)
+}
+
 /// 旧版可能只留了 access token。JWT 的 sub 仅用于恢复本地账号标识，
 /// 调用服务时仍由 WorkBuddy 校验原始 token。
 pub(crate) fn credential_uid(cred: &Value) -> Option<String> {
@@ -913,6 +920,11 @@ impl Provider for WorkBuddyProvider {
         }
         let mut fresh = cred.clone();
         fresh["access_token"] = json!(access);
+        // 到期时间跟着新 token 走：不更新的话凭据会一直停在旧的有效期上，
+        // 后续换号/签到会误判「已过期」而反复刷新、把 RT 轮换废。
+        if let Some(exp) = token_exp_ms(access) {
+            fresh["expires_at"] = json!(exp);
+        }
         if let Some(new_rt) = data["refreshToken"]
             .as_str()
             .or_else(|| data["refresh_token"].as_str())

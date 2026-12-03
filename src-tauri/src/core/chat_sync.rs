@@ -66,7 +66,9 @@ pub fn supports(provider: &str) -> bool {
     // 禁止读别的进程内存，这条链路在 mac 上永久不可用（换号本身照常）。
     #[cfg(target_os = "macos")]
     {
-        return provider == "workbuddy";
+        // Qoder 的会话库没有账号归属列，本来就是「本机共享」，mac 同样可用；
+        // Trae 的会话库是 SQLCipher，密钥只在客户端进程内存里（SIP 禁读），永久不支持。
+        return matches!(provider, "workbuddy" | "qoder");
     }
     #[cfg(not(target_os = "macos"))]
     matches!(provider, "workbuddy" | "trae")
@@ -111,9 +113,10 @@ pub fn sync_on_switch(provider: &str, from: Option<&str>, to: &str) -> Result<Ch
     let Some(from) = from.filter(|f| !f.is_empty()) else {
         return Ok(skipped("没识别出客户端当前登录的账号，聊天记录保持原样"));
     };
-    if from == to {
-        return Ok(skipped("目标账号与当前登录账号相同，无需同步"));
-    }
+    // 「目标 == 当前登录」不等于不用同步：数据库里可能还挂着别的账号名下的会话
+    // （回滚登录态、换号中途失败都会这样）。要不要迁一律以数据库实际归属为准，
+    // 只有「合并列表快照」这一步在同账号时没有意义、才跳过。
+    let same_account = from == to;
     validate_path_segment(from)?;
     validate_path_segment(to)?;
 
@@ -132,7 +135,7 @@ pub fn sync_on_switch(provider: &str, from: Option<&str>, to: &str) -> Result<Ch
             // Sidebar snapshot is a cache/seed; the database user_id is the
             // authoritative filter used by WorkBuddy 5.x to list sessions.
             let snapshot = config_root.join(from).join("sidebar-list-snapshot.json");
-            if snapshot.is_file() {
+            if !same_account && snapshot.is_file() {
                 match sync_workbuddy_sidebar_snapshot(&config_root, from, to, &backup) {
                     Ok(snapshot_report) => combine_workbuddy_reports(&mut report, snapshot_report),
                     Err(error) => {
@@ -414,8 +417,10 @@ const QODER_CHAT_FILES: &[&str] = &[
 ];
 
 fn qoder_user_data() -> Result<PathBuf> {
-    let appdata = std::env::var_os("APPDATA").ok_or_else(|| anyhow!("没有 APPDATA 环境变量"))?;
-    let dir = PathBuf::from(appdata).join("com.qodercn.app.stable");
+    // Windows `%APPDATA%`，macOS `~/Library/Application Support`
+    let base = crate::core::platform::appdata::roaming()
+        .ok_or_else(|| anyhow!("找不到用户应用数据目录"))?;
+    let dir = base.join("com.qodercn.app.stable");
     dir.is_dir()
         .then_some(dir)
         .ok_or_else(|| anyhow!("没有找到 Qoder CN 客户端的数据目录"))
@@ -977,7 +982,17 @@ pub(crate) fn remap_workbuddy_database_user_id(
     } else {
         String::new()
     };
-    let count_sql = format!("SELECT COUNT(*) FROM sessions WHERE user_id != ?1{active_filter}");
+    // 只搬**本地**会话：`transport = 'cloud'` 的正文在服务端、属于原账号，
+    // 改 user_id 只会让目标账号看到一条打不开的幽灵记录（上游同样只迁 local）。
+    // 老表没有 transport 列时按 local 处理。
+    let transport_filter = if columns.iter().any(|column| column == "transport") {
+        " AND (transport IS NULL OR transport = 'local')"
+    } else {
+        ""
+    };
+    let count_sql = format!(
+        "SELECT COUNT(*) FROM sessions WHERE user_id != ?1{active_filter}{transport_filter}"
+    );
     let moved: usize = connection.query_row(&count_sql, [target_uid], |row| row.get(0))?;
     // 分组（spaces）同样带 user_id：只迁会话不迁分组，会话会挂在不属于当前账号的
     // 分组上 —— WorkBuddy 按 user_id 过滤分组，结果就是「当前账号没有任何分组」、
@@ -1025,7 +1040,9 @@ pub(crate) fn remap_workbuddy_database_user_id(
 
     let mut connection = Connection::open(db_path)?;
     connection.busy_timeout(std::time::Duration::from_secs(5))?;
-    let update_sql = format!("UPDATE sessions SET user_id = ?1 WHERE user_id != ?1{active_filter}");
+    let update_sql = format!(
+        "UPDATE sessions SET user_id = ?1 WHERE user_id != ?1{active_filter}{transport_filter}"
+    );
     let transaction = connection.transaction()?;
     let updated = transaction.execute(&update_sql, [target_uid])?;
     let mut spaces_updated = 0usize;

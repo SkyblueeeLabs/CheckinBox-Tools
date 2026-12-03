@@ -108,7 +108,7 @@ struct Session {
 /// 磁盘上那份加密会话：续期成功后要按原样写回。
 struct StoredSession {
     path: PathBuf,
-    key: [u8; os_crypt::KEY_LEN],
+    key: os_crypt::Key,
     /// 解密后的完整 JSON（`{ session, loginContext }`），只改 `session` 里的字段
     raw: Value,
     session: Session,
@@ -249,7 +249,7 @@ pub fn local_login() -> Result<Option<(String, String)>> {
 }
 
 /// 切号前取客户端当前登录态：文件路径、OSCrypt 密钥、原始 JSON（作结构模板）。
-pub(crate) fn client_session_snapshot() -> Result<(PathBuf, [u8; os_crypt::KEY_LEN], Value)> {
+pub(crate) fn client_session_snapshot() -> Result<(PathBuf, os_crypt::Key, Value)> {
     let stored = read_stored_session()?;
     Ok((stored.path, stored.key, stored.raw))
 }
@@ -380,7 +380,7 @@ pub(crate) fn switch_login_payload(cred: &Value, template: &Value) -> Result<Val
 /// 把目标登录态按客户端原格式加密写回 `secretStorage`。
 pub(crate) fn write_client_login(
     path: &std::path::Path,
-    key: &[u8; os_crypt::KEY_LEN],
+    key: &os_crypt::Key,
     raw: &Value,
 ) -> Result<()> {
     let plain = serde_json::to_vec(raw)?;

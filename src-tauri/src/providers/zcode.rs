@@ -167,7 +167,20 @@ fn read_system_key(path: &Path) -> Option<[u8; 32]> {
     }
 }
 
-#[cfg(not(windows))]
+/// macOS：密钥在登录钥匙串里，服务名 `ZCode Credential Encryption`，
+/// 账号是 `credentials.json` **绝对路径**的 sha256（实测与客户端写入一致）。
+/// 首次读取会弹一次系统授权框。
+#[cfg(target_os = "macos")]
+fn read_system_key(path: &Path) -> Option<[u8; 32]> {
+    let account = format!("{:x}", Sha256::digest(path.to_str()?.as_bytes()));
+    let encoded = crate::core::platform::safe_storage::keychain_password(
+        "ZCode Credential Encryption",
+        Some(&account),
+    )?;
+    B64URL.decode(encoded.trim()).ok()?.try_into().ok()
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn read_system_key(_path: &Path) -> Option<[u8; 32]> {
     None
 }
@@ -271,9 +284,28 @@ impl LocalCredentials {
             }
         }
         if found {
-            return Err(anyhow!("无法解密本机 ZCode 登录凭据，请使用同一个 Windows 用户打开 ZCode，确认已登录后再导入"));
+            return Err(anyhow!(
+                "无法解密本机 ZCode 登录凭据：{}",
+                system_key_hint()
+            ));
         }
         Ok(None)
+    }
+}
+
+/// 解不开系统密钥时的提示（两个平台的原因不一样，别把 Windows 的说法搬到 mac）。
+fn system_key_hint() -> &'static str {
+    #[cfg(windows)]
+    {
+        "请使用同一个 Windows 用户打开 ZCode，确认已登录后再导入"
+    }
+    #[cfg(target_os = "macos")]
+    {
+        "请在系统弹窗中允许访问「ZCode Credential Encryption」钥匙串条目，或在 ZCode 里重新登录一次"
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        "当前平台暂不支持读取系统凭据，请在 ZCode 里登录后重试"
     }
 }
 

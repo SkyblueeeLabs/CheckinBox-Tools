@@ -85,9 +85,16 @@ pub fn is_switchable(provider: &str) -> bool {
     // 其余平台在 mac 上提供「打开客户端」，由用户在客户端里登录/切换。
     #[cfg(target_os = "macos")]
     {
-        // Trae 的登录态在 storage.json（自有 tc 加密 + 设备密钥同文件），
-        // 格式与 Windows 一致，写入链路跨平台可用；会话迁移在 mac 上自动跳过。
-        return matches!(provider, "minimax" | "miaoshou" | "trae");
+        // Trae：storage.json 自有 tc 加密，格式跨平台一致（会话迁移自动跳过）。
+        // WorkBuddy：共享 auth 文件的字段信封用「客户端自己的原生 binding 派生的密钥」，
+        // mac 上同样能取到（实测可导入），因此换号链路可用。
+        // 码道：secretStorage 是 Electron safeStorage（mac 为钥匙串 + AES-128-CBC），
+        // 读写都已在 core/os_crypt 里跨平台实现。
+        // Qoder：auth.v1.dat 同一套 safeStorage（钥匙串 `Qoder CN App Safe Storage`）。
+        return matches!(
+            provider,
+            "minimax" | "miaoshou" | "trae" | "workbuddy" | "codearts" | "qoder"
+        );
     }
     #[cfg(not(target_os = "macos"))]
     matches!(
@@ -140,9 +147,20 @@ fn detect_codearts() -> Option<DetectedAccount> {
 pub fn begin_switch(provider: &str) -> Result<()> {
     match launcher::client_process_state(provider) {
         launcher::ClientProcessState::Unknown => Err(anyhow!("无法确认客户端运行状态，请重试")),
-        launcher::ClientProcessState::Running if !launcher::close_client(provider) => Err(anyhow!(
-            "客户端正在运行且无法自动关闭（可能权限不足）：请手动退出后重试"
-        )),
+        launcher::ClientProcessState::Running => {
+            if launcher::close_client(provider) {
+                return Ok(());
+            }
+            // 关不掉：客户端可能停在「子进程被杀、主进程还在」的半死状态
+            // （2026-12-03 实测：会话历史能看、消息发不出去）。这里把它重新拉起来，
+            // 至少不让用户接手一个坏掉的客户端；换号本身仍然拒绝执行。
+            if let Some(exe) = launcher::client_exe(provider) {
+                let _ = launcher::launch(provider, &exe);
+            }
+            Err(anyhow!(
+                "客户端正在运行且无法自动关闭（可能权限不足）：已尝试重新打开客户端，请手动退出后重试"
+            ))
+        }
         _ => Ok(()),
     }
 }
@@ -218,7 +236,11 @@ pub fn finish_switch(
 
     // 聊天同步放在写凭据之前（与上游 Cockpit 的 prepare_account_switch 同序）；
     // 失败只记录、不阻塞换号 —— 换号是主功能，聊天同步是增强。
-    let chat_sync_source: Option<Option<&str>> = if provider == "qoder" {
+    // Qoder 按设计**不看开关**（库本来就是本机共享），但仍要先过平台支持判断：
+    // 以前是无条件尝试，mac 上会白白报一句「没有 APPDATA 环境变量」的假失败。
+    let chat_sync_source: Option<Option<&str>> = if !chat_sync::supports(provider) {
+        None
+    } else if provider == "qoder" {
         Some(None)
     } else {
         chat_from.as_deref().map(Some)
@@ -669,9 +691,11 @@ fn switch_miaoshou(cred: &Value, account_id: &str, label: &str) -> Result<Writte
 // ---------------------------------------------------------------------------
 
 /// Qoder CN 客户端的 Electron userData 目录。
+///
+/// Windows `%APPDATA%\com.qodercn.app.stable`，macOS
+/// `~/Library/Application Support/com.qodercn.app.stable`。
 fn qoder_user_data() -> Option<PathBuf> {
-    let appdata = std::env::var_os("APPDATA")?;
-    let dir = PathBuf::from(appdata).join("com.qodercn.app.stable");
+    let dir = crate::core::platform::appdata::roaming()?.join("com.qodercn.app.stable");
     dir.is_dir().then_some(dir)
 }
 

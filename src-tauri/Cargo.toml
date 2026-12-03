@@ -67,6 +67,8 @@ time = { version = "0.3", features = ["formatting"] }
 tempfile = "3"
 # Trae CN 会话库（SQLCipher 4）页级解/加密：mac key 派生 + hex 编解码
 pbkdf2 = "0.12"
+# Electron safeStorage（macOS）的 PBKDF2-HMAC-SHA1 派生
+sha1 = "0.10"
 hex = "0.4"
 
 [target.'cfg(windows)'.dependencies]

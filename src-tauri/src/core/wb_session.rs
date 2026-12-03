@@ -43,8 +43,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-/// 共享 auth 目录（Windows：`%LOCALAPPDATA%\CodeBuddyExtension\Data\Public\auth`）。
-const AUTH_DIR_REL: &str = r"CodeBuddyExtension\Data\Public\auth";
+/// 共享 auth 目录（Windows `%LOCALAPPDATA%\CodeBuddyExtension\Data\Public\auth`；
+/// macOS `~/Library/Application Support/CodeBuddyExtension/Data/Public/auth`）。
+/// 用 `PathBuf` 逐级拼：mac 上不能把反斜杠当分隔符。
+const AUTH_DIR_SEGMENTS: &[&str] = &["CodeBuddyExtension", "Data", "Public", "auth"];
 /// 登录态文件名（客户端自己会写轮转备份 `workbuddy-desktop.<ts>.<pid>.<uuid>.info`）。
 const AUTH_FILE_NAME: &str = "workbuddy-desktop.info";
 /// 登出标记：客户端登出时会写 `<file>.logged-out`，在就视为「没登录」。
@@ -76,9 +78,11 @@ try {
 /// 共享登录态文件路径；本机没有 `CodeBuddyExtension` 目录时返回 None
 ///（说明客户端太旧，还走 state.vscdb 的老路子）。
 pub fn auth_file() -> Option<PathBuf> {
-    let local = std::env::var_os("LOCALAPPDATA")?;
-    let path = PathBuf::from(local).join(AUTH_DIR_REL).join(AUTH_FILE_NAME);
-    Some(path)
+    let mut path = crate::core::platform::appdata::local()?;
+    for segment in AUTH_DIR_SEGMENTS {
+        path = path.join(segment);
+    }
+    Some(path.join(AUTH_FILE_NAME))
 }
 
 fn logout_marker(auth_file: &std::path::Path) -> PathBuf {
@@ -271,8 +275,11 @@ fn prepare_key_for(exe: Option<&Path>) -> Result<WbKey> {
             }
         }
     }
-    let exe = exe.map(Path::to_path_buf)
-        .or_else(|| crate::core::launcher::client_exe("workbuddy"))
+    // 调用方可能给的是 `.app` 应用包（mac 上「打开客户端」用的就是它），
+    // 直接 exec 目录会 EACCES —— 统一换成包内可执行文件
+    let exe = exe
+        .map(crate::core::launcher::executable_in)
+        .or_else(|| crate::core::launcher::client_executable("workbuddy"))
         .ok_or_else(|| anyhow!("没有找到 WorkBuddy 客户端，无法读取官方加密密钥"))?;
     let key = load_key(&exe)?;
     if let Ok(mut cache) = KEY_CACHE.lock() {
@@ -695,7 +702,22 @@ pub fn write_switch(cred: &Value, label: &str) -> Result<(PathBuf, Option<PathBu
             if !bak.exists() {
                 std::fs::write(&bak, expected)?;
             }
-            Some(bak)
+            // 再落一代**多代备份**（与其它平台一致，可逐代回滚）：
+            // 登录态与观测旁车必须成组，否则回滚后主文件的身份和旁车对不上。
+            let mut files: Vec<(PathBuf, String)> = Vec::new();
+            if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+                files.push((path.clone(), name.to_string()));
+            }
+            files.extend(observation_files(&path).into_iter().filter_map(|p| {
+                p.file_name()
+                    .and_then(|n| n.to_str())
+                    .map(|n| (p.clone(), n.to_string()))
+            }));
+            match crate::core::client_backup::backup_client_login("workbuddy", &files, "switch") {
+                Ok(group) => Some(PathBuf::from(group.dir)),
+                // 备份失败不阻断换号 —— 换号本身不依赖备份成功
+                Err(_) => Some(bak),
+            }
         }
         None => None,
     };
@@ -709,23 +731,35 @@ pub fn write_switch(cred: &Value, label: &str) -> Result<(PathBuf, Option<PathBu
     Ok((path, backup))
 }
 
+/// 登录态旁车：`workbuddy-desktop.info.<hash>.observation.json`（记录当前活跃身份）。
+fn observation_files(auth: &Path) -> Vec<PathBuf> {
+    let Some(dir) = auth.parent() else {
+        return Vec::new();
+    };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.file_name().and_then(|n| n.to_str()).is_some_and(|name| {
+                name.starts_with("workbuddy-desktop.info.") && name.ends_with(".observation.json")
+            })
+        })
+        .collect()
+}
+
 /// 同步 `workbuddy-desktop.info.*.observation.json` 旁车里的身份（5.11+ 新增）。
 ///
 /// 旁车记录「当前活跃身份」，客户端启动时会对照；只换 auth 不改它，
 /// 可能仍按旧账号处理。失败不致命（客户端会自己重写）。
 fn sync_observation_identity(auth: &Path, uid: &str, cred: &Value) {
-    let Some(dir) = auth.parent() else { return };
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
     let account_type = cred["account_profile"]["type"]
         .as_str()
         .filter(|s| !s.is_empty())
         .unwrap_or("personal");
-    for entry in entries.flatten() {
-        let name = entry.file_name().to_string_lossy().to_string();
-        if !name.starts_with("workbuddy-desktop.info.") || !name.ends_with(".observation.json") {
-            continue;
-        }
-        let path = entry.path();
+    for path in observation_files(auth) {
         let Ok(raw) = std::fs::read_to_string(&path) else { continue };
         let Ok(mut value) = serde_json::from_str::<Value>(&raw) else { continue };
         let Some(obj) = value.as_object_mut() else { continue };

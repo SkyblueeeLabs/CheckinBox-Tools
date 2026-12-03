@@ -95,13 +95,22 @@ fn collect_auth_files(dir: &PathBuf, out: &mut Vec<PathBuf>, depth: usize) {
 }
 
 /// 读本机客户端的用户信息，用于给账号起个看得懂的名字。
+///
+/// 位置跟着平台走：Windows `%APPDATA%\MiniMax`，macOS
+/// `~/Library/Application Support/MiniMax`（同一个子目录名）。
 fn local_profile() -> Option<Value> {
-    let appdata = std::env::var("APPDATA").ok()?;
-    let path = PathBuf::from(appdata)
-        .join("MiniMax")
-        .join("minimax-agent-cn-config.json");
-    let raw = std::fs::read_to_string(path).ok()?;
-    serde_json::from_str(&raw).ok()
+    let root = crate::core::platform::appdata::roaming()?;
+    // 客户端改名过：老版本目录叫 MiniMax Code
+    for dir in ["MiniMax", "MiniMax Code"] {
+        let path = root.join(dir).join("minimax-agent-cn-config.json");
+        let Ok(raw) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        if let Ok(profile) = serde_json::from_str(&raw) {
+            return Some(profile);
+        }
+    }
+    None
 }
 
 /// 读本机客户端的用户信息，用于给账号起个看得懂的名字。

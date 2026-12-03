@@ -400,6 +400,34 @@ pub fn resolve_client_exe(provider: &str, configured: Option<&str>) -> Result<(P
     detect_client_exe(provider).ok_or_else(|| anyhow!("未检测到客户端，请选择它的 .exe 文件"))
 }
 
+/// 客户端「可执行文件」路径（macOS 从 `.app` 里取 `Contents/MacOS/<第一个文件>`）。
+///
+/// 打开应用用 [`client_exe`]（`.app` 走 `open`）；需要**手动 exec** 客户端时用这个
+/// （如 WorkBuddy 以 Node 模式调自己的原生 binding 取加密密钥）。
+pub fn client_executable(provider: &str) -> Option<PathBuf> {
+    let path = client_exe(provider)?;
+    Some(executable_in(&path))
+}
+
+/// `.app` 应用包 → 包内可执行文件；其他路径原样返回。
+pub fn executable_in(path: &Path) -> PathBuf {
+    if path.extension().is_none_or(|ext| ext != "app") {
+        return path.to_path_buf();
+    }
+    let macos = path.join("Contents").join("MacOS");
+    let Ok(entries) = std::fs::read_dir(&macos) else {
+        return path.to_path_buf();
+    };
+    // 包内通常只有一个可执行文件（Trae / WorkBuddy 的 Electron 就叫 Electron）
+    let mut candidates: Vec<PathBuf> = entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|entry| entry.is_file())
+        .collect();
+    candidates.sort();
+    candidates.into_iter().next().unwrap_or_else(|| path.to_path_buf())
+}
+
 /// 供客户端凭据和版本读取使用。界面命令使用当前 AppState 里的配置快照。
 pub fn client_exe(provider: &str) -> Option<PathBuf> {
     let configured = std::fs::read(super::paths::config_file()).ok()
@@ -699,27 +727,53 @@ pub fn close_client(provider: &str) -> bool {
     let Some(spec) = spec_of(provider) else {
         return false;
     };
-    if !is_running(provider) {
+    // 「不知道在不在跑」不能当成「已经关掉」：那样会在客户端还活着时写凭据，
+    // 被它的退出回写覆盖（2026-12-03 实测：只杀掉子进程、主进程存活，
+    // 客户端被留成半死状态，会话消息发不出去）。
+    match client_process_state(provider) {
+        ClientProcessState::Absent => true,
+        ClientProcessState::Unknown => false,
+        ClientProcessState::Running => close_running(&spec, provider),
+    }
+}
+
+/// 关掉正在运行的客户端（调用前已确认它在跑）。
+///
+/// 1) 先请求优雅关闭；2) 不行就**按 pid** 结束整棵树，并且以「pid 全部消失」
+/// 作为唯一成功判据 —— `pkill -f` 的返回值只说明「信号发出去了」，
+/// 杀没杀掉必须自己复查。
+#[cfg(target_os = "macos")]
+fn close_running(spec: &ClientSpec, provider: &str) -> bool {
+    // 优雅关闭优先：直接 SIGTERM/SIGKILL 会被 macOS 记成「意外终止」，
+    // 用户会看到崩溃报告框。osascript 会一直等应用回话（客户端弹确认框时
+    // 实测卡死 90s），所以限时，超时就退回 SIGTERM。
+    if !osascript_quit(&spec.app_name, std::time::Duration::from_secs(6)) {
+        terminate_app(&spec.app_name, "-TERM");
+    }
+    if wait_app_gone(&spec.app_name, std::time::Duration::from_secs(4))
+        && confirm_stable_exit(provider)
+    {
         return true;
     }
 
-    // 1) 优雅关闭：Windows 用 taskkill 发 WM_CLOSE；mac 用 AppleScript 让应用自己退。
-    //    注意 Electron 应用可能「关到托盘」，所以等一小段再看。
-    #[cfg(target_os = "macos")]
-    {
-        // 首选让应用自己退（AppleEvent `quit`，等价于 Cmd+Q）：
-        // 直接 SIGTERM/SIGKILL 会被 macOS 记成「意外终止」，弹一个崩溃报告框要用户点掉。
-        // 但 osascript 会一直等应用回话（客户端弹确认框时实测卡死 90s），所以要限时，
-        // 超时就把 osascript 收掉、退回 SIGTERM。
-        if !osascript_quit(&spec.app_name, std::time::Duration::from_secs(6)) {
-            let _ = std::process::Command::new("/usr/bin/pkill")
-                .args(["-TERM", "-f", &format!("/{}.app/", spec.app_name)])
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .status();
+    // 强制结束整棵树：Electron 的 helper 从包内起，路径里同样带 `<app>.app/`，
+    // 按 pid 逐个杀，多收几轮（子进程可能比主进程晚退）。
+    for _ in 0..3 {
+        if !terminate_app(&spec.app_name, "-KILL") {
+            return false;
+        }
+        if wait_app_gone(&spec.app_name, std::time::Duration::from_secs(4))
+            && confirm_stable_exit(provider)
+        {
+            return true;
         }
     }
-    #[cfg(not(target_os = "macos"))]
+    false
+}
+
+#[cfg(not(target_os = "macos"))]
+fn close_running(spec: &ClientSpec, provider: &str) -> bool {
+    // 1) 优雅关闭：taskkill 发 WM_CLOSE；Electron 应用可能「关到托盘」，等一小段再看。
     for exe in spec.exe_names {
         run_hidden("taskkill", &["/IM", exe, "/T"]);
     }
@@ -730,18 +784,7 @@ pub fn close_client(provider: &str) -> bool {
     }
 
     // 2) 强制结束进程树（客户端的鉴权日记本身就是按崩溃恢复设计的，能兜住）。
-    //    Electron 的渲染/工具子进程可能比主进程晚退，收不干净就多收几轮。
     for _ in 0..3 {
-        #[cfg(target_os = "macos")]
-        {
-            // 按 .app 路径整树强杀：Electron 的 helper 进程也是从包内起的
-            let _ = std::process::Command::new("/usr/bin/pkill")
-                .args(["-KILL", "-f", &format!("/{}.app/", spec.app_name)])
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .status();
-        }
-        #[cfg(not(target_os = "macos"))]
         for exe in spec.exe_names {
             run_hidden("taskkill", &["/IM", exe, "/F", "/T"]);
         }
@@ -780,6 +823,46 @@ fn osascript_quit(app_name: &str, timeout: std::time::Duration) -> bool {
     false
 }
 
+/// mac：给客户端**每一个进程**发信号（主进程 + Electron helper）。
+///
+/// 不用 `pkill -f`：它只把信号交出去，返回码不代表杀掉了；而且路径里的 `.`
+/// 在正则里是通配符，容易打到不相干的进程。这里先按 `.app` 路径精确枚举 pid，
+/// 再逐个 `kill`，成功与否统一由 [`wait_app_gone`] 复查。
+///
+/// 返回 false = 枚举失败（无法确认），调用方必须按「没关掉」处理。
+#[cfg(target_os = "macos")]
+fn terminate_app(app_name: &str, signal: &str) -> bool {
+    let Ok(pids) = winproc::app_pids(app_name) else {
+        return false;
+    };
+    for pid in pids {
+        let _ = std::process::Command::new("/bin/kill")
+            .args([signal, &pid.to_string()])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    }
+    true
+}
+
+/// mac：等应用**所有**进程消失（按 pid 复查，不依赖进程名匹配）。
+#[cfg(target_os = "macos")]
+fn wait_app_gone(app_name: &str, timeout: std::time::Duration) -> bool {
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        match winproc::app_pids(app_name) {
+            Ok(pids) if pids.is_empty() => return true,
+            // 枚举失败 = 不知道，宁可报「没关掉」也不能误判成已退出
+            Err(_) => return false,
+            Ok(_) => {}
+        }
+        if std::time::Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+}
+
 /// 进程消失后确认「不再复活、没有晚退的子进程」。
 ///
 /// 2026-10-25 实测踩坑：优雅关闭时客户端退出前会把内存会话写回登录态文件，
@@ -795,7 +878,8 @@ fn confirm_stable_exit(provider: &str) -> bool {
     true
 }
 
-/// 轮询等待客户端完全退出。
+/// 轮询等待客户端完全退出（Windows：按进程名；mac 用 [`wait_app_gone`] 按 pid）。
+#[cfg(not(target_os = "macos"))]
 fn wait_until_stopped(provider: &str, timeout: std::time::Duration) -> bool {
     let deadline = std::time::Instant::now() + timeout;
     while std::time::Instant::now() < deadline {
@@ -985,6 +1069,24 @@ mod winproc {
         process_lines()
     }
 
+    /// 某个 `.app` 应用包关联的全部进程 pid（主进程 + 包内 helper）。
+    ///
+    /// helper 的路径形如
+    /// `/Applications/X.app/Contents/Frameworks/X Helper.app/Contents/MacOS/X Helper`，
+    /// 同样带 `/x.app/contents/macos/`，所以按这个标记筛就够。
+    /// 返回 Err = 枚举失败（调用方按「不知道」处理，不能当成「没在跑」）。
+    pub fn app_pids(app_name: &str) -> Result<Vec<i32>, String> {
+        let needle = format!("/{}.app/contents/macos/", app_name.to_lowercase());
+        let mut pids: Vec<i32> = process_lines()?
+            .iter()
+            .filter(|line| line.contains(&needle))
+            .filter_map(|line| super::pid_of_line(line))
+            .collect();
+        pids.sort_unstable();
+        pids.dedup();
+        Ok(pids)
+    }
+
     /// 按「命令行里包含应用名」匹配运行中的客户端，返回 `.app` 应用包路径。
     pub fn matching_image_paths(names: &[&str]) -> Vec<PathBuf> {
         let Ok(lines) = process_lines() else {
@@ -1005,6 +1107,12 @@ mod winproc {
         out.dedup();
         out
     }
+}
+
+/// `pgrep -fl` 的一行（`<pid> <命令行>`）→ pid。抽出来便于单测。
+#[cfg(target_os = "macos")]
+fn pid_of_line(line: &str) -> Option<i32> {
+    line.split_whitespace().next()?.parse().ok()
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
@@ -1158,14 +1266,60 @@ mod tests {
 
     #[test]
     fn workbuddy_应能定位到安装好的客户端() {
-        if !matching_dirs(&spec_of("workbuddy").expect("spec"))
-            .iter()
-            .any(|d| d.join("WorkBuddy.exe").is_file())
-        {
-            return;
-        }
-        let (exe, _) = detect_client_exe("workbuddy").expect("应能定位到客户端");
-        let name = exe.file_name().unwrap_or_default().to_string_lossy();
-        assert_eq!(name, "WorkBuddy.exe", "解析到了 {exe:?}");
+        let Some((exe, _)) = detect_client_exe("workbuddy") else {
+            return; // 本机没装客户端：只要求不 panic
+        };
+        #[cfg(target_os = "macos")]
+        assert_eq!(
+            exe.file_name().unwrap_or_default().to_string_lossy(),
+            "WorkBuddy.app",
+            "解析到了 {exe:?}"
+        );
+        #[cfg(not(target_os = "macos"))]
+        assert_eq!(
+            exe.file_name().unwrap_or_default().to_string_lossy(),
+            "WorkBuddy.exe",
+            "解析到了 {exe:?}"
+        );
+    }
+
+    #[test]
+    fn app包路径能取出包内可执行文件() {
+        // macOS 的 `.app` 只能 `open`；要手动 exec（读官方密钥）必须换成包内二进制
+        let dir = tempfile::tempdir().unwrap();
+        let app = dir.path().join("Demo.app");
+        let macos = app.join("Contents").join("MacOS");
+        std::fs::create_dir_all(&macos).unwrap();
+        std::fs::write(macos.join("Electron"), b"bin").unwrap();
+        assert_eq!(executable_in(&app), macos.join("Electron"));
+
+        // 非 .app 原样返回（Windows 的 exe 路径走这条）
+        let plain = dir.path().join("WorkBuddy.exe");
+        std::fs::write(&plain, b"").unwrap();
+        assert_eq!(executable_in(&plain), plain);
+
+        // 空 .app（结构异常）也原样返回，由调用方如实报错
+        let empty = dir.path().join("Empty.app");
+        std::fs::create_dir_all(&empty).unwrap();
+        assert_eq!(executable_in(&empty), empty);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn 从pgrep行里取pid() {
+        assert_eq!(
+            pid_of_line("1234 /applications/workbuddy.app/contents/macos/electron"),
+            Some(1234)
+        );
+        assert_eq!(pid_of_line(""), None);
+        assert_eq!(pid_of_line("not-a-pid cmd"), None);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn app_pids只认应用包路径且不存在时返回空() {
+        // 枚举成功但没有这个应用 → 空列表（Err 才代表「不知道」）
+        let pids = winproc::app_pids("CheckinBoxNoSuchApp").expect("pgrep 应能枚举进程");
+        assert!(pids.is_empty());
     }
 }

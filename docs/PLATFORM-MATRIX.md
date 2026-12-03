@@ -19,29 +19,30 @@
 
 ## 平台依赖层（`core/platform/`）
 
-平台分支只允许写在这里。已建：`crypto`（凭据加密）、`timezone`（系统时区）。
+平台分支只允许写在这里。已建：`crypto`（凭据加密）、`appdata`（应用数据根）、
+`timezone`（系统时区）、`safe_storage`（Electron 钥匙串密钥）。
 
 | 能力 | Windows 实现 | macOS 实现 |
 |---|---|---|
 | 账号池凭据加密 | ✅ DPAPI（`core/dpapi.rs`，`platform::crypto` 转发） | ✅ Keychain 主密钥 + AES-256-GCM（`com.skyblueee.checkinbox` / `credential-master-key`） |
-| 客户端登录态解密（Electron safeStorage） | ✅ DPAPI 解 `Local State` 的 `encrypted_key` | ❌ 待做：mac 的 safeStorage 密钥在 Keychain 条目 `<App> Safe Storage`，派生算法是 PBKDF2-SHA1 1003 轮 + AES-128-CBC |
+| 客户端登录态解密（Electron safeStorage） | ✅ DPAPI 解 `Local State` 的 `encrypted_key` | ✅ 钥匙串条目 `<App> Safe Storage` → PBKDF2-SHA1 1003 轮 → AES-128-CBC（**固定 IV 16 空格**）；2026-12-03 用码道真机 blob 验过「解→回写→再解」一致 |
 | 找客户端 | 注册表 App Paths（`winreg`） | ✅ 扫 `/Applications`、`~/Applications` 的 `.app`，返回应用包路径 |
 | 客户端进程检测 | `Toolhelp32`（`core/launcher.rs`） | ✅ `pgrep -fl` 按命令行里的 `.app` 路径匹配（Trae / WorkBuddy 包内可执行文件都叫 `Electron`，只能这样区分） |
 | 打开 / 关闭客户端 | `explorer.exe` / `taskkill` | ✅ `open <app>` / `SIGTERM`→`SIGKILL`（AppleScript `quit` 会等应用回话，客户端弹确认框就挂死，已弃用） |
-| 换号写入客户端登录态 | 各平台凭据格式 | ⚠️ 放行 MiniMax / 妙手 / **Trae**（storage.json 自有 tc 加密，格式与 Windows 一致，2026-12-03 实测切号成功）；WorkBuddy / Qoder / 码道待 safeStorage 适配 |
+| 换号写入客户端登录态 | 各平台凭据格式 | ✅ MiniMax / 妙手 / Trae / WorkBuddy / 码道 / Qoder 均已放行（码道按真机 blob 验过「解→写→再解」往返；Qoder 已实测双向换号） |
 | Trae 会话库密钥扫描 | 进程内存扫描（`core/trae_key.rs`） | ❌ **永久不支持**：SIP 禁止扫进程内存 |
 
 ## 各平台业务功能
 
 | 平台 | Windows | macOS | 差异说明 |
 |---|---|---|---|
-| MiniMax Code（签到/额度/导入） | ✅ | ✅ 状态+额度已实测 | `~/.minimax` 路径通用；2026-12-03 mac 真机用迁移包凭据读到签到状态与额度。**领取**尚未在 mac 上跑过 |
-| ZCode（导入/额度） | ✅ | ❌ | 余额接口返回 HTTP 400 `parameter error`：本机没有 `~/.zcode` 登录态，`x-device-mid` 为空。需客户端在 mac 上先登录一次再验证 |
-| 妙手（导入/额度） | ✅ | ✅ 状态+额度已实测 | `~/.meituan-catpaw` 路径通用，迁移包凭据直接可用 |
-| WorkBuddy（签到/切号/会话迁移） | ✅ | ⚠️ 只读可用 | 账号池凭据能查签到状态与额度；**换号/本机导入**依赖 safeStorage（mac 在 Keychain，未适配），会话迁移逻辑跨平台 |
-| Qoder CN | ✅ | ⚠️ 只读可用 | 额度可读；签到活动当天未下发、换号依赖 `auth.v1.dat` safeStorage（未适配） |
-| CodeArts（码道） | ✅ | ❌ | 路径已改走 `platform::appdata`（`~/Library/Application Support/codearts`），但客户端在 mac 上还没登录过，`secretStorage` 不存在 |
-| Trae CN | ✅ 签到/切号/迁移 | ⚠️ 签到/切号已实测 | 本机导入按 `~/Library/Application Support/Trae CN` 读 storage.json；切号写入同一格式（写前按代备份）；**会话迁移永久不支持**（SIP 禁读进程内存），切号时自动跳过 |
+| MiniMax Code（签到/额度/导入/切号） | ✅ | ✅ 已实测（切号/关开/导入/状态额度；空转 token 强制刷新已验证） | `~/.minimax` 路径通用；客户端配置目录改走 `platform::appdata::roaming()`（mac `~/Library/Application Support/MiniMax`）。**领取**尚未在 mac 上跑过 |
+| ZCode（导入/额度） | ✅ | ✅ 已实测（导入 + 额度查询） | JWT 存在 `~/.zcode/v2/credentials.json`（`enc:v2:os:`）；mac 密钥在钥匙串 `ZCode Credential Encryption`，账号是 `credentials.json` 绝对路径的 sha256。首次读取会弹一次授权框 |
+| 妙手（导入/额度/切号） | ✅ | ✅ 已实测（导入 + 状态额度 + 关/开客户端） | `~/.meituan-catpaw` 路径通用；本机只有一个账号，换号未实测 |
+| WorkBuddy（签到/切号/会话迁移） | ✅ | ✅ 已实测（切号双向、会话归属、回滚修复、多代备份） | mac 共享 auth 文件 + 客户端原生 binding 取密钥；会话按 `sessions.user_id` 跟随当前账号 |
+| Qoder CN | ✅ | ✅ 额度已实测；切号已实测（双向） | 数据目录走 `platform::appdata`（mac `~/Library/Application Support/com.qodercn.app.stable`）；`auth.v1.dat` 的钥匙串服务名是 `Qoder CN App Safe Storage`（目录名是包名，需单独映射）；会话库无账号归属列，本机共享、不搬历史 |
+| CodeArts（码道） | ✅ | ✅ 签到/额度/导入已实测；切号 ⚠️ | `~/Library/Application Support/codearts`（`platform::appdata`）；`secretStorage` 已能解/加密回写；本机账号是旧版授权（缺 `client_id`），换号需浏览器授权后再验 |
+| Trae CN | ✅ 签到/切号/迁移 | ⚠️ 签到/导入已实测；切号待验 | 本机导入按 `~/Library/Application Support/Trae CN` 读 storage.json；**会话迁移永久不支持**（SIP 禁读进程内存），切号时自动跳过 |
 | 豆包 | ✅ 导入/状态 | ⚠️ 只读可用 | 路径改走 `platform::appdata::local()`；状态与额度已实测，代签本来就不做 |
 
 ## 已知问题（跨平台共性，与 mac 无关）
@@ -54,8 +55,8 @@
 
 - [x] **M1 编译通过**：`feat/macos` 在 CI macos runner 上 `cargo check --lib` 绿；
   2026-12-03 本地 arm64 复验：`cargo check`（lib + bin）零告警、`cargo test --lib` **193 passed / 0 failed**
-- [~] **M2 P0 三平台**：MiniMax / 妙手 的状态与额度已在 mac 真机跑通（凭据来自 Windows 迁移包）；
-      **领取**、ZCode、以及 `platform::client`（客户端定位 + 进程检测，现在 `core/launcher.rs` 还是空桩）待做
-- [x] **M3 凭据层（账号池）**：`platform::crypto` mac 实现完成（Keychain 主密钥 + AES-256-GCM），
-      账号池能落盘；**仍缺**客户端登录态解密（Electron safeStorage 在 mac 的 Keychain 条目）
+- [~] **M2 P0 三平台**：MiniMax / WorkBuddy / 妙手 / ZCode / 码道 的导入、状态与额度已在 mac 真机跑通；
+      MiniMax / WorkBuddy 切号已实测；剩下 MiniMax「领取」、Trae 切号、码道换号（需浏览器授权账号）
+- [x] **M3 凭据层**：`platform::crypto` mac 实现完成（Keychain 主密钥 + AES-256-GCM），
+      Electron safeStorage 也补齐（`platform::safe_storage`：钥匙串 `<App> Safe Storage` → PBKDF2-SHA1 1003 轮 → AES-128-CBC 固定 IV）
 - [ ] **M4 发版**：CI 出 dmg + 更新 manifest，双平台 tag 一次发布（前置：签名公证决策）
