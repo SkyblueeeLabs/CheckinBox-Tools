@@ -38,8 +38,8 @@ pub struct AgentScheduleConfig {
     /// WorkBuddy 按 UID 过滤本地会话，需要切换时合并；Qoder 本地会话默认共享，不用此开关。
     /// 勾选后每次「切换客户端账号」把会话记录带给目标账号；
     /// 不勾选则完全不碰聊天数据（与旧版行为一致）。
-    /// MiniMax 的会话在服务端自动同步，此开关对它不存在。
-    #[serde(default)]
+    /// MiniMax 的会话本机共享、不按账号隔离，此开关对它不存在。
+    #[serde(default = "default_true")]
     pub chat_sync_enabled: bool,
 }
 
@@ -54,7 +54,7 @@ impl Default for AgentScheduleConfig {
             start_minute: 6 * 60,
             end_minute: 8 * 60,
             refresh_interval_minutes: default_refresh_interval(),
-            chat_sync_enabled: false,
+            chat_sync_enabled: true,
         }
     }
 }
@@ -80,7 +80,7 @@ impl AgentScheduleConfig {
             start_minute,
             end_minute,
             refresh_interval_minutes: default_refresh_interval(),
-            chat_sync_enabled: false,
+            chat_sync_enabled: true,
         }
     }
 }
@@ -326,6 +326,12 @@ pub struct AppConfig {
     /// 没列出的平台按平台自身能力（`Provider::claim_mode`）走。
     #[serde(default)]
     pub claim_modes: BTreeMap<String, ClaimMode>,
+    /// 「换号同步聊天记录」默认改为开启后的一次性迁移标记。
+    ///
+    /// 老配置里存的是 `false`（旧默认），但分不清是默认值还是用户主动关的。
+    /// v0.3.0 起统一打开一次并置位，之后用户再关就尊重用户的选择。
+    #[serde(default)]
+    pub chat_sync_default_on_migrated: bool,
     /// 已经写入过应用内提醒的版本号（每个版本只发一次更新说明）。
     #[serde(default)]
     pub release_notes_version: Option<String>,
@@ -360,6 +366,8 @@ impl Default for AppConfig {
         Self {
             scheduler: SchedulerConfig::default(),
             update: UpdateConfig::default(),
+            // 全新安装：默认值已经是「换号同步聊天记录=开」，无需再迁移一次
+            chat_sync_default_on_migrated: true,
             active_accounts: BTreeMap::new(),
             client_paths: BTreeMap::new(),
             alert_thresholds: BTreeMap::new(),
@@ -387,7 +395,24 @@ impl AppConfig {
         if raw.trim().is_empty() {
             return Ok(Self::default());
         }
-        Ok(serde_json::from_str(&raw).unwrap_or_default())
+        let mut config: Self = serde_json::from_str(&raw).unwrap_or_default();
+        if config.apply_chat_sync_default_on() {
+            let _ = config.save();
+        }
+        Ok(config)
+    }
+
+    /// 一次性把「换号同步聊天记录」打开（v0.3.0 默认值变更）。
+    /// 返回是否发生了修改，调用方据此决定要不要落盘。
+    pub fn apply_chat_sync_default_on(&mut self) -> bool {
+        if self.chat_sync_default_on_migrated {
+            return false;
+        }
+        self.chat_sync_default_on_migrated = true;
+        for schedule in self.scheduler.agents.values_mut() {
+            schedule.chat_sync_enabled = true;
+        }
+        true
     }
 
     pub fn save(&self) -> Result<()> {
@@ -481,6 +506,35 @@ mod tests {
     }
 
     #[test]
+    #[test]
+    fn 换号同步聊天记录默认开启() {
+        assert!(AgentScheduleConfig::default().chat_sync_enabled);
+        assert!(AgentScheduleConfig::default_for("trae").chat_sync_enabled);
+        // 旧配置里没有这个字段时也按开启算
+        let raw = r#"{"enabled":true,"startMinute":360,"endMinute":480}"#;
+        let parsed: AgentScheduleConfig = serde_json::from_str(raw).unwrap();
+        assert!(parsed.chat_sync_enabled);
+    }
+
+    #[test]
+    fn 旧配置一次性打开换号同步且只做一次() {
+        let mut config = AppConfig::default();
+        config.scheduler.agents.insert(
+            "trae".into(),
+            AgentScheduleConfig { chat_sync_enabled: false, ..AgentScheduleConfig::default() },
+        );
+        config.chat_sync_default_on_migrated = false;
+
+        assert!(config.apply_chat_sync_default_on(), "首次应当迁移");
+        assert!(config.scheduler.agents["trae"].chat_sync_enabled, "旧配置应被打开");
+        assert!(config.chat_sync_default_on_migrated);
+
+        // 用户之后主动关掉，第二次加载不再强制打开
+        config.scheduler.agents.get_mut("trae").unwrap().chat_sync_enabled = false;
+        assert!(!config.apply_chat_sync_default_on(), "已迁移过就不再动");
+        assert!(!config.scheduler.agents["trae"].chat_sync_enabled, "要尊重用户的选择");
+    }
+
     fn 默认顺序按三区排且自动签到里Qoder在末尾() {
         let cfg = AppConfig::default();
         let order = cfg.sort_provider_ids(

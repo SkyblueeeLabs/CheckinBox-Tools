@@ -372,7 +372,7 @@ refreshTokenExpiresAt, user:{id,name,email,phone,avatarUrl}, authenticationConte
   服务端 `GET /api/remote/v1/chat_sessions`。详见 `docs/trae-hardening.md` §10。
 - 会话迁移（2026-12-02 实现，借鉴 bean0283/twin-switch MIT）：密钥从运行中的客户端进程内存扫
   （`x'<key>'` 字面量，本机 3.5 s）并 DPAPI 存盘；页级解密 + 合并 WAL + 把来源账号的会话挂到目标账号的
-  同路径 project（move 语义，不复制副本）+ 增量回写 + 原子替换。「换号同步聊天记录」开关默认关；
+  同路径 project（move 语义，不复制副本）+ 增量回写 + 原子替换。「换号同步聊天记录」开关 v0.3.0 起默认开（老配置启动时一次性打开，用户仍可关）；
   扫不到密钥时只换号不动会话。真机 A→B 切号验证待做。详见 `docs/trae-hardening.md` §11–§12。
 - 多账号签到：两个账号同机实测通过（A 用真机号、B 用同源衍生号），均 +100，未触发
   9074/9095；B 的累计发放 2,100（注册 1,500 + 每月 500 + 签到 100）。
