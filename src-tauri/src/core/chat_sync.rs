@@ -921,7 +921,7 @@ fn workbuddy_config_dir() -> Option<PathBuf> {
 /// Cockpit's WorkBuddy 5.x path: the conversation list is filtered from the
 /// shared `workbuddy.db` by `sessions.user_id`, so copy/seed files alone do not
 /// make the conversations visible to the selected account.
-fn remap_workbuddy_database_user_id(
+pub(crate) fn remap_workbuddy_database_user_id(
     db_path: &Path,
     target_uid: &str,
     backup_dir: &Path,
@@ -952,6 +952,32 @@ fn remap_workbuddy_database_user_id(
     let active_filter = if has_deleted_at { " AND deleted_at IS NULL" } else { "" };
     let count_sql = format!("SELECT COUNT(*) FROM sessions WHERE user_id != ?1{active_filter}");
     let moved: usize = connection.query_row(&count_sql, [target_uid], |row| row.get(0))?;
+    // 分组（spaces）同样带 user_id：只迁会话不迁分组，会话会挂在不属于当前账号的
+    // 分组上 —— WorkBuddy 按 user_id 过滤分组，结果就是「当前账号没有任何分组」、
+    // 在分组里新建会话失败（2026-12-03 真机复现）。
+    let has_spaces: bool = connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='spaces')",
+        [], |row| row.get(0),
+    )?;
+    // 写库阶段要复用同一条过滤条件，先在外面算好
+    let mut space_filter = String::new();
+    let spaces_moved: usize = if has_spaces {
+        let space_cols: Vec<String> = connection
+            .prepare("PRAGMA table_info(spaces)")?
+            .query_map([], |row| row.get::<_, String>(1))?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        if !space_cols.iter().any(|column| column == "user_id") {
+            0
+        } else {
+            if space_cols.iter().any(|column| column == "deleted_at") {
+                space_filter.push_str(" AND deleted_at IS NULL");
+            }
+            let sql = format!("SELECT COUNT(*) FROM spaces WHERE user_id != ?1{space_filter}");
+            connection.query_row(&sql, [target_uid], |row| row.get(0))?
+        }
+    } else {
+        0
+    };
     drop(connection);
     if moved == 0 {
         return Ok(ChatSyncReport::default());
@@ -975,11 +1001,20 @@ fn remap_workbuddy_database_user_id(
     let update_sql = format!("UPDATE sessions SET user_id = ?1 WHERE user_id != ?1{active_filter}");
     let transaction = connection.transaction()?;
     let updated = transaction.execute(&update_sql, [target_uid])?;
+    let mut spaces_updated = 0usize;
+    if spaces_moved > 0 {
+        let space_sql = format!("UPDATE spaces SET user_id = ?1 WHERE user_id != ?1{space_filter}");
+        spaces_updated = transaction.execute(&space_sql, [target_uid])?;
+    }
     transaction.commit()?;
 
     Ok(ChatSyncReport {
         action: "merged".into(),
-        detail: format!("WorkBuddy 数据库已将 {updated} 条未删除会话索引归入目标账号"),
+        detail: if spaces_updated > 0 {
+            format!("WorkBuddy 数据库已将 {updated} 条未删除会话索引与 {spaces_updated} 个分组归入目标账号")
+        } else {
+            format!("WorkBuddy 数据库已将 {updated} 条未删除会话索引归入目标账号")
+        },
         files: 1,
         bytes: std::fs::metadata(db_path).map(|meta| meta.len()).unwrap_or_default(),
         added: updated,
@@ -1515,6 +1550,60 @@ fn timestamp_of(conv: &serde_json::Value) -> i64 {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn workbuddy迁移时分组跟随会话一起归入目标账号() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("workbuddy.db");
+        let con = Connection::open(&db).unwrap();
+        con.execute_batch(
+            r#"
+            CREATE TABLE sessions (
+                id TEXT PRIMARY KEY, user_id TEXT, title TEXT,
+                deleted_at INTEGER, space_id TEXT, updated_at INTEGER
+            );
+            CREATE TABLE spaces (
+                id TEXT PRIMARY KEY, user_id TEXT, name TEXT,
+                deleted_at INTEGER, updated_at INTEGER
+            );
+            INSERT INTO sessions VALUES ('s1', 'uid-a', '会话A', NULL, 'sp1', 100);
+            INSERT INTO sessions VALUES ('s2', 'uid-a', '会话B', 1,    'sp1', 100);
+            INSERT INTO sessions VALUES ('s3', 'uid-b', '会话C', NULL, NULL,  200);
+            INSERT INTO spaces   VALUES ('sp1', 'uid-a', 'CheckinBox-Tools', NULL, 100);
+            INSERT INTO spaces   VALUES ('sp2', 'uid-a', '已删分组', 1, 100);
+            INSERT INTO spaces   VALUES ('sp3', 'uid-b', '旧账号分组', NULL, 200);
+            "#,
+        )
+        .unwrap();
+        let backup = dir.path().join("backup");
+        let report = remap_workbuddy_database_user_id(&db, "uid-t", &backup).unwrap();
+
+        // 2 条未删会话 + 2 个未删分组（uid-a 的 sp1、uid-b 的 sp3）都归入 uid-t
+        assert_eq!(report.added, 2, "未删会话应全部归入目标账号");
+        let con = Connection::open(&db).unwrap();
+        let spaces: String = con
+            .query_row(
+                "SELECT group_concat(id || ':' || user_id, ',') FROM spaces WHERE deleted_at IS NULL",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(spaces, "sp1:uid-t,sp3:uid-t", "未删分组应跟随迁移到目标账号");
+        let deleted_space: String = con
+            .query_row("SELECT user_id FROM spaces WHERE id = 'sp2'", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(deleted_space, "uid-a", "已删分组保持原归属（与已删会话口径一致）");
+        let sessions: String = con
+            .query_row(
+                "SELECT group_concat(user_id, ',') FROM sessions WHERE deleted_at IS NULL",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(sessions, "uid-t,uid-t");
+    }
+
     use super::*;
 
     struct TempDir(PathBuf);
