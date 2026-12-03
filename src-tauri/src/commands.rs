@@ -4293,6 +4293,67 @@ pub fn cli_import_accounts(
     Ok(())
 }
 
+/// 命令行只读探测账号池（`--check-accounts`）：逐账号查签到状态与额度，**不领取**。
+///
+/// 用途：换机 / 适配新平台后确认「哪些平台在这台机器上真能用」。
+pub fn cli_check_accounts() -> Result<(), String> {
+    let rt = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
+    rt.block_on(async {
+        let state = AppState::new();
+        if let Some(warning) = &state.store_warning {
+            println!("注意：{warning}\n");
+        }
+        let snapshot: Vec<(crate::core::provider::Account, serde_json::Value)> = {
+            let store = state.store.lock().unwrap();
+            store
+                .list()
+                .into_iter()
+                .filter_map(|account| {
+                    let cred = store.credential(&account.provider, &account.id).ok()?;
+                    Some((account, cred))
+                })
+                .collect()
+        };
+        println!("账号池 {} 条，只读探测（不领取）\n", snapshot.len());
+
+        for (account, cred) in snapshot {
+            let Some(provider) = state
+                .providers
+                .iter()
+                .find(|p| p.id() == account.provider)
+                .cloned()
+            else {
+                println!("【{}】{}：没有对应实现\n", account.provider, account.label);
+                continue;
+            };
+            println!("【{}】{}", provider.display_name(), account.label);
+            match provider.status(&account, &cred).await {
+                Ok(status) => println!(
+                    "  签到：{:?}（{} 分）{}",
+                    status.state, status.points, status.message
+                ),
+                Err(e) => println!("  签到：失败 —— {e}"),
+            }
+            match provider.quota(&account, &cred).await {
+                Ok(quota) => println!(
+                    "  额度：剩余 {} / 发放 {} / 已用 {}{}",
+                    quota.total_remaining,
+                    quota.total_granted,
+                    quota.total_consumed,
+                    if quota.message.is_empty() {
+                        String::new()
+                    } else {
+                        format!("（{}）", quota.message)
+                    }
+                ),
+                Err(e) => println!("  额度：失败 —— {e}"),
+            }
+            println!();
+        }
+        Ok(())
+    })
+}
+
 /// 命令行列出账号池（`--list-accounts`）：核对导入结果用，账号 id 打码。
 pub fn cli_list_accounts() -> Result<(), String> {
     let store = AccountStore::load().map_err(|e| e.to_string())?;

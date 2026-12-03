@@ -67,6 +67,15 @@ fn main() {
         return;
     }
 
+    // 命令行只读探测账号池：查签到状态与额度，不领取
+    if args.iter().any(|a| a == "--check-accounts") {
+        if let Err(e) = commands::cli_check_accounts() {
+            eprintln!("失败：{e}");
+            std::process::exit(1);
+        }
+        return;
+    }
+
     // 命令行列出账号池：核对导入结果
     if args.iter().any(|a| a == "--list-accounts") {
         if let Err(e) = commands::cli_list_accounts() {
