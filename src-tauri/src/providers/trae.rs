@@ -847,9 +847,10 @@ fn storage_path(app_dir: &Path) -> PathBuf {
 }
 
 fn default_app_dir() -> Result<PathBuf> {
-    let appdata = std::env::var_os("APPDATA")
+    // Windows `%APPDATA%\Trae CN`，macOS `~/Library/Application Support/Trae CN`
+    let root = crate::core::platform::appdata::roaming()
         .ok_or_else(|| anyhow!("没有找到 Trae CN 客户端数据目录"))?;
-    Ok(PathBuf::from(appdata).join(APP_DIRS[0]))
+    Ok(root.join(APP_DIRS[0]))
 }
 
 fn read_storage(path: &Path, allow_missing: bool) -> Result<Value> {

@@ -24,10 +24,10 @@ use super::trae_db::{read_page1, verify_page1_hmac};
 #[cfg(any(windows, test))]
 use super::trae_db::SALT_SZ;
 
-/// 本机会话库路径：`%APPDATA%\Trae CN\ModularData\ai-agent\database.db`。
+/// 本机会话库路径：Windows `%APPDATA%\Trae CN\...`，macOS `~/Library/Application Support/Trae CN\...`。
 pub fn database_path() -> Option<PathBuf> {
-    let appdata = std::env::var_os("APPDATA")?;
-    let p = PathBuf::from(appdata)
+    let appdata = crate::core::platform::appdata::roaming()?;
+    let p = appdata
         .join("Trae CN")
         .join("ModularData")
         .join("ai-agent")
@@ -375,10 +375,10 @@ mod tests {
 
     #[test]
     fn 库路径指向ModularData() {
-        let p = database_path();
-        if let Some(p) = p {
-            assert!(p.to_string_lossy().ends_with("ModularData\\ai-agent\\database.db"));
-        }
+        // 用 Path 拼期望值：Windows 是反斜杠、macOS 是斜杠，别把分隔符写死
+        let Some(p) = database_path() else { return };
+        let expected = PathBuf::from("ModularData").join("ai-agent").join("database.db");
+        assert!(p.ends_with(&expected), "实际路径：{}", p.display());
     }
 
     #[test]
