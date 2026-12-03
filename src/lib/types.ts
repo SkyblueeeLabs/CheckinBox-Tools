@@ -437,7 +437,7 @@ export interface InstallInfo {
   exePath: string;
   installDir: string;
   hasUninstaller: boolean;
-  installKind: "nsis" | "msi" | "portable";
+  installKind: "nsis" | "msi" | "portable" | "macos";
   oldInstalls: OldInstallInfo[];
 }
 

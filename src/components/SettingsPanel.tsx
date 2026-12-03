@@ -89,7 +89,7 @@ interface Props {
   updateSource?: UpdateSource;
   updateSkippedVersion?: string;
   updateLastCheckAt?: number;
-  installKind?: "nsis" | "msi" | "portable" | null;
+  installKind?: "nsis" | "msi" | "portable" | "macos" | null;
   onUpdateAutoCheck?: (enabled: boolean) => void;
   onUpdateSourceChange?: (source: UpdateSource) => void;
   onCheckUpdate?: () => void;

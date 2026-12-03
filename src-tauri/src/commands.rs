@@ -2103,6 +2103,35 @@ fn read_checkinbox_uninstall_entries() -> Vec<OldInstallInfo> {
     Vec::new()
 }
 
+/// 当前安装形态。
+///
+/// macOS 是 `.app` 分发，没有 NSIS / MSI / 便携 之分，统一报 `macos` ——
+/// 前端的「版本迁移提示」只对 Windows 有意义，靠这个值区分。
+fn install_kind_of(
+    entries: &[OldInstallInfo],
+    current_key: &str,
+    has_uninstaller: bool,
+) -> &'static str {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = (entries, current_key, has_uninstaller);
+        "macos"
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let current_entry = entries.iter().find(|entry| {
+            !entry.install_location.trim().is_empty()
+                && normalize_install_path(&entry.install_location) == current_key
+        });
+        match current_entry {
+            Some(entry) if entry.uninstall_string.to_lowercase().contains("msiexec") => "msi",
+            Some(_) => "nsis",
+            None if has_uninstaller => "nsis",
+            None => "portable",
+        }
+    }
+}
+
 /// 当前 exe 的安装形态与旧安装信息，供更新 UI 判断能否自动安装。
 #[tauri::command]
 pub async fn get_install_info() -> Result<InstallInfo, String> {
@@ -2125,25 +2154,7 @@ pub async fn get_install_info() -> Result<InstallInfo, String> {
         .unwrap_or(false);
 
     let entries = read_checkinbox_uninstall_entries();
-    let current_entry = entries
-        .iter()
-        .find(|entry| {
-            !entry.install_location.trim().is_empty()
-                && normalize_install_path(&entry.install_location) == current_key
-        });
-    let install_kind = match current_entry {
-        Some(entry)
-            if entry
-                .uninstall_string
-                .to_lowercase()
-                .contains("msiexec") =>
-        {
-            "msi"
-        }
-        Some(_) => "nsis",
-        None if has_uninstaller => "nsis",
-        None => "portable",
-    };
+    let install_kind = install_kind_of(&entries, &current_key, has_uninstaller);
     let old_installs = entries
         .into_iter()
         .filter(|entry| {

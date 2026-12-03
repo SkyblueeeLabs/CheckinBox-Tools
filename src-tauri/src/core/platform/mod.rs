@@ -5,11 +5,14 @@
 //!
 //! 目前收进来的能力：
 //!   * [`crypto`] —— 凭据加密（Windows DPAPI / macOS Keychain + AES-256-GCM）
+//!   * [`appdata`] —— 用户应用数据目录（`%APPDATA%` / `~/Library/Application Support`）
+//!   * [`timezone`] —— 系统时区 → IANA 名
 //!
 //! 还没收进来（M2 待办，见 `docs/PLATFORM-MATRIX.md`）：
 //!   * 客户端 exe 定位（现在散在 `core/launcher.rs`）
 //!   * 客户端进程检测（同上）
 //!   * Trae 会话库密钥扫描（Windows 专用，mac 上永久不支持）
 
+pub mod appdata;
 pub mod crypto;
 pub mod timezone;

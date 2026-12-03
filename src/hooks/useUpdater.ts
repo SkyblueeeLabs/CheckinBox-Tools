@@ -116,7 +116,9 @@ export function useUpdater(
           // localStorage 不可用时不记 dismissed
         }
         const hasOldInstall = info.oldInstalls.length > 0;
-        if (!dismissed && (hasOldInstall || info.installKind !== "nsis")) {
+        // macOS 版走 .app 分发，没有「便携版 / 安装版」这回事，提示只会误导读用户
+        const windowsOnly = info.installKind !== "macos";
+        if (!dismissed && windowsOnly && (hasOldInstall || info.installKind !== "nsis")) {
           setMigrationNotice(info);
         }
       }

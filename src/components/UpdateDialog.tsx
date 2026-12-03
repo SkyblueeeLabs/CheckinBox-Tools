@@ -18,7 +18,7 @@ export type UpdateActionState =
 interface Props {
   open: boolean;
   update: AvailableUpdate | null;
-  installKind: "nsis" | "msi" | "portable" | null;
+  installKind: "nsis" | "msi" | "portable" | "macos" | null;
   action: UpdateActionState;
   progress: number;
   error?: string;

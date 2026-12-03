@@ -124,7 +124,7 @@ fn normalize_ms(raw: i64) -> i64 {
 // ---------------------------------------------------------------------------
 
 pub fn user_data_dir() -> Option<PathBuf> {
-    dirs::data_local_dir().map(|d| d.join("Doubao").join("User Data"))
+    crate::core::platform::appdata::local().map(|d| d.join("Doubao").join("User Data"))
 }
 
 fn local_state_path() -> Option<PathBuf> {

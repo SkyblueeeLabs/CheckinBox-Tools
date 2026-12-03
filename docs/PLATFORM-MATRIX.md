@@ -14,6 +14,7 @@
 | 系统时区 → IANA | ✅ 注册表 + 映射表 | ✅ `/etc/localtime` | `core/platform/timezone.rs`；两边都在，取不到才回落 `Asia/Shanghai` |
 | 开机自启 | ✅ 注册表 | 🔜 LaunchAgent | `tauri-plugin-autostart` 自带 mac 实现，待验证 |
 | 应用内自动更新 | ✅ | 🔜 | Tauri updater 支持 mac，但分发必须签名+公证 |
+| 更新提示 / 版本迁移弹窗 | ✅ | ✅ 已屏蔽 | mac 上 `installKind` 报 `macos`，前端不弹「便携版」提示（那套文案只对 Windows 有意义） |
 | 分发签名 | 未签名可用 | ❌ 待办 | mac 陌生用户安装必须 Apple Developer（$99/年）+ notarize |
 
 ## 平台依赖层（`core/platform/`）
@@ -32,15 +33,14 @@
 
 | 平台 | Windows | macOS | 差异说明 |
 |---|---|---|---|
-| MiniMax Code（签到/额度/导入） | ✅ | ❓ | `~/.minimax` 路径通用，凭据格式待 mac 真机验证 |
-| ZCode（导入/额度） | ✅ | ❓ | `~/.zcode` 路径通用，credentials.json 解密待验证 |
-| 妙手（导入/额度） | ✅ | ❓ | `~/.meituan-catpaw` 路径通用，待验证 |
-| WorkBuddy（签到/切号/会话迁移） | ✅ | ❌ | 登录态 safeStorage 在 Keychain；路径 `~/Library/Application Support/WorkBuddy`；会话迁移的 WorkBuddy 侧合并逻辑跨平台，但登录态写入未适配 |
-| Qoder CN | ✅ | ❌ | `auth.v1.dat` safeStorage 同上；客户端有无 mac 版待确认 |
-| CodeArts（码道） | ✅ | ❌ | secretStorage + DPoP 写回未适配 |
-| Trae CN | ✅ 签到/切号/迁移 | ❌ 切号 | mac 版 Trae 存在与否待确认；即使存在：切号可用（OAuth 流程跨平台），会话迁移**永久不支持** |
-| 豆包 | ✅ 导入/状态 | ❌ | 会话读自 `%LOCALAPPDATA%`，mac 路径与结构未验证 |
-| 妙手 | ✅ | ❓ | 同上 |
+| MiniMax Code（签到/额度/导入） | ✅ | ✅ 状态+额度已实测 | `~/.minimax` 路径通用；2026-12-03 mac 真机用迁移包凭据读到签到状态与额度。**领取**尚未在 mac 上跑过 |
+| ZCode（导入/额度） | ✅ | ❌ | 余额接口返回 HTTP 400 `parameter error`：本机没有 `~/.zcode` 登录态，`x-device-mid` 为空。需客户端在 mac 上先登录一次再验证 |
+| 妙手（导入/额度） | ✅ | ✅ 状态+额度已实测 | `~/.meituan-catpaw` 路径通用，迁移包凭据直接可用 |
+| WorkBuddy（签到/切号/会话迁移） | ✅ | ⚠️ 只读可用 | 账号池凭据能查签到状态与额度；**换号/本机导入**依赖 safeStorage（mac 在 Keychain，未适配），会话迁移逻辑跨平台 |
+| Qoder CN | ✅ | ⚠️ 只读可用 | 额度可读；签到活动当天未下发、换号依赖 `auth.v1.dat` safeStorage（未适配） |
+| CodeArts（码道） | ✅ | ❌ | 路径已改走 `platform::appdata`（`~/Library/Application Support/codearts`），但客户端在 mac 上还没登录过，`secretStorage` 不存在 |
+| Trae CN | ✅ 签到/切号/迁移 | ❌ | 迁移包里的令牌按设备绑定，只能重授权；会话迁移**永久不支持**（SIP） |
+| 豆包 | ✅ 导入/状态 | ⚠️ 只读可用 | 路径改走 `platform::appdata::local()`；状态与额度已实测，代签本来就不做 |
 
 ## 已知问题（跨平台共性，与 mac 无关）
 
@@ -52,8 +52,8 @@
 
 - [x] **M1 编译通过**：`feat/macos` 在 CI macos runner 上 `cargo check --lib` 绿；
   2026-12-03 本地 arm64 复验：`cargo check`（lib + bin）零告警、`cargo test --lib` **193 passed / 0 failed**
-- [ ] **M2 P0 三平台**：MiniMax / ZCode / 妙手 在 mac 真机完成导入 + 签到 + 额度
-      （前置：`platform::client` 客户端定位与进程检测，现在 `core/launcher.rs` 里还是空桩）
+- [~] **M2 P0 三平台**：MiniMax / 妙手 的状态与额度已在 mac 真机跑通（凭据来自 Windows 迁移包）；
+      **领取**、ZCode、以及 `platform::client`（客户端定位 + 进程检测，现在 `core/launcher.rs` 还是空桩）待做
 - [x] **M3 凭据层（账号池）**：`platform::crypto` mac 实现完成（Keychain 主密钥 + AES-256-GCM），
       账号池能落盘；**仍缺**客户端登录态解密（Electron safeStorage 在 mac 的 Keychain 条目）
 - [ ] **M4 发版**：CI 出 dmg + 更新 manifest，双平台 tag 一次发布（前置：签名公证决策）

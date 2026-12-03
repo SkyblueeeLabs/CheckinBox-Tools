@@ -36,12 +36,16 @@ export function portableDownloadUrl(version: string): string {
   return `https://gitee.com/${GITEE_REPO}/releases/download/v${version}/CheckinBox_${version}_portable.exe`;
 }
 
-export function updateInstallKindLabel(kind: "nsis" | "msi" | "portable"): string {
+export function updateInstallKindLabel(
+  kind: "nsis" | "msi" | "portable" | "macos"
+): string {
   switch (kind) {
     case "nsis":
       return "安装版";
     case "msi":
       return "MSI 版";
+    case "macos":
+      return "macOS 版";
     default:
       return "便携版";
   }

@@ -124,8 +124,9 @@ struct BrowserOAuthContext {
     created_at: i64,
 }
 
+/// 客户端数据目录：Windows `%APPDATA%\codearts`，macOS `~/Library/Application Support/codearts`。
 fn codearts_root() -> Option<PathBuf> {
-    std::env::var_os("APPDATA").map(|dir| PathBuf::from(dir).join("codearts"))
+    crate::core::platform::appdata::roaming().map(|dir| dir.join("codearts"))
 }
 
 /// 读桌面客户端自己的 OAuth 配置（`resources/product.json`）。
@@ -172,7 +173,7 @@ fn jwk_value(value: &Value) -> Value {
 
 /// 从 `secretStorage` 里解出会话（客户端可能有多份，取第一份能解的）。
 fn read_stored_session() -> Result<StoredSession> {
-    let root = codearts_root().ok_or_else(|| anyhow!("找不到 APPDATA，无法定位码道登录态"))?;
+    let root = codearts_root().ok_or_else(|| anyhow!("找不到用户应用数据目录，无法定位码道登录态"))?;
     let key = os_crypt::read_key(&root.join("Local State"))
         .map_err(|e| anyhow!("读取码道本机密钥失败：{e}"))?;
     let dir = root.join("secretStorage");
