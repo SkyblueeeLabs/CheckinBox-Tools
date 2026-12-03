@@ -707,13 +707,17 @@ pub fn close_client(provider: &str) -> bool {
     //    注意 Electron 应用可能「关到托盘」，所以等一小段再看。
     #[cfg(target_os = "macos")]
     {
-        // 不发 AppleScript `quit`：它会等应用回话，客户端弹确认框时直接挂住（实测 90s 不返回）。
-        // 用 SIGTERM 让 Electron 自己跑 beforeunload / 写盘收尾，语义等价且不阻塞。
-        let _ = std::process::Command::new("/usr/bin/pkill")
-            .args(["-TERM", "-f", &format!("/{}.app/", spec.app_name)])
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status();
+        // 首选让应用自己退（AppleEvent `quit`，等价于 Cmd+Q）：
+        // 直接 SIGTERM/SIGKILL 会被 macOS 记成「意外终止」，弹一个崩溃报告框要用户点掉。
+        // 但 osascript 会一直等应用回话（客户端弹确认框时实测卡死 90s），所以要限时，
+        // 超时就把 osascript 收掉、退回 SIGTERM。
+        if !osascript_quit(&spec.app_name, std::time::Duration::from_secs(6)) {
+            let _ = std::process::Command::new("/usr/bin/pkill")
+                .args(["-TERM", "-f", &format!("/{}.app/", spec.app_name)])
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status();
+        }
     }
     #[cfg(not(target_os = "macos"))]
     for exe in spec.exe_names {
@@ -747,6 +751,32 @@ pub fn close_client(provider: &str) -> bool {
             return true;
         }
     }
+    false
+}
+
+/// mac：请应用自己退出（AppleEvent quit），最多等 `timeout`。
+///
+/// 返回 true = osascript 正常返回（应用已接受退出请求）；
+/// 返回 false = 超时或起不来，调用方应退回强制手段。
+#[cfg(target_os = "macos")]
+fn osascript_quit(app_name: &str, timeout: std::time::Duration) -> bool {
+    let Ok(mut child) = std::process::Command::new("/usr/bin/osascript")
+        .args(["-e", &format!("tell application \"{app_name}\" to quit")])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+    else {
+        return false;
+    };
+    let deadline = std::time::Instant::now() + timeout;
+    while std::time::Instant::now() < deadline {
+        match child.try_wait() {
+            Ok(Some(status)) => return status.success(),
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(200)),
+            Err(_) => break,
+        }
+    }
+    let _ = child.kill();
     false
 }
 

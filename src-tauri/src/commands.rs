@@ -4338,6 +4338,34 @@ pub fn cli_diagnose() -> Result<(), String> {
         ));
     }
 
+    // 账号池明细（不含令牌，只看身份与凭据形态，排障用）
+    body.push_str("\naccounts:\n");
+    if let Ok(store) = AccountStore::load() {
+        for account in store.list() {
+            let cred = store.credential(&account.provider, &account.id).ok();
+            let source = cred
+                .as_ref()
+                .and_then(|c| c["cred_source"].as_str())
+                .unwrap_or("-");
+            let uid = cred
+                .as_ref()
+                .and_then(|c| c["user_id"].as_str().or_else(|| c["ide_user_id"].as_str()))
+                .unwrap_or("-");
+            let has_refresh = cred
+                .as_ref()
+                .map(|c| {
+                    ["refresh_token", "access_token", "token", "jwt", "sessionid"]
+                        .iter()
+                        .any(|k| c[*k].as_str().map(|v| !v.is_empty()).unwrap_or(false))
+                })
+                .unwrap_or(false);
+            body.push_str(&format!(
+                "  {} | {} | src={} | uid={} | token={} | origin={}\n",
+                account.provider, account.label, source, uid, has_refresh, account.origin
+            ));
+        }
+    }
+
     let target = crate::core::paths::data_dir().join("_diagnose.txt");
     std::fs::write(&target, body).map_err(|e| e.to_string())?;
     println!("诊断已写入：{}", target.display());

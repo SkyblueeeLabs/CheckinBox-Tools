@@ -165,9 +165,26 @@ impl AccountStore {
                 account.id = existing_id;
             }
         }
+        let key = Self::key(&account.provider, &account.id);
+        let incoming_oauth = cred_is_oauth(cred);
+
+        // 「本机导入」只是客户端当前登录态的快照（往往没有 refresh token），
+        // 拿它覆盖已有的浏览器授权凭据会**丢掉可续期材料**，账号从此不能换号。
+        // 反向覆盖是允许的：授权来的凭据更完整。
+        if !incoming_oauth {
+            if let Some(existing) = self.accounts.get(&key) {
+                if stored_is_oauth(&existing.credential) {
+                    // 只更新展示信息（昵称 / 来源），凭据保持原样
+                    let mut updated = existing.clone();
+                    updated.account = account;
+                    self.accounts.insert(key, updated);
+                    return self.save();
+                }
+            }
+        }
+
         let plain = serde_json::to_vec(cred)?;
         let cipher = crypto::protect(&plain)?;
-        let key = Self::key(&account.provider, &account.id);
         self.accounts.insert(
             key,
             StoredAccount {
