@@ -3940,19 +3940,19 @@ button:disabled {
   flex: none;
   font-size: 11px;
   font-weight: 650;
-  color: var(--text-2);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  padding: 3px 8px;
+  color: var(--blue);
+  background: color-mix(in srgb, var(--blue) 7%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--blue) 22%, var(--line));
+  padding: 3px 9px;
   border-radius: var(--r-md);
   text-decoration: none;
   cursor: pointer;
   z-index: 1;
-  transition: color 0.12s, border-color 0.12s;
+  transition: background 0.14s, border-color 0.14s;
 }
 .dash-agent-site:hover {
-  color: var(--accent);
-  border-color: var(--accent);
+  background: color-mix(in srgb, var(--blue) 12%, var(--surface));
+  border-color: color-mix(in srgb, var(--blue) 35%, var(--line));
 }
 .dash-agent-wrap .dash-agent-head {
   padding-right: 64px;
