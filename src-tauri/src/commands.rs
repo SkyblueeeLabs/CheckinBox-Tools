@@ -4304,6 +4304,69 @@ pub fn cli_import_accounts(
     Ok(())
 }
 
+/// 命令行诊断（`--diagnose`）：把平台、加密后端、客户端定位与进程状态写进文件。
+///
+/// 为什么写文件而不是打印：从 Finder / `open -a` 起动的 GUI 进程没有控制台，
+/// stdout 会丢；排障时（尤其换机器、权限相关的问题）需要一份能读的落地报告。
+pub fn cli_diagnose() -> Result<(), String> {
+    use crate::core::launcher;
+
+    let mut body = String::new();
+    body.push_str(&format!("os = {}\n", std::env::consts::OS));
+    body.push_str(&format!("arch = {}\n", std::env::consts::ARCH));
+    body.push_str(&format!(
+        "crypto = {}\n",
+        crate::core::platform::crypto::backend()
+    ));
+    body.push_str(&format!("tz = {}\n", crate::core::tz::iana_timezone()));
+    body.push_str(&format!(
+        "data_dir = {}\n\n",
+        crate::core::paths::data_dir().display()
+    ));
+
+    for provider in [
+        "minimax", "qoder", "miaoshou", "trae", "workbuddy", "zcode", "doubao", "codearts",
+    ] {
+        let exe = launcher::client_exe(provider);
+        body.push_str(&format!(
+            "{provider}: exe={} state={:?} running={}\n",
+            exe.as_ref()
+                .map(|p| p.display().to_string())
+                .unwrap_or_else(|| "-".into()),
+            launcher::client_process_state(provider),
+            launcher::is_running(provider),
+        ));
+    }
+
+    let target = crate::core::paths::data_dir().join("_diagnose.txt");
+    std::fs::write(&target, body).map_err(|e| e.to_string())?;
+    println!("诊断已写入：{}", target.display());
+    Ok(())
+}
+
+/// 命令行打开客户端（`--open-client <provider>`）：与界面「打开客户端」同一套逻辑。
+pub fn cli_open_client(provider: &str) -> Result<(), String> {
+    if crate::core::launcher::is_running(provider) {
+        println!("{provider} 客户端已经在运行");
+        return Ok(());
+    }
+    let exe = crate::core::launcher::client_exe(provider)
+        .ok_or_else(|| format!("没找到 {provider} 的客户端程序"))?;
+    crate::core::launcher::launch(provider, &exe).map_err(|e| e.to_string())?;
+    println!("已启动：{}", exe.display());
+    Ok(())
+}
+
+/// 命令行关闭客户端（`--close-client <provider>`）。
+pub fn cli_close_client(provider: &str) -> Result<(), String> {
+    if crate::core::launcher::close_client(provider) {
+        println!("已关闭 {provider} 客户端");
+        Ok(())
+    } else {
+        Err(format!("{provider} 客户端没能完全退出，请手动检查"))
+    }
+}
+
 /// 命令行只读探测账号池（`--check-accounts`）：逐账号查签到状态与额度，**不领取**。
 ///
 /// 用途：换机 / 适配新平台后确认「哪些平台在这台机器上真能用」。

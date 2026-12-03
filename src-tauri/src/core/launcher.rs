@@ -22,9 +22,12 @@ use std::path::{Path, PathBuf};
 struct ClientSpec {
     /// 候选 exe 文件名（第一个是主程序，其余是启动器这类次要候选）
     exe_names: &'static [&'static str],
+    /// macOS 的应用名（`/Applications/<app_name>.app`）；Windows 上不用
+    app_name: &'static str,
     /// 安装目录名关键词（小写包含匹配）
     dir_keywords: &'static [&'static str],
-    /// 旧版本写死的路径（最后的兜底）
+    /// 旧版本写死的路径（最后的兜底）；macOS 不用，走 .app 扫描
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     legacy_paths: &'static [&'static str],
 }
 
@@ -32,6 +35,7 @@ fn spec_of(provider: &str) -> Option<ClientSpec> {
     match provider {
         "minimax" => Some(ClientSpec {
             exe_names: &["MiniMax Code.exe"],
+            app_name: "MiniMax Code",
             dir_keywords: &["minimax"],
             legacy_paths: &[
                 r"D:\Programs\MiniMax Code\MiniMax Code.exe",
@@ -41,11 +45,13 @@ fn spec_of(provider: &str) -> Option<ClientSpec> {
         "qoder" => Some(ClientSpec {
             // Launcher 是次要候选：真正的客户端在 .qoder-versions\<版本>\ 下
             exe_names: &["Qoder CN.exe", "Qoder CN Launcher.exe"],
+            app_name: "Qoder CN",
             dir_keywords: &["qoder"],
             legacy_paths: &[r"C:\Program Files\Qoder CN\Qoder CN.exe"],
         }),
         "miaoshou" => Some(ClientSpec {
             exe_names: &["妙手.exe"],
+            app_name: "妙手",
             dir_keywords: &["妙手", "catpaw", "meituan"],
             legacy_paths: &[
                 r"D:\meituan\妙手\妙手.exe",
@@ -54,6 +60,7 @@ fn spec_of(provider: &str) -> Option<ClientSpec> {
         }),
         "trae" => Some(ClientSpec {
             exe_names: &["Trae CN.exe"],
+            app_name: "Trae CN",
             dir_keywords: &["trae cn", "trae"],
             legacy_paths: &[r"D:\Programs\Trae CN\Trae CN.exe"],
         }),
@@ -62,18 +69,21 @@ fn spec_of(provider: &str) -> Option<ClientSpec> {
             // 本工具的登录态写在 `%APPDATA%\WorkBuddy`，旧 CodeBuddy 用的是
             // `%APPDATA%\CodeBuddy`，打开它不会读到切换后的账号。
             exe_names: &["WorkBuddy.exe"],
+            app_name: "WorkBuddy",
             dir_keywords: &["workbuddy"],
             legacy_paths: &[],
         }),
         "zcode" => Some(ClientSpec {
             // 智谱 ZCode（Z.ai），安装目录名 `ZCode`
             exe_names: &["ZCode.exe"],
+            app_name: "ZCode",
             dir_keywords: &["zcode"],
             legacy_paths: &[r"D:\Program Files\ZCode\ZCode.exe"],
         }),
         "doubao" => Some(ClientSpec {
             // 字节豆包桌面端（安装目录常为 <盘符>:\Program Files\Doubao\app\Doubao.exe）
             exe_names: &["Doubao.exe"],
+            app_name: "豆包",
             dir_keywords: &["doubao"],
             legacy_paths: &[
                 r"D:\Program Files\Doubao\app\Doubao.exe",
@@ -84,6 +94,7 @@ fn spec_of(provider: &str) -> Option<ClientSpec> {
             // 华为码道（客户端名 CodeArts）。进程名必须认出来：它在跑时会自己
             // 续期并回写 login 文件，我们不能插手，否则会把它的 refresh_token 撞掉。
             exe_names: &["CodeArts.exe"],
+            app_name: "CodeArts",
             dir_keywords: &["codearts"],
             legacy_paths: &[r"D:\Program Files\CodeArts\CodeArts.exe"],
         }),
@@ -118,39 +129,52 @@ fn app_paths_lookup(exe_name: &str) -> Option<PathBuf> {
     None
 }
 
-/// macOS：没有 App Paths 注册表，走 `/Applications` 扫描（M2 里程碑实现）。
-#[cfg(not(windows))]
+/// 其他平台：没有 App Paths 注册表。
+///
+/// macOS 走 `/Applications` 的 .app 扫描，不会调用到这里。
+#[cfg(not(any(windows, target_os = "macos")))]
 fn app_paths_lookup(_exe_name: &str) -> Option<PathBuf> {
     None
 }
 
 /// 要扫描的标准安装根。
 fn scan_roots() -> Vec<PathBuf> {
-    let mut roots = Vec::new();
-    for var in ["ProgramFiles", "ProgramFiles(x86)", "ProgramData"] {
-        if let Some(v) = std::env::var_os(var) {
-            roots.push(PathBuf::from(v));
+    #[cfg(target_os = "macos")]
+    {
+        let mut roots = vec![PathBuf::from("/Applications")];
+        if let Some(home) = dirs::home_dir() {
+            roots.push(home.join("Applications"));
         }
+        return roots;
     }
-    if let Some(local) = dirs::data_local_dir() {
-        roots.push(local.clone());
-        roots.push(local.join("Programs"));
-    }
-    if let Some(appdata) = dirs::data_dir() {
-        roots.push(appdata);
-    }
-    // 各盘符下常用的安装目录（覆盖 D:\Programs / D:\Program Files）。
-    for letter in b'C'..=b'Z' {
-        for name in ["Programs", "Program Files", "Program Files (x86)"] {
-            let programs = PathBuf::from(format!("{}:\\{name}", letter as char));
-            if programs.is_dir() {
-                roots.push(programs);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let mut roots = Vec::new();
+        for var in ["ProgramFiles", "ProgramFiles(x86)", "ProgramData"] {
+            if let Some(v) = std::env::var_os(var) {
+                roots.push(PathBuf::from(v));
             }
         }
+        if let Some(local) = dirs::data_local_dir() {
+            roots.push(local.clone());
+            roots.push(local.join("Programs"));
+        }
+        if let Some(appdata) = dirs::data_dir() {
+            roots.push(appdata);
+        }
+        // 各盘符下常用的安装目录（覆盖 D:\Programs / D:\Program Files）。
+        for letter in b'C'..=b'Z' {
+            for name in ["Programs", "Program Files", "Program Files (x86)"] {
+                let programs = PathBuf::from(format!("{}:\\{name}", letter as char));
+                if programs.is_dir() {
+                    roots.push(programs);
+                }
+            }
+        }
+        roots.sort();
+        roots.dedup();
+        roots
     }
-    roots.sort();
-    roots.dedup();
-    roots
 }
 
 /// 找出本机所有「名字像这个客户端」的安装目录。
@@ -158,9 +182,73 @@ fn scan_roots() -> Vec<PathBuf> {
 /// 两级扫描：根下的目录名匹配关键词就纳入，并继续看它子目录里匹配的
 /// （覆盖 `LocalAppData\Qoder CN\Qoder CN Launcher\` 这种嵌套布局）。
 /// App Paths 注册表定位到的 exe，其父目录链也一并纳入。
+#[cfg(target_os = "macos")]
+fn matching_dirs(spec: &ClientSpec) -> Vec<PathBuf> {
+    // mac 上客户端就是 `/Applications/<名字>.app` 这一层，不用两级扫描
+    let mut out: Vec<PathBuf> = Vec::new();
+    for root in scan_roots() {
+        let app = root.join(format!("{}.app", spec.app_name));
+        if app.is_dir() {
+            out.push(app);
+        }
+    }
+    // 应用名和关键词不一致时（如豆包 = 豆包.app）再按关键词兜一次
+    for root in scan_roots() {
+        let Ok(entries) = std::fs::read_dir(&root) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_lowercase();
+            let is_app = name.ends_with(".app");
+            let hit = spec
+                .dir_keywords
+                .iter()
+                .any(|k| name.contains(&k.to_lowercase()));
+            if is_app && hit && entry.path().is_dir() {
+                out.push(entry.path());
+            }
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+#[cfg(not(target_os = "macos"))]
 fn matching_dirs(spec: &ClientSpec) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = Vec::new();
 
+    #[cfg(target_os = "macos")]
+    {
+        // mac 上客户端就是 /Applications/<名字>.app 这一层，不用两级扫描
+        let _ = spec.dir_keywords;
+        for root in scan_roots() {
+            let app = root.join(format!("{}.app", spec.app_name));
+            if app.is_dir() {
+                out.push(app);
+            }
+        }
+        // 名字和关键词不一致时（豆包 = 豆包.app）再按关键词兜一次
+        for root in scan_roots() {
+            let Ok(entries) = std::fs::read_dir(&root) else { continue; };
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().to_lowercase();
+                let is_app = name.ends_with(".app");
+                let hit = spec
+                    .dir_keywords
+                    .iter()
+                    .any(|k| name.contains(&k.to_lowercase()));
+                if is_app && hit && entry.path().is_dir() {
+                    out.push(entry.path());
+                }
+            }
+        }
+        out.sort();
+        out.dedup();
+        return out;
+    }
+
+    #[cfg(not(target_os = "macos"))]
     for exe in spec.exe_names {
         if let Some(p) = app_paths_lookup(exe) {
             let mut cur = p.parent().map(Path::to_path_buf);
@@ -204,7 +292,8 @@ fn matching_dirs(spec: &ClientSpec) -> Vec<PathBuf> {
 }
 
 /// Qoder 的版本化布局：真实客户端在 `<安装根>\.qoder-versions\<版本>\` 下，
-/// 取语义化版本最大的那个。
+/// 取语义化版本最大的那个（Windows 安装器布局，macOS 没有）。
+#[cfg(not(target_os = "macos"))]
 fn qoder_versioned_exe(root: &Path) -> Option<PathBuf> {
     let versions = root.join(".qoder-versions");
     let Ok(entries) = std::fs::read_dir(&versions) else {
@@ -240,16 +329,43 @@ fn qoder_versioned_exe(root: &Path) -> Option<PathBuf> {
 /// 已保存的路径始终由对应的平台规则校验。
 pub fn validate_client_exe(provider: &str, path: &Path) -> Result<()> {
     let spec = spec_of(provider).ok_or_else(|| anyhow!("该平台没有桌面客户端"))?;
-    let matches_name = path.file_name().and_then(|name| name.to_str()).is_some_and(|name| {
-        spec.exe_names.iter().any(|candidate| name.eq_ignore_ascii_case(candidate))
-    });
-    if !matches_name {
-        return Err(anyhow!("请选择该平台的客户端程序：{}", spec.exe_names.join(" 或 ")));
+    let file_name = path.file_name().and_then(|name| name.to_str()).unwrap_or("");
+    let matches_name = spec
+        .exe_names
+        .iter()
+        .any(|candidate| file_name.eq_ignore_ascii_case(candidate));
+
+    // macOS：客户端是 `<名字>.app`，合法目标是应用包目录本身
+    #[cfg(target_os = "macos")]
+    {
+        let is_app = path.is_absolute()
+            && file_name.eq_ignore_ascii_case(&format!("{}.app", spec.app_name))
+            && path.is_dir();
+        if is_app {
+            return Ok(());
+        }
+        if !matches_name {
+            return Err(anyhow!(
+                "请选择该平台的客户端：/Applications/{}.app",
+                spec.app_name
+            ));
+        }
+        if !path.is_absolute() || !path.is_file() {
+            return Err(anyhow!("客户端已移动、删除或无法访问，请重新选择"));
+        }
+        return Ok(());
     }
-    if !path.is_absolute() || !path.is_file() {
-        return Err(anyhow!("客户端程序已移动、删除或无法访问，请重新选择"));
+
+    #[cfg(not(target_os = "macos"))]
+    {
+        if !matches_name {
+            return Err(anyhow!("请选择该平台的客户端程序：{}", spec.exe_names.join(" 或 ")));
+        }
+        if !path.is_absolute() || !path.is_file() {
+            return Err(anyhow!("客户端程序已移动、删除或无法访问，请重新选择"));
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 pub fn running_client_exe(provider: &str) -> Option<PathBuf> {
@@ -292,6 +408,14 @@ pub fn client_exe(provider: &str) -> Option<PathBuf> {
     resolve_client_exe(provider, configured.as_deref()).ok().map(|(path, _)| path)
 }
 
+#[cfg(target_os = "macos")]
+fn installed_client_exe(provider: &str) -> Option<PathBuf> {
+    // 候选就是 .app 应用包本身
+    let spec = spec_of(provider)?;
+    matching_dirs(&spec).into_iter().next()
+}
+
+#[cfg(not(target_os = "macos"))]
 fn installed_client_exe(provider: &str) -> Option<PathBuf> {
     let Some(spec) = spec_of(provider) else {
         return None;
@@ -384,6 +508,26 @@ pub fn data_dir(provider: &str) -> Option<PathBuf> {
 /// 「已切换并重启」却找不到客户端。
 pub fn launch(provider: &str, exe: &Path) -> Result<()> {
     validate_client_exe(provider, exe)?;
+
+    #[cfg(target_os = "macos")]
+    {
+        // .app 只能通过 LaunchServices 起：`open -a` 会正常激活 Dock 图标与窗口，
+        // 直接 exec 包内可执行文件会丢掉激活流程（窗口可能不前置）。
+        let status = std::process::Command::new("/usr/bin/open")
+            .arg(exe)
+            .status()
+            .map_err(|e| anyhow!("启动失败：{e}"))?;
+        if !status.success() {
+            return Err(anyhow!("启动客户端失败（open 退出码 {:?}）", status.code()));
+        }
+        if wait_until_running(provider, None, std::time::Duration::from_secs(15)) {
+            return Ok(());
+        }
+        return Err(anyhow!("等待客户端启动超时：未检测到客户端进程"));
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    {
     let exact_path = if provider == "qoder" && exe.file_name().is_some_and(|name| {
         name.to_string_lossy().eq_ignore_ascii_case("Qoder CN Launcher.exe")
     }) {
@@ -413,6 +557,7 @@ pub fn launch(provider: &str, exe: &Path) -> Result<()> {
         return Err(anyhow!("客户端启动后退出（退出码 {:?}）：请检查客户端是否可以手动打开", status.code()));
     }
     Err(anyhow!("等待客户端启动超时：未检测到所选程序在运行"))
+    }
 }
 
 fn normalized_exe_path(path: &Path) -> String {
@@ -449,6 +594,7 @@ fn spawn_hidden(program: &str, args: &[&str]) -> std::io::Result<std::process::C
 }
 
 #[cfg(not(windows))]
+#[allow(dead_code)]
 fn spawn_hidden(program: &str, args: &[&str]) -> std::io::Result<std::process::Child> {
     std::process::Command::new(program).args(args).spawn()
 }
@@ -481,6 +627,16 @@ pub fn client_process_state(provider: &str) -> ClientProcessState {
     process_state_from_names(provider, winproc::process_names_result())
 }
 
+/// 一条进程名（Windows 是 exe 名，macOS 是完整路径）是否属于目标客户端。
+fn process_name_matches(name: &str, target: &str) -> bool {
+    if name.eq_ignore_ascii_case(target) {
+        return true;
+    }
+    // macOS：进程叫 Electron 这类通用名，只能靠 `.app/Contents/MacOS/` 前面的应用名判断
+    let token = target.trim_end_matches(".exe").to_lowercase();
+    name.contains(".app/contents/macos/") && name.contains(&token)
+}
+
 /// 由「进程名枚举结果」推导三态（抽出来便于单测）。
 pub fn process_state_from_names(
     provider: &str,
@@ -492,7 +648,10 @@ pub fn process_state_from_names(
     let targets: Vec<String> = spec.exe_names.iter().map(|n| n.to_lowercase()).collect();
     match names {
         Ok(names) => {
-            if names.iter().any(|name| targets.iter().any(|t| name == t)) {
+            if names
+                .iter()
+                .any(|name| targets.iter().any(|t| process_name_matches(name, t)))
+            {
                 ClientProcessState::Running
             } else {
                 ClientProcessState::Absent
@@ -544,8 +703,19 @@ pub fn close_client(provider: &str) -> bool {
         return true;
     }
 
-    // 1) 优雅关闭：taskkill 不带 /F 时给所有窗口发 WM_CLOSE。
+    // 1) 优雅关闭：Windows 用 taskkill 发 WM_CLOSE；mac 用 AppleScript 让应用自己退。
     //    注意 Electron 应用可能「关到托盘」，所以等一小段再看。
+    #[cfg(target_os = "macos")]
+    {
+        // 不发 AppleScript `quit`：它会等应用回话，客户端弹确认框时直接挂住（实测 90s 不返回）。
+        // 用 SIGTERM 让 Electron 自己跑 beforeunload / 写盘收尾，语义等价且不阻塞。
+        let _ = std::process::Command::new("/usr/bin/pkill")
+            .args(["-TERM", "-f", &format!("/{}.app/", spec.app_name)])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    }
+    #[cfg(not(target_os = "macos"))]
     for exe in spec.exe_names {
         run_hidden("taskkill", &["/IM", exe, "/T"]);
     }
@@ -558,6 +728,16 @@ pub fn close_client(provider: &str) -> bool {
     // 2) 强制结束进程树（客户端的鉴权日记本身就是按崩溃恢复设计的，能兜住）。
     //    Electron 的渲染/工具子进程可能比主进程晚退，收不干净就多收几轮。
     for _ in 0..3 {
+        #[cfg(target_os = "macos")]
+        {
+            // 按 .app 路径整树强杀：Electron 的 helper 进程也是从包内起的
+            let _ = std::process::Command::new("/usr/bin/pkill")
+                .args(["-KILL", "-f", &format!("/{}.app/", spec.app_name)])
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status();
+        }
+        #[cfg(not(target_os = "macos"))]
         for exe in spec.exe_names {
             run_hidden("taskkill", &["/IM", exe, "/F", "/T"]);
         }
@@ -609,6 +789,7 @@ fn run_hidden(program: &str, args: &[&str]) {
 }
 
 #[cfg(not(windows))]
+#[allow(dead_code)]
 fn run_hidden(program: &str, args: &[&str]) {
     let _ = std::process::Command::new(program).args(args).status();
 }
@@ -736,13 +917,73 @@ mod winproc {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+mod winproc {
+    use std::path::PathBuf;
+
+    /// 全部进程的「一行一条」描述（`pgrep -fl .` 的输出，小写）。
+    ///
+    /// 为什么不用 `ps`：进程名在 mac 上不可靠 —— Trae CN 和 WorkBuddy 的应用包里
+    /// 可执行文件都叫 `Electron`，只有完整命令行里的 `.app` 路径能区分它们。
+    /// `pgrep -fl` 给的正是「pid + 完整命令行」。
+    fn process_lines() -> Result<Vec<String>, String> {
+        let out = std::process::Command::new("/usr/bin/pgrep")
+            .args(["-fl", "."])
+            .output()
+            .map_err(|e| format!("调用 pgrep 失败：{e}"))?;
+        // pgrep 退出码 1 = 没有任何匹配，是正常情况
+        if !out.status.success() && out.status.code() != Some(1) {
+            return Err(format!("pgrep 返回 {:?}", out.status.code()));
+        }
+        Ok(String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .map(|line| line.trim().to_lowercase())
+            .filter(|line| !line.is_empty())
+            .collect())
+    }
+
+    /// 从命令行里取出 `.app` 应用包路径：`/applications/x.app/contents/macos/x` → `/Applications/x.app`
+    fn app_bundle_of(line: &str) -> Option<PathBuf> {
+        const MARK: &str = ".app/contents/macos/";
+        let idx = line.find(MARK)?;
+        let app = &line[..idx + ".app".len()];
+        Some(PathBuf::from(app))
+    }
+
+    /// 进程命令行列表（比较规则见 `process_name_matches`）。
+    pub fn process_names_result() -> Result<Vec<String>, String> {
+        process_lines()
+    }
+
+    /// 按「命令行里包含应用名」匹配运行中的客户端，返回 `.app` 应用包路径。
+    pub fn matching_image_paths(names: &[&str]) -> Vec<PathBuf> {
+        let Ok(lines) = process_lines() else {
+            return Vec::new();
+        };
+        let mut out: Vec<PathBuf> = Vec::new();
+        for name in names {
+            let token = name.to_lowercase().replace(".exe", "");
+            for line in &lines {
+                if line.contains(".app/contents/macos/") && line.contains(&token) {
+                    if let Some(app) = app_bundle_of(line) {
+                        out.push(app);
+                    }
+                }
+            }
+        }
+        out.sort();
+        out.dedup();
+        out
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 mod winproc {
     pub fn matching_image_paths(_names: &[&str]) -> Vec<std::path::PathBuf> {
         Vec::new()
     }
 
-    /// 非 Windows 上没有进程枚举 —— 一律「不知道」，
+    /// 没有进程枚举的平台一律「不知道」，
     /// 不能当成「客户端没在跑」（那会让凭据刷新顶掉客户端的登录）。
     pub fn process_names_result() -> Result<Vec<String>, String> {
         Err("当前平台不支持进程枚举".to_string())

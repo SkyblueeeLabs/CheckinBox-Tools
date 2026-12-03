@@ -67,6 +67,45 @@ fn main() {
         return;
     }
 
+    // 命令行诊断：把平台 / 加密后端 / 客户端定位与进程状态写进文件
+    // 环境变量通道：从 Finder / `open -a` 起动的实例拿不到命令行参数，
+    // 排障时用 `launchctl setenv CHECKINBOX_DIAGNOSE 1` 也能触发同一份报告
+    if args.iter().any(|a| a == "--diagnose")
+        || std::env::var_os("CHECKINBOX_DIAGNOSE").is_some()
+    {
+        if let Err(e) = commands::cli_diagnose() {
+            eprintln!("失败：{e}");
+            std::process::exit(1);
+        }
+        return;
+    }
+
+    // 命令行打开 / 关闭客户端
+    if let Some(pos) = args.iter().position(|a| a == "--open-client") {
+        let provider = args.get(pos + 1).cloned().unwrap_or_default();
+        if provider.is_empty() {
+            eprintln!("用法：--open-client <provider>");
+            std::process::exit(1);
+        }
+        if let Err(e) = commands::cli_open_client(&provider) {
+            eprintln!("失败：{e}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    if let Some(pos) = args.iter().position(|a| a == "--close-client") {
+        let provider = args.get(pos + 1).cloned().unwrap_or_default();
+        if provider.is_empty() {
+            eprintln!("用法：--close-client <provider>");
+            std::process::exit(1);
+        }
+        if let Err(e) = commands::cli_close_client(&provider) {
+            eprintln!("失败：{e}");
+            std::process::exit(1);
+        }
+        return;
+    }
+
     // 命令行只读探测账号池：查签到状态与额度，不领取
     if args.iter().any(|a| a == "--check-accounts") {
         if let Err(e) = commands::cli_check_accounts() {

@@ -80,6 +80,14 @@ struct WrittenLogin {
 
 /// 这个平台能不能靠「写凭据文件」来切账号。
 pub fn is_switchable(provider: &str) -> bool {
+    // macOS：客户端登录态大多在 Electron safeStorage（钥匙串加密），
+    // 改写链路还没适配。现在只放行「明文 JSON、按 ~ 路径读写」的两家；
+    // 其余平台在 mac 上提供「打开客户端」，由用户在客户端里登录/切换。
+    #[cfg(target_os = "macos")]
+    {
+        return matches!(provider, "minimax" | "miaoshou");
+    }
+    #[cfg(not(target_os = "macos"))]
     matches!(
         provider,
         "minimax" | "miaoshou" | "qoder" | "workbuddy" | "trae" | "codearts"

@@ -25,8 +25,10 @@
 |---|---|---|
 | 账号池凭据加密 | ✅ DPAPI（`core/dpapi.rs`，`platform::crypto` 转发） | ✅ Keychain 主密钥 + AES-256-GCM（`com.skyblueee.checkinbox` / `credential-master-key`） |
 | 客户端登录态解密（Electron safeStorage） | ✅ DPAPI 解 `Local State` 的 `encrypted_key` | ❌ 待做：mac 的 safeStorage 密钥在 Keychain 条目 `<App> Safe Storage`，派生算法是 PBKDF2-SHA1 1003 轮 + AES-128-CBC |
-| 找客户端 exe | 注册表 App Paths（`winreg`） | ❌ 扫 `/Applications`（`core/launcher.rs` 仍是空桩） |
-| 客户端进程检测 | `Toolhelp32`（`core/launcher.rs`） | ❌ 待实现（可用 `pgrep`/sysinfo） |
+| 找客户端 | 注册表 App Paths（`winreg`） | ✅ 扫 `/Applications`、`~/Applications` 的 `.app`，返回应用包路径 |
+| 客户端进程检测 | `Toolhelp32`（`core/launcher.rs`） | ✅ `pgrep -fl` 按命令行里的 `.app` 路径匹配（Trae / WorkBuddy 包内可执行文件都叫 `Electron`，只能这样区分） |
+| 打开 / 关闭客户端 | `explorer.exe` / `taskkill` | ✅ `open <app>` / `SIGTERM`→`SIGKILL`（AppleScript `quit` 会等应用回话，客户端弹确认框就挂死，已弃用） |
+| 换号写入客户端登录态 | 各平台凭据格式 | ⚠️ 只放行 MiniMax / 妙手（明文 JSON、`~` 路径）；其余待 safeStorage 适配 |
 | Trae 会话库密钥扫描 | 进程内存扫描（`core/trae_key.rs`） | ❌ **永久不支持**：SIP 禁止扫进程内存 |
 
 ## 各平台业务功能

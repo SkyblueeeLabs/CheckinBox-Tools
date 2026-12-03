@@ -431,6 +431,12 @@ npx tsc --noEmit                            # 前端类型检查
 # 导入换机迁移包（等价于设置 → 账号迁移 → 导入账号），可选 --overwrite / --platform
 .\src-tauri\target\release\CheckinBox.exe --import-accounts <迁移包.json> --password <口令>
 .\src-tauri\target\release\CheckinBox.exe --list-accounts
+
+# 只读探测 / 打开或关闭客户端 / 环境诊断（诊断报告写进数据目录的 _diagnose.txt）
+.\src-tauri\target\release\CheckinBox.exe --check-accounts
+.\src-tauri\target\release\CheckinBox.exe --open-client trae
+.\src-tauri\target\release\CheckinBox.exe --close-client trae
+.\src-tauri\target\release\CheckinBox.exe --diagnose
 ```
 
 > release 版没有控制台：`--import-local` 的结果写到
