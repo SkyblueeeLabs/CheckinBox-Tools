@@ -42,7 +42,7 @@
 | WorkBuddy（签到/切号/会话迁移） | ✅ | ✅ 已实测（切号双向、会话归属、回滚修复、多代备份） | mac 共享 auth 文件 + 客户端原生 binding 取密钥；会话按 `sessions.user_id` 跟随当前账号 |
 | Qoder CN | ✅ | ✅ 额度已实测；切号已实测（双向） | 数据目录走 `platform::appdata`（mac `~/Library/Application Support/com.qodercn.app.stable`）；`auth.v1.dat` 的钥匙串服务名是 `Qoder CN App Safe Storage`（目录名是包名，需单独映射）；会话库无账号归属列，本机共享、不搬历史 |
 | CodeArts（码道） | ✅ | ✅ 签到/额度/导入已实测；切号 ⚠️ | `~/Library/Application Support/codearts`（`platform::appdata`）；`secretStorage` 已能解/加密回写；本机账号是旧版授权（缺 `client_id`），换号需浏览器授权后再验 |
-| Trae CN | ✅ 签到/切号/迁移 | ⚠️ 签到/导入已实测；切号待验 | 本机导入按 `~/Library/Application Support/Trae CN` 读 storage.json；**会话迁移永久不支持**（SIP 禁读进程内存），切号时自动跳过 |
+| Trae CN | ✅ 签到/切号/迁移 | ✅ 签到/导入/切号已实测（2026-12-03 双向切号 Skyblueee_3360 ⇄ Skyblueee，GUI 点击链路 + 多代备份可回滚） | 登录态写入 `~/Library/Application Support/Trae CN/User/globalStorage/storage.json`；**会话迁移永久不支持**：密钥是按安装随机生成的 32 字节，只存在于客户端进程内存，SIP 禁读 → 读写不了 SQLCipher 会话库。UI 不显示开关，切号时自动跳过 |
 | 豆包 | ✅ 导入/状态 | ✅ 导入/状态额度/关开客户端已实测 | userData 两端布局不同：Windows `%LOCALAPPDATA%\Doubao\User Data`，macOS 直接是 `~/Library/Application Support/Doubao`（无 `User Data` 层）；mac 应用包名是 `Doubao.app`（不是「豆包.app」），launcher 的 app_name 已对齐 |
 
 ## 已知问题（跨平台共性，与 mac 无关）
@@ -56,7 +56,7 @@
 - [x] **M1 编译通过**：`feat/macos` 在 CI macos runner 上 `cargo check --lib` 绿；
   2026-12-03 本地 arm64 复验：`cargo check`（lib + bin）零告警、`cargo test --lib` **193 passed / 0 failed**
 - [~] **M2 P0 三平台**：MiniMax / WorkBuddy / 妙手 / ZCode / 码道 的导入、状态与额度已在 mac 真机跑通；
-      MiniMax / WorkBuddy 切号已实测；剩下 MiniMax「领取」、Trae 切号、码道换号（需浏览器授权账号）
+      MiniMax / WorkBuddy / Trae 切号已实测；剩下 MiniMax「领取」、码道换号（需浏览器授权账号）
 - [x] **M3 凭据层**：`platform::crypto` mac 实现完成（Keychain 主密钥 + AES-256-GCM），
       Electron safeStorage 也补齐（`platform::safe_storage`：钥匙串 `<App> Safe Storage` → PBKDF2-SHA1 1003 轮 → AES-128-CBC 固定 IV）
 - [ ] **M4 发版**：CI 出 dmg + 更新 manifest，双平台 tag 一次发布（前置：签名公证决策）
