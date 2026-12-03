@@ -27,6 +27,8 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - name: 安装前端依赖（必须，否则 npx 会拉不受控的最新版 TypeScript）
+        run: npm ci
       - name: Rust 测试
         run: cargo test --lib
         working-directory: src-tauri
