@@ -1,5 +1,5 @@
 {
-  "id": "v0.2.7-2026-12-03",
-  "text": "v0.2.7 已发布：Trae 换号可保留聊天记录（默认开启），新增换电脑迁移账号（加密导出 / 预览导入），修复 Trae 切号未登录与会话不可见",
+  "id": "v0.2.8-2026-12-03",
+  "text": "v0.2.8 紧急修复：换号后无法在 WorkBuddy 项目分组新建会话——升级后再切换一次账号即自动修正分组归属",
   "detailsUrl": "https://checkinbox-tools-uwpjuqh846z.qoder.zone/#download"
 }
