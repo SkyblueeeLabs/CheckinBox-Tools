@@ -72,6 +72,19 @@ pub fn supports(provider: &str) -> bool {
     matches!(provider, "workbuddy" | "trae")
 }
 
+/// 会话同步在**当前平台**不可用时，给界面一句准确的原因（None = 支持，或本来就不需要）。
+pub fn unsupported_reason(provider: &str) -> Option<&'static str> {
+    #[cfg(target_os = "macos")]
+    if provider == "trae" {
+        return Some(
+            "macOS 读不到 Trae 会话库的密钥（SIP 禁止读客户端进程内存），换号时不迁移会话；\
+             切回原账号仍能看到旧会话",
+        );
+    }
+    let _ = provider;
+    None
+}
+
 /// 换号入口：把聊天记录从 `from` 账号带到 `to` 账号名下。
 ///
 /// Qoder 使用单机共享会话库，不依赖来源 UID；WorkBuddy 仍需识别来源账号；

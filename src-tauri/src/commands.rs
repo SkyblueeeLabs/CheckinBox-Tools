@@ -285,6 +285,8 @@ pub struct AgentScheduleView {
     pub chat_sync_enabled: bool,
     /// 这个平台的客户端是否支持聊天记录同步（决定开关显不显示）
     pub chat_sync_supported: bool,
+    /// 不支持时的原因（mac 上的 Trae：读不到会话库密钥）
+    pub chat_sync_note: Option<String>,
 }
 
 /// 客户端当前登录的账号。
@@ -763,6 +765,8 @@ pub async fn overview(state: State<'_, AppState>) -> Result<Overview, String> { 
                 switchable: crate::core::client_switch::is_switchable(provider.id()),
                 chat_sync_enabled: cfg.chat_sync_enabled,
                 chat_sync_supported: crate::core::chat_sync::supports(provider.id()),
+                chat_sync_note: crate::core::chat_sync::unsupported_reason(provider.id())
+                    .map(str::to_string),
             },
         );
     }

@@ -484,7 +484,8 @@ export default function AgentGroupPanel({
               ) : (
                 <div className="chat-sync">
                   <span className="chat-sync-hint">
-                    {CHAT_SYNC_NOT_NEEDED[provider.id] ??
+                    {schedule.chatSyncNote ??
+                      CHAT_SYNC_NOT_NEEDED[provider.id] ??
                       "换号只切登录态，不动聊天数据：本平台的会话不按账号隔离，不需要迁移"}
                   </span>
                 </div>

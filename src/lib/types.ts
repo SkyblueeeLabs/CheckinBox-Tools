@@ -206,6 +206,8 @@ export interface AgentScheduleView {
   chatSyncEnabled: boolean;
   /** 这个平台的客户端是否支持聊天记录同步（决定开关显不显示） */
   chatSyncSupported: boolean;
+  /** 会话同步不可用时的原因（mac 上的 Trae） */
+  chatSyncNote?: string | null;
 }
 
 /** 客户端当前登录的账号 */
