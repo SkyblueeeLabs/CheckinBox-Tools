@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+### 修复
+
+- 修复 MiniMax Code 积分显示不对：`credit/details` 是分页接口（默认每页 20 条），
+  只汇总第一页会漏掉旧批次——旧批次正是真实消耗所在，表现为余额偏少、消耗恒为 0。
+  现在固定带 `page_size=50` 并按 `total_count` 自动翻页取全，跨页批次按
+  (granted_at_ms, expire_at_ms, credit_type) 去重防重算。真机验证：
+  Skyblueee 11000→16400，Skyblueee_3360 11000/消耗 0 → 16400/消耗 1876.81/余额 14523.19。
+
 ## [0.2.8] - 2026-12-03
 
 ### 修复

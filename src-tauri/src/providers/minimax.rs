@@ -41,6 +41,26 @@ pub struct MiniMaxProvider {
     http: reqwest::Client,
 }
 
+/// 合并 credit/details 的多页批次：按 (granted_at_ms, expire_at_ms, credit_type) 去重。
+///
+/// 服务端按 granted 倒序返回，理论上跨页不会重复；这里按三元组去重是防御性的
+/// —— 翻页期间如果上游刚好新发一批，重复取到同一批次时不至于把余额算重。
+pub(crate) fn merge_credit_batches(details: Vec<Value>) -> Vec<Value> {
+    let mut seen = std::collections::HashSet::new();
+    let mut merged = Vec::with_capacity(details.len());
+    for item in details {
+        let key = (
+            item["granted_at_ms"].as_i64(),
+            item["expire_at_ms"].as_i64(),
+            item["credit_type"].as_i64(),
+        );
+        if seen.insert(key) {
+            merged.push(item);
+        }
+    }
+    merged
+}
+
 impl MiniMaxProvider {
     pub fn new() -> Self {
         let http = reqwest::Client::builder()
@@ -742,11 +762,38 @@ impl Provider for MiniMaxProvider {
 
     async fn quota(&self, account: &Account, cred: &Value) -> Result<Quota> {
         let tz = urlenc(&tz::iana_timezone());
-        let url = format!("{BASE}/minimax-cloud/api/v1/credit/details?timezone_id={tz}");
+        // credit/details 是**分页接口**：默认每页 20 条，`total_count` 才是全部批次总数。
+        // 只取第一页会漏掉旧批次（正是真实消耗所在的批次），导致余额/消耗对不上
+        // （2026-12-03 真机实证：total_count=29，第一页只算出 11000/消耗 0，
+        // 全量后是 granted 16400 / 消耗 1877）。所以固定带 page_size 并按 total_count 翻页。
+        const PAGE_SIZE: u32 = 50;
+        const MAX_PAGES: u32 = 20;
 
+        let url = format!("{BASE}/minimax-cloud/api/v1/credit/details?timezone_id={tz}&page_size={PAGE_SIZE}");
         let body: Value = self.get_json(&url, account, cred).await?;
-
         check_base_resp(&body)?;
+
+        let mut details = body["details"].as_array().cloned().unwrap_or_default();
+        let total_count = body["total_count"].as_i64().unwrap_or(details.len() as i64).max(0) as usize;
+        let mut page: u32 = 2;
+        while details.len() < total_count && page <= MAX_PAGES {
+            let page_url =
+                format!("{BASE}/minimax-cloud/api/v1/credit/details?timezone_id={tz}&page_size={PAGE_SIZE}&page={page}");
+            let page_body: Value = self.get_json(&page_url, account, cred).await?;
+            check_base_resp(&page_body)?;
+            let part = page_body["details"].as_array().cloned().unwrap_or_default();
+            if part.is_empty() {
+                break;
+            }
+            let before = details.len();
+            details.extend(part);
+            details = merge_credit_batches(details);
+            if details.len() <= before {
+                // 服务端不翻页（参数变更等），防死循环
+                break;
+            }
+            page += 1;
+        }
 
         // credit_type: 1 = 购买, 2 = 签到赠送
         let type_name = |t: i64| -> &'static str {
@@ -1129,6 +1176,51 @@ pub fn migrate_device_key_ids(store: &mut crate::core::store::AccountStore) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn credit_details_跨页合并去重且汇总正确() {
+        // 第一页 20 条（模拟真机：默认页大小），第二页 9 条，共 29 条 = total_count
+        let page1: Vec<Value> = (0..20)
+            .map(|i| {
+                let consumed = if i < 8 { 50.0 } else { 0.0 };
+                json!({
+                    "granted_amount": "400.00",
+                    "remaining_amount": format!("{:.2}", 400.0 - consumed),
+                    "consumed_amount": format!("{consumed:.2}"),
+                    "granted_at_ms": 1796250309524i64 - i as i64 * 86400000,
+                    "expire_at_ms": 1798819200000i64, "credit_type": 2
+                })
+            })
+            .collect();
+        let page2: Vec<Value> = (20..29)
+            .map(|i| {
+                json!({
+                    "granted_amount": "1000.00", "remaining_amount": "812.30",
+                    "consumed_amount": "187.70", "granted_at_ms": 1796250309524i64 - i as i64 * 86400000,
+                    "expire_at_ms": 1798819200000i64, "credit_type": 2
+                })
+            })
+            .collect();
+
+        // 只取第一页 = 旧 bug 的口径
+        let only_page1 = merge_credit_batches(page1.clone());
+        let g1: f64 = only_page1.iter().map(|d| d["granted_amount"].as_str().unwrap().parse::<f64>().unwrap()).sum();
+        assert!((g1 - 8000.0).abs() < 0.01, "第一页合计应是 8000（20 × 400）");
+
+        // 跨页合并：29 条 + 混入一条重复批次，去重后仍 29
+        let mut all = page1.clone();
+        all.extend(page2.clone());
+        all.push(page1[0].clone());
+        let merged = merge_credit_batches(all);
+        assert_eq!(merged.len(), 29, "跨页去重后应恰好 29 条");
+
+        let g: f64 = merged.iter().map(|d| d["granted_amount"].as_str().unwrap().parse::<f64>().unwrap()).sum();
+        let c: f64 = merged.iter().map(|d| d["consumed_amount"].as_str().unwrap().parse::<f64>().unwrap()).sum();
+        let r: f64 = merged.iter().map(|d| d["remaining_amount"].as_str().unwrap().parse::<f64>().unwrap()).sum();
+        assert!((g - 17000.0).abs() < 0.01, "全量 granted 应为 17000（20×400 + 9×1000）");
+        assert!((c - 2089.3).abs() < 0.01, "消耗合计应为 2089.3（8×50 + 9×187.7）");
+        assert!((r - 14910.7).abs() < 0.01, "剩余合计应为 14910.7（8×350 + 12×400 + 9×812.3）");
+    }
 
     #[test]
     fn browser_token_pair_cannot_be_used_without_refresh_token() {
