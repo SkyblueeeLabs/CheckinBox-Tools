@@ -82,8 +82,10 @@ fn spec_of(provider: &str) -> Option<ClientSpec> {
         }),
         "doubao" => Some(ClientSpec {
             // 字节豆包桌面端（安装目录常为 <盘符>:\Program Files\Doubao\app\Doubao.exe）
+            // mac 的应用包是 `Doubao.app`（不是中文名），app_name 必须与包名一致，
+            // 否则 `.app` 校验不过、进程匹配和 AppleScript 退出都会失效。
             exe_names: &["Doubao.exe"],
-            app_name: "豆包",
+            app_name: "Doubao",
             dir_keywords: &["doubao"],
             legacy_paths: &[
                 r"D:\Program Files\Doubao\app\Doubao.exe",

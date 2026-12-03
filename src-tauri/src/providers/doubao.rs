@@ -123,8 +123,18 @@ fn normalize_ms(raw: i64) -> i64 {
 // Local State 读取（本机导入：多账号 sessionid + 真实昵称）
 // ---------------------------------------------------------------------------
 
+/// 客户端 userData 目录。
+///
+/// 布局跟着平台走：Windows `%LOCALAPPDATA%\Doubao\User Data`；
+/// macOS 是 `~/Library/Application Support/Doubao`（**没有** `User Data` 这一层，
+/// `Local State` 直接躺在应用目录里）。两处都探，谁在就用谁。
 pub fn user_data_dir() -> Option<PathBuf> {
-    crate::core::platform::appdata::local().map(|d| d.join("Doubao").join("User Data"))
+    let root = crate::core::platform::appdata::local()?.join("Doubao");
+    let with_user_data = root.join("User Data");
+    if with_user_data.is_dir() {
+        return Some(with_user_data);
+    }
+    root.is_dir().then_some(root)
 }
 
 fn local_state_path() -> Option<PathBuf> {

@@ -43,7 +43,7 @@
 | Qoder CN | ✅ | ✅ 额度已实测；切号已实测（双向） | 数据目录走 `platform::appdata`（mac `~/Library/Application Support/com.qodercn.app.stable`）；`auth.v1.dat` 的钥匙串服务名是 `Qoder CN App Safe Storage`（目录名是包名，需单独映射）；会话库无账号归属列，本机共享、不搬历史 |
 | CodeArts（码道） | ✅ | ✅ 签到/额度/导入已实测；切号 ⚠️ | `~/Library/Application Support/codearts`（`platform::appdata`）；`secretStorage` 已能解/加密回写；本机账号是旧版授权（缺 `client_id`），换号需浏览器授权后再验 |
 | Trae CN | ✅ 签到/切号/迁移 | ⚠️ 签到/导入已实测；切号待验 | 本机导入按 `~/Library/Application Support/Trae CN` 读 storage.json；**会话迁移永久不支持**（SIP 禁读进程内存），切号时自动跳过 |
-| 豆包 | ✅ 导入/状态 | ⚠️ 只读可用 | 路径改走 `platform::appdata::local()`；状态与额度已实测，代签本来就不做 |
+| 豆包 | ✅ 导入/状态 | ✅ 导入/状态额度/关开客户端已实测 | userData 两端布局不同：Windows `%LOCALAPPDATA%\Doubao\User Data`，macOS 直接是 `~/Library/Application Support/Doubao`（无 `User Data` 层）；mac 应用包名是 `Doubao.app`（不是「豆包.app」），launcher 的 app_name 已对齐 |
 
 ## 已知问题（跨平台共性，与 mac 无关）
 
