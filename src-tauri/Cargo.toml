@@ -45,8 +45,6 @@ aes-gcm = "0.10"
 aes = "0.8"
 cbc = { version = "0.1", features = ["alloc", "block-padding"] }
 p256 = { version = "0.13", features = ["ecdsa", "pkcs8", "pem", "std"] }
-# 读 App Paths 注册表定位客户端 exe（W 版 API，中文路径无编码问题）
-winreg = "0.55"
 # 读 WorkBuddy（CodeBuddy）的 state.vscdb（SQLite）里的 safeStorage 凭据
 rusqlite = { version = "0.31", features = ["bundled"] }
 getrandom = "0.2"
@@ -72,6 +70,8 @@ pbkdf2 = "0.12"
 hex = "0.4"
 
 [target.'cfg(windows)'.dependencies]
+# 读 App Paths 注册表定位客户端 exe（W 版 API，中文路径无编码问题）
+winreg = "0.55"
 windows-sys = { version = "0.59", features = ["Win32_Security_Credentials", "Win32_System_Threading", "Win32_Storage_FileSystem"] }
 
 [features]

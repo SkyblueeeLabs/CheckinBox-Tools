@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - master
+      - "feat/**"
+  pull_request:
+    branches:
+      - master
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows（全量测试）
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Rust 测试
+        run: cargo test --lib
+        working-directory: src-tauri
+      - name: 前端类型检查
+        run: npx tsc --noEmit
+      - name: 前端测试
+        run: npm test
+
+  macos:
+    name: macOS（编译检查）
+    runs-on: macos-latest
+    timeout-minutes: 30
+    # M1 起步阶段：先让编译问题"可见"，绿了之后去掉 continue-on-error 变成合并门禁
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: cargo check（mac 目标）
+        run: cargo check --lib
+        working-directory: src-tauri
