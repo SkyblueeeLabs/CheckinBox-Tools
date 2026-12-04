@@ -107,6 +107,9 @@ export const api = {
     invoke<AppConfig>("patch_update_config", { patch }),
   checkUpdate: (source: import("./types").UpdateSource) =>
     invoke<import("./types").UpdateMetadata | null>("check_update", { source }),
+  /** 只拉清单比版本号（macOS 用：不下载、不安装，查到新版提示手动下载） */
+  checkLatestManifest: (source: import("./types").UpdateSource) =>
+    invoke<import("./types").LatestManifest>("check_latest_manifest", { source }),
   getInstallInfo: () => invoke<import("./types").InstallInfo>("get_install_info"),
   setRefreshInterval: (providerId: string, minutes: number) =>
     invoke<AppConfig>("set_refresh_interval", { providerId, minutes }),

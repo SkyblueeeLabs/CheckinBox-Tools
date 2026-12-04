@@ -476,13 +476,12 @@ export default function SettingsPanel({
         >
           <p className="set-hint">
             {installKind === "macos"
-              ? "macOS 版通过 dmg 分发，暂不支持应用内更新；有新版本请到 Releases 下载新版 dmg 覆盖安装。"
+              ? "macOS 版通过 dmg 分发：可以检查有没有新版本，但不会自动安装；查到新版会给你 Releases 链接，下载后覆盖安装即可，账号和配置不会丢。"
               : "安装版支持自动更新；便携版和 MSI 版会提示下载新版。"}
             {installKind && installKind !== "nsis"
               ? ` 当前是${updateInstallKindLabel(installKind)}。`
               : ""}
           </p>
-          {installKind !== "macos" && (
           <div className="set-row">
             <div className="set-row-label">
               <span className="set-row-title">自动检查更新</span>
@@ -502,8 +501,6 @@ export default function SettingsPanel({
               </label>
             </div>
           </div>
-          )}
-          {installKind !== "macos" && (
           <div className="set-row">
             <div className="set-row-label">
               <span className="set-row-title">更新源</span>
@@ -526,7 +523,6 @@ export default function SettingsPanel({
               </select>
             </div>
           </div>
-          )}
           <div className="set-row">
             <div className="set-row-label">
               <span className="set-row-title">当前版本</span>
@@ -541,18 +537,9 @@ export default function SettingsPanel({
               <button
                 className="btn small"
                 onClick={onCheckUpdate}
-                disabled={updateChecking || installKind === "macos"}
-                title={
-                  installKind === "macos"
-                    ? "macOS 版暂不支持应用内更新，请到 Releases 下载新版 dmg"
-                    : undefined
-                }
+                disabled={updateChecking}
               >
-                {updateChecking
-                  ? "检查中…"
-                  : installKind === "macos"
-                    ? "暂不支持"
-                    : "检查更新"}
+                {updateChecking ? "检查中…" : "检查更新"}
               </button>
             </div>
           </div>

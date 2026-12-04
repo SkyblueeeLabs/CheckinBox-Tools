@@ -47,6 +47,8 @@ export function useUpdater(
    * 整条应用内更新链路在 mac 上直接关掉，改为提示手动下载。
    */
   const isMacRef = useRef(false);
+  /** 当前版本号（mac 分支要在回调里比版本，state 会拿到旧值） */
+  const currentVersionRef = useRef("");
 
   const configRef = useRef(config);
   const notifyRef = useRef(notify);
@@ -93,6 +95,7 @@ export function useUpdater(
         version = info.version;
       }
       setCurrentVersion(version);
+      currentVersionRef.current = version;
 
       const updateConfig = configRef.current?.update;
       if (version) {
@@ -136,16 +139,6 @@ export function useUpdater(
   const checkNow = useCallback(
     async (manual: boolean) => {
       if (checkingRef.current) return;
-      // mac 上没有可用的更新产物，连请求都不发（后端也会拒绝）
-      if (isMacRef.current) {
-        if (manual) {
-          notifyRef.current(
-            "warn",
-            "macOS 版暂不支持应用内更新，请到 Releases 下载新版 dmg 手动安装"
-          );
-        }
-        return;
-      }
       if (!isTauriRuntime()) {
         if (manual) notifyRef.current("warn", "仅桌面版支持检查更新");
         return;
@@ -154,6 +147,61 @@ export function useUpdater(
       setChecking(true);
       setError("");
       try {
+        // macOS：清单里没有 darwin 产物，走不了插件的下载/安装流程。
+        // 但「有没有新版本」只要清单的 version 字段 —— 查到就提示去 Releases 下 dmg。
+        if (isMacRef.current) {
+          const manifest = await api.checkLatestManifest(
+            configRef.current?.update?.source ?? "auto"
+          );
+          const version = String(manifest?.version ?? "").trim();
+          const current = currentVersionRef.current;
+          if (!version || !current || !isVersionNewer(version, current)) {
+            if (manual) notifyRef.current("ok", "已是最新版本");
+            await patchConfig({ lastCheckAt: Math.floor(Date.now() / 1000) });
+            return;
+          }
+          // 清单是 Windows 发版流程生成的，多数时候**没有** darwin 产物。
+          // 没有就别引导去下载（Releases 里根本没有 mac 包），如实说一句。
+          const hasMacBuild = Object.keys(manifest?.platforms ?? {}).some((key) =>
+            key.startsWith("darwin")
+          );
+          if (!hasMacBuild) {
+            if (manual) {
+              notifyRef.current(
+                "warn",
+                `上游已发布 v${version}，但还没有 macOS 安装包`
+              );
+            }
+            await patchConfig({ lastCheckAt: Math.floor(Date.now() / 1000) });
+            return;
+          }
+          const skipped = configRef.current?.update?.skippedVersion === version;
+          setUpdate({
+            version,
+            currentVersion: current,
+            notes: String(manifest?.notes ?? ""),
+            date:
+              typeof manifest?.pub_date === "string"
+                ? manifest.pub_date.slice(0, 10)
+                : undefined,
+          });
+          setAction("available");
+          setProgress(0);
+          const shouldOpen =
+            manual || (!skipped && !promptedRef.current.has(version));
+          if (shouldOpen) {
+            promptedRef.current.add(version);
+            setDialogOpen(true);
+            if (!manual) {
+              notifyRef.current("ok", `发现新版本 v${version}`);
+            }
+          } else if (skipped && !manual) {
+            setUpdate(null);
+          }
+          await patchConfig({ lastCheckAt: Math.floor(Date.now() / 1000) });
+          return;
+        }
+
         // 走自定义命令：插件不支持运行时选更新源
         const metadata = await api.checkUpdate(
           configRef.current?.update?.source ?? "auto"

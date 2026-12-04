@@ -427,6 +427,19 @@ export interface UpdateMetadata {
   rawJson: Record<string, unknown>;
 }
 
+/**
+ * 更新清单原文（`latest.json`）。
+ *
+ * macOS 只用来比版本号：清单里没有 darwin 产物，装不了，查到新版就提示手动下载。
+ * 其余字段上游可能有变化，按可选处理。
+ */
+export interface LatestManifest {
+  version?: string;
+  notes?: string;
+  pub_date?: string;
+  platforms?: Record<string, unknown>;
+}
+
 export interface OldInstallInfo {
   displayName: string;
   version: string;

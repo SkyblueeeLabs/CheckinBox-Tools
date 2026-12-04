@@ -2044,6 +2044,16 @@ pub async fn check_update(
     crate::core::updater::check(webview, crate::core::updater::UpdateSource::parse(&source)).await
 }
 
+/// 只拉更新清单，交给前端自己比版本号（macOS 走这条）。
+///
+/// mac 的清单里没有 darwin 产物，`check_update` 用不了；但「有没有新版本」只要
+/// `version` 字段就够 —— 结果是「提示你去 Releases 下 dmg」，不做应用内安装。
+#[tauri::command]
+pub async fn check_latest_manifest(source: String) -> Result<serde_json::Value, String> {
+    crate::core::updater::latest_manifest(crate::core::updater::UpdateSource::parse(&source))
+        .await
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OldInstallInfo {
