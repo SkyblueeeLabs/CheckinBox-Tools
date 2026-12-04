@@ -49,6 +49,8 @@ export function useUpdater(
   const isMacRef = useRef(false);
   /** 当前版本号（mac 分支要在回调里比版本，state 会拿到旧值） */
   const currentVersionRef = useRef("");
+  /** 清单里给出的 mac dmg 直链（没有就退回发布页） */
+  const macDmgUrlRef = useRef("");
 
   const configRef = useRef(config);
   const notifyRef = useRef(notify);
@@ -160,11 +162,10 @@ export function useUpdater(
             await patchConfig({ lastCheckAt: Math.floor(Date.now() / 1000) });
             return;
           }
-          // 清单是 Windows 发版流程生成的，多数时候**没有** darwin 产物。
-          // 没有就别引导去下载（Releases 里根本没有 mac 包），如实说一句。
-          const hasMacBuild = Object.keys(manifest?.platforms ?? {}).some((key) =>
-            key.startsWith("darwin")
-          );
+          // 清单只在**这一版真的出了 mac 包**时才带 macos 字段；
+          // 没有就别引导去下载（Releases 里根本没有 dmg），如实说一句。
+          const macDmg = String(manifest?.macos?.dmg ?? "").trim();
+          const hasMacBuild = macDmg.length > 0;
           if (!hasMacBuild) {
             if (manual) {
               notifyRef.current(
@@ -175,6 +176,7 @@ export function useUpdater(
             await patchConfig({ lastCheckAt: Math.floor(Date.now() / 1000) });
             return;
           }
+          macDmgUrlRef.current = macDmg;
           const skipped = configRef.current?.update?.skippedVersion === version;
           setUpdate({
             version,
@@ -361,6 +363,11 @@ export function useUpdater(
   }, [patchConfig]);
 
   const manualDownload = useCallback(() => {
+    // mac：清单里带了 dmg 直链就直接下，省掉在 Releases 里翻
+    if (installInfo?.installKind === "macos" && macDmgUrlRef.current) {
+      void api.openExternal(macDmgUrlRef.current);
+      return;
+    }
     const url = update
       ? installInfo?.installKind === "portable"
         ? portableDownloadUrl(update.version)

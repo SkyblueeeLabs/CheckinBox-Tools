@@ -108,8 +108,19 @@ const manifest = {
   platforms,
 };
 
+// macOS 只做「检查版本 + 提示手动下载 dmg」，不做应用内安装，所以不写进 `platforms`
+// （那里是 tauri updater 的产物表，条目要求 .app.tar.gz + minisign 签名）。
+// 单独放一个顶层字段：客户端读到它就说明「这个版本真的有 mac 包」，可以引导去下载；
+// 读不到就如实说「还没有 macOS 安装包」—— 0.2.8 及更早的清单就是这种情况。
+const macDmg = args["mac-dmg"];
+if (macDmg) {
+  manifest.macos = { dmg: assetUrl(path.basename(macDmg)) };
+}
+
 fs.mkdirSync(path.dirname(output), { recursive: true });
 fs.writeFileSync(output, `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
 console.log(
-  `updater manifest written to ${output} (${Object.keys(platforms).join(", ")})`
+  `updater manifest written to ${output} (${Object.keys(platforms).join(", ")}${
+    manifest.macos ? ", macos" : ""
+  })`
 );

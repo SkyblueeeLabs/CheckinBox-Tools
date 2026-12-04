@@ -438,6 +438,11 @@ export interface LatestManifest {
   notes?: string;
   pub_date?: string;
   platforms?: Record<string, unknown>;
+  /**
+   * 仅当该版本**真的提供了 mac 包**时才有（由发版脚本写入）。
+   * 没有就说明这版只有 Windows 产物，不该引导 mac 用户去下载。
+   */
+  macos?: { dmg?: string };
 }
 
 export interface OldInstallInfo {

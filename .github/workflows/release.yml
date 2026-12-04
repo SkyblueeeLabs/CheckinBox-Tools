@@ -166,10 +166,12 @@ jobs:
           VERSION: ${{ steps.release_notes.outputs.version }}
         run: |
           set -euo pipefail
+          MAC_DMG="$(basename "$(ls macos-dmg/*.dmg | head -n 1)")"
           node scripts/build-update-manifest.mjs \
             --version "${VERSION}" \
             --repo "${GITHUB_REPOSITORY}" \
             --assets-dir "src-tauri/target/release/bundle/nsis" \
+            --mac-dmg "${MAC_DMG}" \
             --notes-file "latest-notes.md" \
             --published-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             --output "latest.json"
@@ -216,11 +218,13 @@ jobs:
           git push --force gitee "HEAD:master"
           git push gitee "refs/tags/${TAG}"
 
+          MAC_DMG="$(basename "$(ls gitee-assets/*.dmg | head -n 1)")"
           node scripts/build-update-manifest.mjs \
             --version "${VERSION}" \
             --repo "${GITHUB_REPOSITORY}" \
             --assets-dir "gitee-assets" \
             --asset-base-url "https://gitee.com/${OWNER}/${REPO}/releases/download/${TAG}" \
+            --mac-dmg "${MAC_DMG}" \
             --notes-file "latest-notes.md" \
             --published-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             --output "latest-cn.json"
