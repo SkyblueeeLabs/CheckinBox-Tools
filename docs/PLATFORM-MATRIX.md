@@ -59,7 +59,7 @@
       MiniMax / WorkBuddy / Trae 切号已实测；剩下 MiniMax「领取」、码道换号（需浏览器授权账号）
 - [x] **M3 凭据层**：`platform::crypto` mac 实现完成（Keychain 主密钥 + AES-256-GCM），
       Electron safeStorage 也补齐（`platform::safe_storage`：钥匙串 `<App> Safe Storage` → PBKDF2-SHA1 1003 轮 → AES-128-CBC 固定 IV）
-- [~] **M4 发版**：CI 已加 `macos` job（先出 dmg → artifact → Windows 那个 release job
+- [~] **M4 发版**：**仅支持 Apple Silicon（M 系列），Intel Mac 不支持**。CI 已加 `macos` job（先出 dmg → artifact → Windows 那个 release job
       一并挂到 GitHub Release 和 Gitee 镜像），tag 一次出双端包。**仍需 Apple Developer
       签名 + 公证**：未签名时用户首次打开要右键「打开」绕过 Gatekeeper。
       本地出包：`npm run dmg:mac` → `target/release/bundle/dmg/CheckinBox_<ver>_<arch>.dmg`
