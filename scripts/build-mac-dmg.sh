@@ -53,7 +53,13 @@ trap cleanup EXIT
 cp -R "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
 mkdir -p "$STAGE/.background"
+# background.png 必须是 660×420（窗口的点尺寸）—— Finder 不看 PNG 的 DPI，
+# 给它 1320×840 会当成 2 倍大小铺上去，文字和箭头全部错位。
+# background@2x.png 只是给认识 Retina 命名的环境备用，不影响 1x 的效果。
 cp scripts/dmg/background.png "$STAGE/.background/background.png"
+if [ -f scripts/dmg/background@2x.png ]; then
+  cp scripts/dmg/background@2x.png "$STAGE/.background/"
+fi
 
 mkdir -p "$(dirname "$OUT")"
 rm -f "$OUT"
