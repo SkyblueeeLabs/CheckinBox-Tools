@@ -11,6 +11,15 @@
 set -e
 cd "$(dirname "$0")/.."
 
+# 在 GitHub Actions 里额外打一条 ::warning:: —— 普通 echo 埋在几千行日志里看不见，
+# 而「Finder 摆位失败」会导致 dmg 静默退化成两个裸图标，必须在 run 摘要上可见。
+warn() {
+  echo "$1" >&2
+  if [ "${GITHUB_ACTIONS:-}" = "true" ]; then
+    echo "::warning::$1"
+  fi
+}
+
 # `--dmg-only`：跳过编译，直接拿现有的 .app 重做 dmg。
 # 调 dmg 布局（背景图 / 图标位置）时不用每次都等两分钟编译。
 if [ "${1:-}" = "--dmg-only" ]; then
@@ -110,7 +119,7 @@ tell application "Finder"
 end tell
 OSA
 then
-  echo "提示：Finder 摆位失败（可能缺自动化权限或处于无图形会话），dmg 仍会生成，只是没有背景与图标位置"
+  warn "Finder 摆位失败（可能缺自动化权限或处于无图形会话）：dmg 仍会生成，但没有背景和图标位置"
 fi
 
 sync
