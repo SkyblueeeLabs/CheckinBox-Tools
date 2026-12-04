@@ -216,7 +216,7 @@ jobs:
           git remote remove gitee 2>/dev/null || true
           git remote add gitee "https://${OWNER}:${GITEE_TOKEN}@gitee.com/${OWNER}/${REPO}.git"
           git push --force gitee "HEAD:master"
-          git push gitee "refs/tags/${TAG}"
+          git push --force gitee "refs/tags/${TAG}"
 
           MAC_DMG="$(basename "$(ls gitee-assets/*.dmg | head -n 1)")"
           node scripts/build-update-manifest.mjs \
