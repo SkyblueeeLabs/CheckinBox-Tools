@@ -44,8 +44,11 @@ VOLNAME="CheckinBox ${VER}"
 STAGE="$(mktemp -d)"
 WORK="$(mktemp -d)"
 RW="$WORK/CheckinBox-rw.dmg"
+MOUNT=""
 cleanup() {
-  hdiutil detach "/Volumes/${VOLNAME}" -force >/dev/null 2>&1 || true
+  if [ -n "$MOUNT" ]; then
+    hdiutil detach "$MOUNT" -force >/dev/null 2>&1 || true
+  fi
   rm -rf "$STAGE" "$WORK"
 }
 trap cleanup EXIT
@@ -64,16 +67,27 @@ fi
 mkdir -p "$(dirname "$OUT")"
 rm -f "$OUT"
 
+# 先清掉同名残留卷：如果上一次的 dmg 还挂着（比如用户 open 了没推出），新镜像会挂成
+# 「CheckinBox 0.2.9 1」，AppleScript 就会操作到旧的那个只读卷上 —— 表现是背景和
+# 图标位置全丢，dmg 里也没有 .DS_Store。
+for stale in /Volumes/"${VOLNAME}"*; do
+  if [ -d "$stale" ]; then
+    hdiutil detach "$stale" -force >/dev/null 2>&1 || true
+  fi
+done
+
 # 先做可写镜像，挂载后用 Finder 设定窗口外观，再压成只读 UDZO。
 hdiutil create -volname "$VOLNAME" -srcfolder "$STAGE" -ov -format UDRW "$RW" >/dev/null
 MOUNT="$(hdiutil attach -nobrowse -readwrite "$RW" | tail -1 | sed 's|.*	||')"
 [ -d "$MOUNT" ] || { echo "挂载失败：$RW"; exit 1; }
+# 用实际卷名（可能带「 1」后缀），别用我们期望的名字，否则会误操作到残留卷上
+REAL_VOLNAME="$(basename "$MOUNT")"
 
 # 背景图、窗口大小、图标尺寸与位置都靠 Finder 写进 .DS_Store。
 # 这段不是必需的：失败就退回「两个图标自然排列」，不能因此中断发版。
 if ! osascript <<OSA 2>/dev/null
 tell application "Finder"
-  tell disk "$VOLNAME"
+  tell disk "$REAL_VOLNAME"
     open
     set current view of container window to icon view
     set toolbar visible of container window to false
