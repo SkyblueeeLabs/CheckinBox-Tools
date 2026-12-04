@@ -147,7 +147,7 @@ function listAssetFiles() {
   }
   const files = fs
     .readdirSync(assetsDir)
-    .filter((name) => /\.(exe|msi|sig|txt)$/i.test(name))
+    .filter((name) => /\.(exe|msi|sig|txt|dmg)$/i.test(name))
     .map((name) => path.join(assetsDir, name));
   if (files.length === 0) throw new Error(`产物目录里没有可上传的文件：${assetsDir}`);
   return files;
@@ -221,6 +221,7 @@ async function verify() {
   const checks = [
     `${webBase}/raw/${branch}/latest-cn.json`,
     `${webBase}/releases/download/${tag}/CheckinBox_${version}_x64-setup.exe`,
+    `${webBase}/releases/download/${tag}/CheckinBox_${version}_arm64.dmg`,
   ];
   for (const url of checks) {
     const response = await fetch(url, { method: "HEAD", redirect: "follow" });
