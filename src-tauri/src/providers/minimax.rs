@@ -357,6 +357,40 @@ pub async fn client_login_state(account: &Account) -> ClientLoginState {
     }
 }
 
+/// access token 是否已过期（留 30 秒余量，别踩着边界发请求）。
+///
+/// 拿不到 `expires_at_ms` 时一律当「没过期」—— 宁可交给后面的 401 分支判断，
+/// 也不要因为缺字段误判成过期去刷新 RT。
+fn cred_expired(cred: &Value) -> bool {
+    let expires = cred["expires_at_ms"].as_i64().unwrap_or(0);
+    if expires <= 0 {
+        return false;
+    }
+    expires <= chrono::Utc::now().timestamp_millis() + 30_000
+}
+
+/// 拉起客户端，等它自己续期后把新 token 读回来。
+///
+/// 只在「客户端没在运行、且它本地会话就是本账号」时用：这时候我们自己刷 RT 会把
+/// 客户端手里那份顶掉（它下次打开就掉登录），让客户端自己刷才是无副作用的 ——
+/// 它刷完会把新 token 写回 `auth.json`，我们只读。
+///
+/// 30 秒内没等到新 token 就把客户端关回去（是我们拉起来的，没成就不留空窗口）。
+async fn kick_client_for_fresh_token(account: &Account) -> Option<Value> {
+    let exe = crate::core::launcher::client_exe("minimax")?;
+    crate::core::launcher::launch("minimax", &exe).ok()?;
+    for _ in 0..30 {
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        if let Some((id, _name, cred)) = client_session().await {
+            if id == account.id && !cred_expired(&cred) {
+                return Some(cred);
+            }
+        }
+    }
+    crate::core::launcher::close_client("minimax");
+    None
+}
+
 impl MiniMaxProvider {
     /// 带一次重试的 GET。
     ///
@@ -398,6 +432,8 @@ impl MiniMaxProvider {
         let mut cred = cred.clone();
         // 每次请求链最多抢救一次，避免刷新风暴
         let mut rescued = false;
+        // 每次请求链最多拉起一次客户端（本地会话就是本号、但它没在跑时）
+        let mut kicked = false;
 
         loop {
             let token = current_token(account, &cred)?;
@@ -432,6 +468,42 @@ impl MiniMaxProvider {
                         let login_state = client_login_state(account).await;
                         // 进程状态是三态：枚举失败 = 「不知道」，不等于「没在跑」。
                         let process = crate::core::launcher::client_process_state("minimax");
+
+                        // 客户端手里已经有更新的 token（它自己续期过了）：直接采纳。
+                        // 用别人的 token 不会轮换 RT，比我们自己去刷安全得多。
+                        if let ClientLoginState::Same(fresh) = &login_state {
+                            let newer = fresh["access_token"].as_str()
+                                != cred["access_token"].as_str()
+                                && !cred_expired(fresh);
+                            if newer {
+                                cred = fresh.clone();
+                                attempt += 1;
+                                continue;
+                            }
+                        }
+
+                        // 客户端没在运行、但它的本地会话记录就是本账号：**不要自己刷**。
+                        // MiniMax 的 RT 用一次就轮换，我们刷了客户端手里那份就废了，
+                        // 它下次打开直接掉登录（2026-11-02 实测）。正确做法是把客户端
+                        // 拉起来，让它自己续期 —— 也就是用户手动「打开一次客户端」那步。
+                        // 整条请求链最多拉一次，避免多账号/多接口各拉一遍。
+                        if matches!(login_state, ClientLoginState::Same(_))
+                            && process == ClientProcessState::Absent
+                            && !kicked
+                        {
+                            kicked = true;
+                            if let Some(fresh) = kick_client_for_fresh_token(account).await {
+                                cred = fresh;
+                                attempt += 1;
+                                continue;
+                            }
+                            return Err(anyhow!(
+                                "凭据已过期（HTTP {code}）：已尝试启动 MiniMax Code 客户端续期，\
+                                 但没有拿到新 token —— 客户端那边可能需要重新登录。\
+                                 在客户端登录该账号后重新导入即可恢复"
+                            ));
+                        }
+
                         if login_state.allow_self_refresh(process) {
                             if rescued {
                                 return Err(anyhow!(
@@ -1138,6 +1210,20 @@ pub fn migrate_device_key_ids(store: &mut crate::core::store::AccountStore) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 过期判定决定走「采纳客户端 token」「拉起客户端」还是「自己刷 RT」，
+    /// 判错会直接顶掉客户端登录，所以边界要钉住。
+    #[test]
+    fn 过期判定按时间与缺字段() {
+        let now = chrono::Utc::now().timestamp_millis();
+        assert!(!cred_expired(&json!({ "expires_at_ms": now + 10 * 60_000 })));
+        assert!(cred_expired(&json!({ "expires_at_ms": now - 1 })));
+        // 30 秒余量内算过期，避免踩着边界发请求还是 401
+        assert!(cred_expired(&json!({ "expires_at_ms": now + 5_000 })));
+        // 没有该字段 / 为 0：当没过期，交给 401 分支判断，不主动刷 RT
+        assert!(!cred_expired(&json!({})));
+        assert!(!cred_expired(&json!({ "expires_at_ms": 0 })));
+    }
 
     #[test]
     fn browser_token_pair_cannot_be_used_without_refresh_token() {

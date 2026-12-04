@@ -94,7 +94,7 @@ Trae CN / CodeArts（华为码道）/ Qoder CN（排最后）；需手动领取 
 | 历史备份管理（设置页 tab：按平台列出每次换号备份，逐条/按天批量删除） | ✅ 有前端测试（只列 `_backups`，账号归档不可删） | `components/BackupPanel.tsx` |
 | 换号前检测客户端是否在运行（运行则拦截） | ✅ 已实测（Toolhelp32 快照） | `core/launcher.rs::client_process_state`（三态）、`is_running`（布尔兼容层） |
 | 自动更新（NSIS 安装版） | ✅ v0.1.0→v0.2.0 覆盖安装、安装形态识别、`latest.json` 签名清单已验证；v0.2.5 起多源（Gitee 优先 / GitHub 兜底）与运行时选源，Gitee 端到端待发版复验 | `tauri-plugin-updater`、`core/updater.rs`、`scripts/build-update-manifest.mjs`、`scripts/sync-gitee-release.mjs`、`components/UpdateDialog.tsx`、`docs/auto-update.md`、`docs/cn-update-mirror.md` |
-| MiniMax 客户端运行态守卫（三态 `Running`/`Absent`/`Unknown`，未知按「可能在跑」处理，不顶掉客户端 RT） | ✅ 有单测 | `core/launcher.rs`、`providers/minimax.rs::allow_self_refresh` |
+| MiniMax 客户端运行态守卫（三态 `Running`/`Absent`/`Unknown`，未知按「可能在跑」处理，不顶掉客户端 RT）；401 且本地会话就是本号但客户端没在跑时**自动拉起客户端**等它自己续期（30 秒，失败关回去），不自己刷 RT | ✅ 有单测 | `core/launcher.rs`、`providers/minimax.rs::allow_self_refresh`、`kick_client_for_fresh_token` |
 | MiniMax 换号备份改成**多代成组**（`auth.json` + `auth-state.json` 同代，可列出/回滚/删除/裁剪） | ✅ 有单测 | `core/client_backup.rs`、`commands.rs` |
 | MiniMax 设备授权导入记录客户端登录态路径（`auth_file`，只记路径不取凭据） | ✅ | `providers/minimax.rs::local_auth_path` |
 | 客户端 exe 动态定位（App Paths 注册表 + 目录扫描 + 兜底） | ✅ 已实测 | `core/launcher.rs` |
