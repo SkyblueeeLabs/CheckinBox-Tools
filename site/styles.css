@@ -353,6 +353,9 @@ code {
   gap: 12px;
   margin-top: 30px;
 }
+.cta-row + .cta-row {
+  margin-top: 12px;
+}
 
 .meta-row {
   display: flex;
