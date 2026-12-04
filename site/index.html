@@ -6,7 +6,7 @@
     <title>CheckinBox — 今日的赛博鸡蛋，领了嘛？</title>
     <meta
       name="description"
-      content="CheckinBox 是一个 Windows 桌面工具。开电脑先看一眼蛋：哪个平台能领、哪个已经领了，点一下就行；签到、续期、换号留在后台。"
+      content="CheckinBox 是一个 Windows / macOS 桌面工具。开电脑先看一眼蛋：哪个平台能领、哪个已经领了，点一下就行；签到、续期、换号留在后台。"
     />
     <meta property="og:type" content="website" />
     <meta property="og:title" content="CheckinBox — 今日的赛博鸡蛋，领了嘛？" />
@@ -100,9 +100,9 @@
     <main id="main">
       <aside class="release-banner" aria-label="版本公告">
         <div class="wrap release-banner-inner">
-          <strong>v0.2.8 已发布</strong>
-          <p>紧急修复 WorkBuddy 换号后无法在项目分组新建会话；升级后再切换一次账号即自动修正分组归属。</p>
-          <a href="https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases/tag/v0.2.8">
+          <strong>v0.2.9 已发布 · 正式支持 macOS</strong>
+          <p>八平台的导入、签到、积分与换号在 Apple Silicon 上与 Windows 一致；同时修复 Trae 多账号签到冲突与 MiniMax 客户端未开启时签不上的问题。</p>
+          <a href="https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases/tag/v0.2.9">
             查看更新说明 <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg>
           </a>
         </div>
@@ -132,7 +132,7 @@
               <a href="https://github.com/SkyblueeeLabs/CheckinBox-Tools" target="_blank" rel="noreferrer">查看源码 / 提 Issue（GitHub 主仓库）→</a>
             </p>
             <ul class="meta-row">
-              <li><svg class="icon" aria-hidden="true"><use href="#i-windows" /></svg>Windows 10 / 11</li>
+              <li><svg class="icon" aria-hidden="true"><use href="#i-windows" /></svg>Windows 10 / 11 · macOS（M 系列）</li>
               <li><svg class="icon" aria-hidden="true"><use href="#i-shield" /></svg>账号数据只在本机</li>
               <li>开源免费</li>
             </ul>
@@ -302,7 +302,7 @@
             <li>
               <span class="step-no">01</span>
               <h3>下载并安装</h3>
-              <p>装安装包，或者直接用便携版。Windows 10/11；Win10 要装 WebView2。</p>
+              <p>Windows：装安装包，或者直接用便携版（10/11，Win10 要装 WebView2）。macOS：下载 dmg，拖进「应用程序」——首次打开要右键应用 →「打开」。</p>
             </li>
             <li>
               <span class="step-no">02</span>
@@ -430,7 +430,7 @@
           </details>
           <details>
             <summary>支持哪些平台和系统？</summary>
-            <p>Windows 10/11，支持 WorkBuddy、MiniMax Code、Trae CN、CodeArts（华为码道）、Qoder CN、豆包、ZCode、妙手。这些接口不是公开的，客户端一改版就可能变。</p>
+            <p>Windows 10/11 与 macOS（仅 Apple Silicon），支持 WorkBuddy、MiniMax Code、Trae CN、CodeArts（华为码道）、Qoder CN、豆包、ZCode、妙手。这些接口不是公开的，客户端一改版就可能变。</p>
           </details>
         </div>
       </section>

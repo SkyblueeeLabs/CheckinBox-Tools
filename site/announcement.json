@@ -1,5 +1,5 @@
 {
-  "id": "v0.2.8-2026-12-03",
-  "text": "v0.2.8 紧急修复：换号后无法在 WorkBuddy 项目分组新建会话——升级后再切换一次账号即自动修正分组归属",
+  "id": "v0.2.9-2026-12-04",
+  "text": "v0.2.9 正式支持 macOS（Apple Silicon）：八个平台的导入 / 签到 / 积分 / 换号与 Windows 一致",
   "detailsUrl": "https://checkinbox-tools-uwpjuqh846z.qoder.zone/#download"
 }

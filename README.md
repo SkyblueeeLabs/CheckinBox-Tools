@@ -2,9 +2,9 @@
 
 > 今日的赛博鸡蛋，领了嘛？
 
-![release](https://img.shields.io/github/v/release/SkyblueeeLabs/CheckinBox-Tools) ![downloads](https://img.shields.io/github/downloads/SkyblueeeLabs/CheckinBox-Tools/total) ![website](https://img.shields.io/badge/website-online-14887c) ![stars](https://img.shields.io/github/stars/SkyblueeeLabs/CheckinBox-Tools) ![stack](https://img.shields.io/badge/Tauri_2-6366f1) ![rust](https://img.shields.io/badge/Rust-stable-orange) ![react](https://img.shields.io/badge/React-18-61dafb) ![platform](https://img.shields.io/badge/Windows-10%2F11-0078d4)
+![release](https://img.shields.io/github/v/release/SkyblueeeLabs/CheckinBox-Tools) ![downloads](https://img.shields.io/github/downloads/SkyblueeeLabs/CheckinBox-Tools/total) ![website](https://img.shields.io/badge/website-online-14887c) ![stars](https://img.shields.io/github/stars/SkyblueeeLabs/CheckinBox-Tools) ![stack](https://img.shields.io/badge/Tauri_2-6366f1) ![rust](https://img.shields.io/badge/Rust-stable-orange) ![react](https://img.shields.io/badge/React-18-61dafb) ![platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS-0078d4)
 
-**CheckinBox** 是一个 Windows 桌面工具。它把本机已登录的 AI 编程客户端接进来，每日积分收进一个窗口。
+**CheckinBox** 是一个 Windows / macOS 桌面工具。它把本机已登录的 AI 编程客户端接进来，每日积分收进一个窗口。
 开电脑先看蛋：能领的点一下，领完进主界面；自动签到、账号续期、换号保留聊天记录，都在后台跑。
 
 > **官网**：[skyblueeelabs.github.io/CheckinBox-Tools](https://skyblueeelabs.github.io/CheckinBox-Tools/)
@@ -226,9 +226,11 @@
 | `CheckinBox_<版本>_x64-setup.exe` | **推荐**：中文安装向导，用户级安装，不需要管理员权限 |
 | `CheckinBox_<版本>_x64_zh-CN.msi` | 企业部署（组策略 / 批量分发） |
 | `CheckinBox_<版本>_portable.exe` | 免安装，双击即用 |
+| `CheckinBox_<版本>_arm64.dmg` | macOS（Apple Silicon）：拖进「应用程序」；未签名，首次打开需右键「打开」 |
 | `SHA256SUMS.txt` | 下载校验 |
 
-- 系统要求：Windows 10/11；Win11 自带 WebView2，Win10 没装的话需要先装 Evergreen Runtime。
+- 系统要求：Windows 10/11（Win11 自带 WebView2，Win10 没装的话需要先装 Evergreen Runtime）；
+  macOS 仅支持 Apple Silicon（M 系列），dmg 拖进「应用程序」即可。
 - 安装包未做代码签名，首次运行可能提示「未知发布者」：点「更多信息 → 仍要运行」。
 - 安装版装到 `%LOCALAPPDATA%\CheckinBox\`；卸载会保留 `%APPDATA%\CheckinBox\` 数据目录。
 - 便携版的配置和账号数据同样在 `%APPDATA%\CheckinBox\`，换 exe 不影响数据。
@@ -257,6 +259,7 @@
 ### 环境要求
 
 - Windows 10/11（凭据用 DPAPI 加密，绑定本机本用户）
+- macOS（仅 Apple Silicon；凭据用钥匙串主密钥 + AES-256-GCM 加密，同样绑定本机本用户）
 - Node 18+、Rust stable（`rust-version = 1.77`）
 - WebView2 运行时（Win11 自带；Win10 可能需装 Evergreen Runtime）
 
