@@ -84,6 +84,8 @@ MOUNT="$(hdiutil attach -nobrowse -readwrite "$RW" | tail -1 | sed 's|.*	||')"
 REAL_VOLNAME="$(basename "$MOUNT")"
 
 # 背景图、窗口大小、图标尺寸与位置都靠 Finder 写进 .DS_Store。
+# bounds 是含标题栏的外框（660×420），内容区只有 660×392 —— 背景图必须按
+# 内容区尺寸出，否则底部会被标题栏吃掉一截，末行文字看不全。
 # 这段不是必需的：失败就退回「两个图标自然排列」，不能因此中断发版。
 if ! osascript <<OSA 2>/dev/null
 tell application "Finder"
@@ -97,8 +99,8 @@ tell application "Finder"
     set arrangement of viewOptions to not arranged
     set icon size of viewOptions to 128
     set background picture of viewOptions to file ".background:background.png"
-    set position of item "CheckinBox.app" of container window to {165, 190}
-    set position of item "Applications" of container window to {495, 190}
+    set position of item "CheckinBox.app" of container window to {165, 177}
+    set position of item "Applications" of container window to {495, 177}
     close
     open
     update without registering applications
