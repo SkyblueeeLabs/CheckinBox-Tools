@@ -15,7 +15,49 @@ permissions:
   contents: write
 
 jobs:
+  # macOS 先构建：dmg 作为 workflow artifact 交给下面的 release job 一并上传。
+  # 顺序而不是并行，是因为发布 / Gitee 镜像同步都在 release job 里，dmg 必须在那之前就绪。
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "src-tauri -> target"
+
+      - name: Install dependencies
+        run: npm ci
+
+      # 出 .app 后用 hdiutil 压 dmg：tauri 自带的 dmg 步骤在部分 macOS 版本上会挂在
+      # bundle_dmg.sh（hdiutil 输出格式变化 → grep 报 bad regex，镜像卡在半挂载）。
+      # 脚本里同时关掉 createUpdaterArtifacts —— mac 不做应用内更新，不需要 .app.tar.gz。
+      - name: Build dmg
+        run: npm run dmg:mac
+
+      - name: Upload dmg artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-dmg
+          path: src-tauri/target/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+
   release:
+    needs: macos
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -42,6 +84,12 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Download macos dmg
+        uses: actions/download-artifact@v4
+        with:
+          name: macos-dmg
+          path: macos-dmg
 
       - name: Read version and generate release notes
         id: release_notes
@@ -75,17 +123,23 @@ jobs:
             ${{ steps.release_notes.outputs.body }}
 
             ---
-            Windows 安装包与免安装版见下方 Assets。
+            **Windows**
             - `*_x64-setup.exe`：推荐；自动更新只支持 NSIS 安装版
             - `*_portable.exe`：免安装；便携版不自动安装更新
             - `*_x64_zh-CN.msi`：企业部署
+
+            **macOS（Apple Silicon）**
+            - `CheckinBox_${{ steps.release_notes.outputs.version }}_arm64.dmg`：拖进「应用程序」即可
+            - 首次打开会被 Gatekeeper 拦（未做开发者签名与公证）：右键应用 →「打开」，或
+              `xattr -dr com.apple.quarantine /Applications/CheckinBox.app`
+            - macOS 版不支持应用内更新，升级请下载新版 dmg 覆盖安装；Intel Mac 暂未提供
 
             安装包未做代码签名，首次运行可能提示「未知发布者」：点「更多信息 → 仍要运行」即可。
           releaseDraft: true
           prerelease: false
           args: --features custom-protocol
 
-      - name: Upload portable exe and checksums
+      - name: Upload portable exe, mac dmg and checksums
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -94,12 +148,15 @@ jobs:
           set -euo pipefail
           PORTABLE="CheckinBox_${TAG#v}_portable.exe"
           cp src-tauri/target/release/CheckinBox.exe "$PORTABLE"
+          DMG_PATH="$(ls macos-dmg/*.dmg | head -n 1)"
+          DMG="$(basename "$DMG_PATH")"
+          cp "$DMG_PATH" "$DMG"
           {
-            sha256sum "$PORTABLE"
+            sha256sum "$PORTABLE" "$DMG"
             (cd src-tauri/target/release/bundle/nsis && sha256sum *.exe)
             (cd src-tauri/target/release/bundle/msi && sha256sum *.msi)
           } > SHA256SUMS.txt
-          gh release upload "$TAG" "$PORTABLE" SHA256SUMS.txt --clobber
+          gh release upload "$TAG" "$PORTABLE" "$DMG" SHA256SUMS.txt --clobber
 
       - name: Build and upload updater manifest
         shell: bash
@@ -130,6 +187,7 @@ jobs:
           cp src-tauri/target/release/bundle/nsis/*_x64-setup.exe.sig gitee-assets/
           cp src-tauri/target/release/bundle/msi/*.msi gitee-assets/ 2>/dev/null || true
           cp "CheckinBox_${TAG#v}_portable.exe" gitee-assets/
+          cp macos-dmg/*.dmg gitee-assets/
           cp SHA256SUMS.txt gitee-assets/
 
       # 国内镜像：Gitee Release 附件 + update 分支的 latest-cn.json。
