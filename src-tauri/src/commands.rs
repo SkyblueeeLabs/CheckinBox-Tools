@@ -4801,6 +4801,64 @@ pub fn cli_restore_client_backup(provider: &str, op_id: &str) -> Result<(), Stri
     Ok(())
 }
 
+/// 命令行版：给某个 Trae 账号重新分配签到设备号。
+///
+/// 两个真实场景：
+///   * 两个账号撞了同一个设备号 → 每天固定一个号报 9095（一台设备一天只能签一个）；
+///   * 设备号被上游判 9074（不被认可）→ 换一个号再试。
+///
+///   CheckinBox --reassign-checkin-device trae <account_id>
+///
+/// 只改池里的 `checkin_device_id`，不碰客户端登录态和凭据。改完必须重启应用 ——
+/// 运行中的进程有自己的内存副本，下次落盘会把文件覆盖回去。
+pub fn cli_reassign_checkin_device(provider_id: &str, account_id: &str) -> Result<(), String> {
+    if provider_id != "trae" {
+        return Err("只有 Trae 需要按账号分配签到设备号（一台设备一天只能签一个账号）".into());
+    }
+    let mut store = AccountStore::load().map_err(|e| e.to_string())?;
+    let account = store
+        .list_of("trae")
+        .into_iter()
+        .find(|item| item.id == account_id)
+        .ok_or_else(|| format!("账号不存在：{account_id}"))?;
+    let mut cred = store
+        .credential("trae", &account.id)
+        .map_err(|e| e.to_string())?;
+    let used: Vec<String> = store
+        .list_of("trae")
+        .into_iter()
+        .filter(|item| item.id != account.id)
+        .filter_map(|item| {
+            store
+                .credential("trae", &item.id)
+                .ok()
+                .and_then(|old| old["checkin_device_id"].as_str().map(str::to_string))
+        })
+        .collect();
+    let real = cred["login_device_id"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    let device = crate::providers::trae::assign_checkin_device_id(&account.id, &real, &used, false);
+    cred["checkin_device_id"] = serde_json::json!(device);
+    store
+        .upsert(account.clone(), &cred)
+        .map_err(|e| e.to_string())?;
+
+    println!("已把 {} 的签到设备号改为 {}", account.label, device);
+    println!("  真机号: {real}");
+    println!(
+        "  其他账号占用: {}",
+        if used.is_empty() {
+            "-".to_string()
+        } else {
+            used.join(", ")
+        }
+    );
+    println!("⚠️ 运行中的应用要重启才会读到新值");
+    Ok(())
+}
+
 /// 命令行版：把客户端切换成指定账号（关客户端 → 捕获 → 保活 → 写入 → 启动）。
 ///
 /// 用途：脚本里切账号，或者界面点不动时的兜底。

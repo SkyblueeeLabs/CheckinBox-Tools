@@ -174,5 +174,20 @@ fn main() {
         return;
     }
 
+    // 给某个 Trae 账号重新分配签到设备号（撞号报 9095 / 设备号被拒报 9074 时用）
+    if let Some(pos) = args.iter().position(|a| a == "--reassign-checkin-device") {
+        let provider = args.get(pos + 1).cloned().unwrap_or_default();
+        let account = args.get(pos + 2).cloned().unwrap_or_default();
+        if provider.is_empty() || account.is_empty() {
+            eprintln!("用法：--reassign-checkin-device <provider> <account_id>");
+            std::process::exit(1);
+        }
+        if let Err(e) = commands::cli_reassign_checkin_device(&provider, &account) {
+            eprintln!("失败：{e}");
+            std::process::exit(1);
+        }
+        return;
+    }
+
     checkinbox_lib::run()
 }

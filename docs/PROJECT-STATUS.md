@@ -208,7 +208,7 @@ scheduler_loop（30s）
 | **到期口径统一 7 天**（2026-10-29） | 前后端各算一次容易不一致 | Rust `Quota::expiring_within(7, now)` 与前端 `lib/expiry.ts` 使用同一窗口与「只算 remaining>0 且未过期」规则；首页列表按 daysLeft 升序、同天按剩余降序；9999 年视为长期有效 |
 | **到期字段按平台各自解析**（2026-10-29 真机核对） | 各平台字段语义不同，猜错会误报 | MiniMax 用每批 `expire_at_ms`；WorkBuddy 优先 `PackageEndTime`、兼容秒/毫秒/字符串；Qoder `expiresAt` 9999 → 长期；妙手只用订阅 `expireTime`，**`nextRefreshTime` 不能当到期** |
 | **Trae 刷新与客户端共存** | 当前登录账号在客户端运行时自行刷新会轮换 RT，可能把桌面端顶掉 | `ensure_fresh_trae`：Same + Running/Unknown 只捕获；Same + Absent 才刷新并回写 storage；非当前账号才自刷；OAuth 账号独立 |
-| **Trae 多账号设备号** | 同一设备一天只能签一个账号（9095） | 导入时给每个账号分配 `checkin_device_id`；第一个账号用真机号，其余同源衍生；已有合法号沿用 |
+| **Trae 多账号设备号** | 同一设备一天只能签一个账号（9095） | 导入时给每个账号分配 `checkin_device_id`；第一个账号用真机号，其余同源衍生；已有合法号沿用。同机两账号撞号会让**每天固定一个号失败**，启动/导入/切号时统一去重。2026-12-04 mac 实测：衍生号可正常签到（+100），与 Windows 一致；撞号或 9074 时用 `--reassign-checkin-device trae <account_id>` 换号 |
 | **Trae 换号先校验 CheckLogin**（2026-11-17） | 手动登录另一账号会作废旧账号会话；写死凭据会让客户端启动后清空登录态 | `switch_cred_guard`：临期刷新 → `CheckLogin` → 强制刷新再校验；失败拒绝写入并重新拉起当前客户端 |
 | **Trae 只有 OAuth 账号能切号**（2026-12-02） | 本机导入的凭据是「当前登录」的一次性快照；写进客户端后 HubNet 登录不完整（`loginSucceeded=false` → `chat.listSessions` 503 `boot_config_not_ready`），会话列表空、模型/页面加载失败，还会作废原账号会话。两个导入账号共用同一设备号 `4052129379832891`，服务端同一设备只保留一次有效登录 | `providers/trae.rs::preflight_switch` 要求 `cred_source == "oauth"`，否则拒绝并提示先用「添加账号」授权；CLI 同拦 |
 | **Trae 授权必须绑客户端真实设备号**（2026-12-02） | 客户端登出时 `read_local_auth()` 为空，以前会退化成 `machine_device_id()` 自建设备号；token 按设备绑定，切进客户端后 `ExchangeToken` 401 `20403 Token device not match` → `clearUserInfo` 变未登录（真机日志实证） | 新增 `client_runtime_device_id()`（读 `%APPDATA%\Trae CN\ahanet\tt_net_config.config` 的 `device_id`）与 `client_device_identity()`；授权只用它，切号前校验 `login_device_id` 必须相等 |
