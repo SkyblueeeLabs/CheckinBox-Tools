@@ -89,6 +89,12 @@ sh rustup-init.sh -y --default-toolchain stable --profile minimal --no-modify-pa
 3. Windows 上**无法**交叉编译/检查 macOS 目标（依赖的 build 脚本要 mac 的 cc），
    mac 编译验证只能走 CI 的 macos runner 或用户真机——CI 日志里的报错就是权威待办清单。
 
+### 发版清单（打 tag 前后）
+
+1. 版本号三处 + Cargo.lock → CHANGELOG → release_notes → 官网 site/index.html + site/announcement.json；
+2. **官网下载直链随版本更新**：`site/index.html` 里搜 `releases/download/v<版本>`（hero 与下载区共 4 处，Windows exe + macOS dmg），不发新版会 404；
+3. 打 tag `v<版本>` → Release workflow（Windows + macOS dmg 双平台）→ 核对双更新源 latest 与官网 announcement。
+
 ### 设置页布局约定
 
 「说明」块永远是设置页**最后一块**（`wide`，占满整行），后续新增设置项只排在它上面。

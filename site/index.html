@@ -118,14 +118,15 @@
               能领的点一下，领完进主界面；自动签到、账号续期、换号保留聊天记录，
               都在后台跑。
             </p>
+            <!-- 下载直链按版本钉死，发版时记得随 tag 更新（搜 releases/download/v<版本>） -->
             <div class="cta-row">
-              <a class="btn btn-primary" href="https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases" target="_blank" rel="noreferrer">
-                <svg class="icon" aria-hidden="true"><use href="#i-download" /></svg>
-                Gitee 下载（国内免代理）
+              <a class="btn btn-primary" href="https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases/download/v0.2.9/CheckinBox_0.2.9_x64-setup.exe" title="Windows 10/11 安装包 · Gitee 直链，国内免代理">
+                <svg class="icon" aria-hidden="true"><use href="#i-windows" /></svg>
+                Windows 版下载
               </a>
-              <a class="btn btn-outline" href="https://github.com/SkyblueeeLabs/CheckinBox-Tools/releases/latest" target="_blank" rel="noreferrer">
+              <a class="btn btn-outline" href="https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases/download/v0.2.9/CheckinBox_0.2.9_arm64.dmg" title="macOS（Apple Silicon / M 系列）dmg · Gitee 直链">
                 <svg class="icon" aria-hidden="true"><use href="#i-download" /></svg>
-                GitHub 下载
+                macOS 版下载
               </a>
             </div>
             <p class="hero-source">
@@ -323,19 +324,19 @@
           <div class="download-copy">
             <p class="eyebrow">下载</p>
             <h2>把今天的蛋领了</h2>
-            <p class="section-sub">同一份发布产物，两个平台都能下：国内推荐 Gitee（免代理），海外或已开代理可用 GitHub。</p>
+            <p class="section-sub">Windows 10/11 与 macOS（M 系列）同版本发布，功能一致。国内推荐 Gitee 直链（免代理），海外可用 GitHub Releases。</p>
             <div class="cta-row">
-              <a class="btn btn-primary" href="https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases" target="_blank" rel="noreferrer">
-                <svg class="icon" aria-hidden="true"><use href="#i-download" /></svg>
-                Gitee 下载（免代理）
+              <a class="btn btn-primary" href="https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases/download/v0.2.9/CheckinBox_0.2.9_x64-setup.exe" title="Windows 10/11 安装包">
+                <svg class="icon" aria-hidden="true"><use href="#i-windows" /></svg>
+                Windows 安装包
               </a>
-              <a class="btn btn-outline" href="https://github.com/SkyblueeeLabs/CheckinBox-Tools/releases/latest" target="_blank" rel="noreferrer">
+              <a class="btn btn-outline" href="https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases/download/v0.2.9/CheckinBox_0.2.9_arm64.dmg" title="macOS（Apple Silicon）dmg">
                 <svg class="icon" aria-hidden="true"><use href="#i-download" /></svg>
-                GitHub 下载（需代理）
+                macOS dmg（M 系列）
               </a>
             </div>
-            <p class="fineprint">两个仓库由 CI 单向同步，版本号、签名和 SHA256 校验值一致；Gitee 只做镜像，更新说明以 GitHub 为准。</p>
-            <p class="fineprint">安装包未做代码签名，首次运行可能提示「未知发布者」：点「更多信息 → 仍要运行」。</p>
+            <p class="fineprint">两个仓库由 CI 单向同步，版本号、签名和 SHA256 校验值一致；Gitee 只做镜像，更新说明以 GitHub 为准。其他渠道与全部产物见 <a href="https://github.com/SkyblueeeLabs/CheckinBox-Tools/releases/latest" target="_blank" rel="noreferrer">GitHub Releases</a>。</p>
+            <p class="fineprint">Windows：安装包未做代码签名，首次运行可能提示「未知发布者」，点「更多信息 → 仍要运行」。macOS：未做开发者签名与公证，首次打开需右键应用 →「打开」；不支持应用内自动更新，新版本会在应用内提示手动下载 dmg。</p>
           </div>
 
           <div class="package-list">
@@ -354,6 +355,12 @@
               <h3>免安装便携版</h3>
               <p>双击就能用，配置和账号还在本机数据目录。</p>
               <code>CheckinBox_&lt;版本&gt;_portable.exe</code>
+            </article>
+            <article class="package recommended">
+              <span class="tag">macOS</span>
+              <h3>dmg 安装镜像（M 系列）</h3>
+              <p>拖进「应用程序」即完成安装；首次打开需右键应用 →「打开」。不支持应用内自动更新，新版本在应用内提示手动下载。</p>
+              <code>CheckinBox_&lt;版本&gt;_arm64.dmg</code>
             </article>
           </div>
         </div>
