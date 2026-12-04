@@ -75,6 +75,9 @@ impl AppState {
         // 旧版本把 MiniMax 登录态记录键的 hash 当账号 id（设备级，换号不变），
         // 会造成「导入新号覆盖旧号」。启动时把池里的旧时代条目归位一次（幂等）。
         crate::providers::minimax::migrate_device_key_ids(&mut store);
+        // 同理，Trae 的签到设备号历史上可能被写成同一个（两个号都拿真机号），
+        // 结果每天固定一个号报 9095。启动时收口一次（幂等，唯一号原样保留）。
+        dedupe_trae_checkin_devices(&mut store);
         let store = Arc::new(Mutex::new(store));
         // 401 抢救路径的凭据读写钩子（见 providers/minimax.rs::set_cred_hooks）
         crate::providers::minimax::set_cred_hooks(minimax_persist_hook, minimax_fetch_hook);
@@ -1225,6 +1228,11 @@ pub async fn import_client_accounts(
             account,
             already_added,
         });
+    }
+    // 批量导入后收口一次设备号（单次导入只看得见当前登录的那个号，
+    // 跨次导入很容易两个号都拿到真机号）。
+    if provider_id == "trae" {
+        dedupe_trae_checkin_devices(&mut store);
     }
     drop(store);
     if let Some(id) = last_imported {
@@ -3004,6 +3012,50 @@ fn merge_zcode_pool_duplicates(
 /// WorkBuddy 走 `workbuddy_client_login`（新版解密共享 auth 文件、老版解密
 /// state.vscdb —— `discover` 优先读 Cockpit 账号库，可能不含客户端现场登录的
 /// 账号，所以这里单独捕获）。
+/// Trae 多账号签到设备号去重。
+///
+/// 9095「一台设备一天只能签一个账号」是拿请求头 `x-device-id` 比的：两个账号
+/// 发出同一个设备号，当天必然有一个签不上。真机号只能给一个账号，其余从真机号
+/// 同源衍生（Windows 2026-11-17 实测：A 真机号 + B 衍生号同机同日各 +100）。
+///
+/// 导入和切号捕获各有一套分配逻辑，历史数据仍可能撞号 —— 2026-12-04 实测
+/// mac 上两个 Trae 账号的 `checkin_device_id` 都是真机号 `4359980524517355`，
+/// 结果每天固定一个号报 9095。这里统一收口：按 `created_at` 保留第一个，
+/// 其余重新衍生。已有且唯一的设备号原样保留，不动已经绑好的号。
+fn dedupe_trae_checkin_devices(store: &mut AccountStore) {
+    let mut accounts = store.list_of("trae");
+    accounts.sort_by_key(|account| account.created_at);
+
+    let mut used: Vec<String> = Vec::new();
+    for account in accounts {
+        let Ok(mut cred) = store.credential("trae", &account.id) else {
+            continue;
+        };
+        let current = cred["checkin_device_id"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        if crate::providers::trae::is_valid_device_id(&current) && !used.contains(&current) {
+            used.push(current);
+            continue;
+        }
+        let real = cred["login_device_id"]
+            .as_str()
+            .filter(|value| !value.is_empty())
+            .unwrap_or(&current)
+            .to_string();
+        let device = crate::providers::trae::assign_checkin_device_id(
+            &account.id,
+            &real,
+            &used,
+            false,
+        );
+        cred["checkin_device_id"] = serde_json::json!(device);
+        let _ = store.upsert(account, &cred);
+        used.push(device);
+    }
+}
+
 async fn capture_client_login(state: &AppState, provider_id: &str) {
     if provider_id == "codearts" {
         // 切号后客户端和池共用同一个 refresh_token，客户端先刷新会轮换它。
@@ -3086,6 +3138,9 @@ async fn capture_client_login(state: &AppState, provider_id: &str) {
                 cred["checkin_device_id"] = serde_json::json!(id);
             }
             let _ = store.upsert(account, &cred);
+            // 这里只保证「这个号自己的设备号不被换掉」，挡不住两个号历史上
+            // 已经撞成同一个 —— 每次切号顺手过一遍去重。
+            dedupe_trae_checkin_devices(&mut store);
         }
         return;
     }
@@ -4455,9 +4510,25 @@ pub fn cli_diagnose() -> Result<(), String> {
                         .any(|k| c[*k].as_str().map(|v| !v.is_empty()).unwrap_or(false))
                 })
                 .unwrap_or(false);
+            // 签到设备号：Trae 有「一台设备一天只能签一个账号」（9095）的限制，
+            // 多账号排障时必须看清每个号实际发出去的是哪个号 —— 撞号了就只能
+            // 看到 9095，看不到原因。设备号不是密钥，可以明文落盘。
+            let device = if account.provider == "trae" {
+                let d = cred
+                    .as_ref()
+                    .and_then(|c| c["checkin_device_id"].as_str())
+                    .unwrap_or("-");
+                let login = cred
+                    .as_ref()
+                    .and_then(|c| c["login_device_id"].as_str())
+                    .unwrap_or("-");
+                format!(" | dev={d} | login_dev={login}")
+            } else {
+                String::new()
+            };
             body.push_str(&format!(
-                "  {} | {} | src={} | uid={} | token={} | origin={}\n",
-                account.provider, account.label, source, uid, has_refresh, account.origin
+                "  {} | {} | src={} | uid={} | token={} | origin={}{}\n",
+                account.provider, account.label, source, uid, has_refresh, account.origin, device
             ));
         }
     }
