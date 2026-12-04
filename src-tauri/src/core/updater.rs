@@ -63,11 +63,30 @@ pub struct UpdateMetadata {
     pub rid: ResourceId,
 }
 
+/// 当前平台是否根本不适用应用内更新。
+///
+/// macOS 版走 dmg 分发，而 `latest.json` 是 Windows 的 release 流程生成的
+/// （只带 exe / nsis 产物）。照常检查会拿到「有新版、但没有 darwin 包」，
+/// 用户点了也装不上。前端已经把入口关掉，这里再兜一层，避免别的调用方绕过 UI。
+#[cfg(target_os = "macos")]
+fn platform_unsupported() -> Option<String> {
+    Some("macOS 版暂不支持应用内更新：请到 Releases 下载新版 dmg 手动安装".to_string())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn platform_unsupported() -> Option<String> {
+    None
+}
+
 /// 按指定更新源检查是否有新版本。
 pub async fn check(
     webview: Webview,
     source: UpdateSource,
 ) -> Result<Option<UpdateMetadata>, String> {
+    if let Some(message) = platform_unsupported() {
+        return Err(message);
+    }
+
     let endpoints = source
         .endpoints()
         .into_iter()

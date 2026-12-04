@@ -41,6 +41,13 @@ export function useUpdater(
   const [migrationNotice, setMigrationNotice] = useState<InstallInfo | null>(null);
   const [versionJump, setVersionJump] = useState<VersionJumpInfo | null>(null);
 
+  /**
+   * macOS 版走 dmg 分发，而更新清单是 Windows 发版流程生成的（只有 exe / nsis 产物）。
+   * 在 mac 上照常检查只会拿到「有新版、但拿不到 darwin 包」，点了也装不上 ——
+   * 整条应用内更新链路在 mac 上直接关掉，改为提示手动下载。
+   */
+  const isMacRef = useRef(false);
+
   const configRef = useRef(config);
   const notifyRef = useRef(notify);
   const setConfigRef = useRef(setConfig);
@@ -81,6 +88,7 @@ export function useUpdater(
       } catch {
         // 读不到安装信息时按便携版处理，仍可检查更新
       }
+      isMacRef.current = info?.installKind === "macos";
       if (!version && info?.version) {
         version = info.version;
       }
@@ -128,6 +136,16 @@ export function useUpdater(
   const checkNow = useCallback(
     async (manual: boolean) => {
       if (checkingRef.current) return;
+      // mac 上没有可用的更新产物，连请求都不发（后端也会拒绝）
+      if (isMacRef.current) {
+        if (manual) {
+          notifyRef.current(
+            "warn",
+            "macOS 版暂不支持应用内更新，请到 Releases 下载新版 dmg 手动安装"
+          );
+        }
+        return;
+      }
       if (!isTauriRuntime()) {
         if (manual) notifyRef.current("warn", "仅桌面版支持检查更新");
         return;
