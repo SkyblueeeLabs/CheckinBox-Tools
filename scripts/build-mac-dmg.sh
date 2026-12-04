@@ -1,18 +1,23 @@
 #!/bin/sh
-# macOS 出包：先出 .app，再用 hdiutil 直接压 dmg。
+# macOS 出包：先出 .app，再手工做一个「拖到应用程序」的 dmg。
 #
 # 为什么不走 tauri 自带的 dmg 步骤：`bundle_dmg.sh` 在当前 macOS 上会因为
 # hdiutil 输出格式变化报 `grep: bad regex '/dev/disk4s'`，最后停在
 # 「interstitial disk image was not found」，还会把半个镜像挂在 /Volumes 上。
-# hdiutil create 本身是好的，所以这里绕过去。
 #
-# 另外本地出包时把 `createUpdaterArtifacts` 关掉（见 package.json 的
-# `tauri:build:mac`）：开着它 tauri 会要求 `TAURI_SIGNING_PRIVATE_KEY`，
-# 本地没配私钥就整个构建失败 —— 更新包只在发版流程里需要。
+# 本地出包时把 `createUpdaterArtifacts` 关掉（见 package.json 的 `tauri:build:mac`）：
+# 开着它 tauri 会要求 `TAURI_SIGNING_PRIVATE_KEY`，本地没配私钥就整个构建失败 ——
+# 更新包只在发版流程里需要。
 set -e
 cd "$(dirname "$0")/.."
 
-npm run tauri:build:mac
+# `--dmg-only`：跳过编译，直接拿现有的 .app 重做 dmg。
+# 调 dmg 布局（背景图 / 图标位置）时不用每次都等两分钟编译。
+if [ "${1:-}" = "--dmg-only" ]; then
+  echo "跳过编译，用现有的 .app 重做 dmg"
+else
+  npm run tauri:build:mac
+fi
 
 APP="src-tauri/target/release/bundle/macos/CheckinBox.app"
 [ -d "$APP" ] || { echo "没找到 $APP"; exit 1; }
@@ -31,18 +36,65 @@ codesign --force --sign - "$APP"
 VER=$(node -p "require('./package.json').version")
 ARCH=$(uname -m)
 OUT="src-tauri/target/release/bundle/dmg/CheckinBox_${VER}_${ARCH}.dmg"
+VOLNAME="CheckinBox ${VER}"
 
-# 装一个「应用程序」快捷方式再打包：macOS 的「安装」就是把这个 .app 拖进
-# /Applications。dmg 里只放一个 .app 的话，用户打开窗口会不知道该往哪拖，
-# 常见结果是直接在挂载卷里双击运行 —— 一推出磁盘就没了。
+# 暂存目录：app + 「应用程序」快捷方式 + 背景图。
+# macOS 的「安装」就是把这个 .app 拖进 /Applications —— dmg 里只放一个裸 .app，
+# 用户会直接在挂载卷里双击运行，一推出磁盘就没了。
 STAGE="$(mktemp -d)"
-trap 'rm -rf "$STAGE"' EXIT
+WORK="$(mktemp -d)"
+RW="$WORK/CheckinBox-rw.dmg"
+cleanup() {
+  hdiutil detach "/Volumes/${VOLNAME}" -force >/dev/null 2>&1 || true
+  rm -rf "$STAGE" "$WORK"
+}
+trap cleanup EXIT
+
 cp -R "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
+mkdir -p "$STAGE/.background"
+cp scripts/dmg/background.png "$STAGE/.background/background.png"
 
 mkdir -p "$(dirname "$OUT")"
 rm -f "$OUT"
-hdiutil create -volname "CheckinBox" -srcfolder "$STAGE" -ov -format UDZO "$OUT" >/dev/null
+
+# 先做可写镜像，挂载后用 Finder 设定窗口外观，再压成只读 UDZO。
+hdiutil create -volname "$VOLNAME" -srcfolder "$STAGE" -ov -format UDRW "$RW" >/dev/null
+MOUNT="$(hdiutil attach -nobrowse -readwrite "$RW" | tail -1 | sed 's|.*	||')"
+[ -d "$MOUNT" ] || { echo "挂载失败：$RW"; exit 1; }
+
+# 背景图、窗口大小、图标尺寸与位置都靠 Finder 写进 .DS_Store。
+# 这段不是必需的：失败就退回「两个图标自然排列」，不能因此中断发版。
+if ! osascript <<OSA 2>/dev/null
+tell application "Finder"
+  tell disk "$VOLNAME"
+    open
+    set current view of container window to icon view
+    set toolbar visible of container window to false
+    set statusbar visible of container window to false
+    set the bounds of container window to {200, 120, 860, 540}
+    set viewOptions to the icon view options of container window
+    set arrangement of viewOptions to not arranged
+    set icon size of viewOptions to 128
+    set background picture of viewOptions to file ".background:background.png"
+    set position of item "CheckinBox.app" of container window to {165, 190}
+    set position of item "Applications" of container window to {495, 190}
+    close
+    open
+    update without registering applications
+    delay 1
+    close
+  end tell
+end tell
+OSA
+then
+  echo "提示：Finder 摆位失败（可能缺自动化权限或处于无图形会话），dmg 仍会生成，只是没有背景与图标位置"
+fi
+
+sync
+hdiutil detach "$MOUNT" -force >/dev/null 2>&1 || true
+hdiutil convert "$RW" -format UDZO -imagekey zlib-level=9 -ov -o "$OUT" >/dev/null
+
 echo "dmg: $OUT"
 echo
-echo "注意：未签名。本机可以直接打开；给别人之前需要 Developer ID 签名 + notarize，否则 Gatekeeper 会拦。"
+echo "注意：ad-hoc 签名，未做 Developer ID + 公证。用户首次打开会提示「无法验证开发者」，右键「打开」可绕过。"
