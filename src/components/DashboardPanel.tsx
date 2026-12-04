@@ -4,6 +4,8 @@ import { fmtCompact, fmtPoints, fmtQuotaAmount, quotaUnit } from "../lib/api";
 import { EXPIRY_WINDOW_DAYS, expiringAccounts } from "../lib/expiry";
 import { agentIcon, iconNeedsPad } from "../lib/agentIcons";
 import { welfareOf } from "../lib/welfare";
+import { officialSiteOf } from "../lib/officialSites";
+import { api } from "../lib/api";
 
 interface Props {
   overview: Overview;
@@ -226,9 +228,10 @@ export default function DashboardPanel({ overview, groups, onOpenAgent, announce
           })();
           // 福利画像：每天大概多少、能不能自动领、不能领的节奏（一次性/时间窗）
           const welfare = welfareOf(g);
+          const official = officialSiteOf(g.provider.id);
           return (
+            <div className="dash-agent-wrap" key={g.provider.id}>
             <button
-              key={g.provider.id}
               className="dash-agent"
               style={{ ["--agent-accent" as string]: g.provider.accent }}
               onClick={() => onOpenAgent(g.provider.id)}
@@ -286,6 +289,23 @@ export default function DashboardPanel({ overview, groups, onOpenAgent, announce
                 )}
               </div>
             </button>
+            {official && (
+              <a
+                className="dash-agent-site"
+                href={official}
+                target="_blank"
+                rel="noreferrer"
+                title={`打开 ${g.provider.name} 官网`}
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  void api.openExternal(official);
+                }}
+              >
+                官网 ↗
+              </a>
+            )}
+            </div>
           );
         })}
             </div>
