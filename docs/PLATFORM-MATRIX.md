@@ -61,7 +61,8 @@
       Electron safeStorage 也补齐（`platform::safe_storage`：钥匙串 `<App> Safe Storage` → PBKDF2-SHA1 1003 轮 → AES-128-CBC 固定 IV）
 - [~] **M4 发版**：**仅支持 Apple Silicon（M 系列），Intel Mac 不支持**。CI 已加 `macos` job（先出 dmg → artifact → Windows 那个 release job
       一并挂到 GitHub Release 和 Gitee 镜像），tag 一次出双端包。**仍需 Apple Developer
-      签名 + 公证**：未签名时用户首次打开要右键「打开」绕过 Gatekeeper。
+      签名 + 公证**：脚本对 .app 做 ad-hoc 签名（自洽但非可信），用户首次打开显示「无法验证开发者」，
+      右键「打开」即可；没有这层 ad-hoc，签名与包内容不一致，网络下载后会被判「已损坏」。
       本地出包：`npm run dmg:mac` → `target/release/bundle/dmg/CheckinBox_<ver>_<arch>.dmg`
       （tauri 自带的 dmg 步骤在当前 macOS 上会挂在 `bundle_dmg.sh`，所以改走 `hdiutil create`，
       见 `scripts/build-mac-dmg.sh`）。应用内更新 mac 不做：只检查版本并提示手动下载（未签名的
