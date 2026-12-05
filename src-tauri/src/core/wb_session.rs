@@ -281,6 +281,10 @@ fn prepare_key_for(exe: Option<&Path>) -> Result<WbKey> {
         .map(crate::core::launcher::executable_in)
         .or_else(|| crate::core::launcher::client_executable("workbuddy"))
         .ok_or_else(|| anyhow!("没有找到 WorkBuddy 客户端，无法读取官方加密密钥"))?;
+    // WorkBuddy 5.12+：安装根下的 WorkBuddy.exe 只是启动器，Node 模式的
+    // stdout 会被它的 activation-log 占满、拿不到密钥；必须跑真正的本体
+    // `versions/<版本>/WorkBuddy-app.exe`。
+    let exe = crate::core::launcher::workbuddy_app_exe(&exe).unwrap_or(exe);
     let key = load_key(&exe)?;
     if let Ok(mut cache) = KEY_CACHE.lock() {
         *cache = Some((key.clone(), Instant::now(), exe));

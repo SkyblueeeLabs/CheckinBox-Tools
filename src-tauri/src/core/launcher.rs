@@ -68,7 +68,9 @@ fn spec_of(provider: &str) -> Option<ClientSpec> {
             // 腾讯 WorkBuddy（原 CodeBuddy CN 桌面端）。只认 WorkBuddy：
             // 本工具的登录态写在 `%APPDATA%\WorkBuddy`，旧 CodeBuddy 用的是
             // `%APPDATA%\CodeBuddy`，打开它不会读到切换后的账号。
-            exe_names: &["WorkBuddy.exe"],
+            // 5.12+ 把安装根换成了启动器，真正的 Electron 进程叫 WorkBuddy-app.exe
+            // （在 `versions/<版本>/` 下）—— 进程检测/关闭必须同时认这两个名字。
+            exe_names: &["WorkBuddy.exe", "WorkBuddy-app.exe"],
             app_name: "WorkBuddy",
             dir_keywords: &["workbuddy"],
             legacy_paths: &[],
@@ -326,6 +328,32 @@ fn qoder_versioned_exe(root: &Path) -> Option<PathBuf> {
         .into_iter()
         .max()
         .map(|(_, _, _, exe)| exe)
+}
+
+/// WorkBuddy 5.12+ 的版本化布局：安装根下的 `WorkBuddy.exe` 只是启动器，
+/// 真正的 Electron 本体在 `versions/<版本>/WorkBuddy-app.exe`。
+///
+/// 以 Node 模式取官方密钥时必须直接跑本体 —— 跑启动器只会打印
+/// `activation-log ...` 再拉起子进程，stdout 里拿不到密钥。
+/// 取版本号最大的那份；不是这种布局（老客户端 / macOS）返回 None。
+pub fn workbuddy_app_exe(path: &Path) -> Option<PathBuf> {
+    let root = if path.is_dir() { path } else { path.parent()? };
+    let entries = std::fs::read_dir(root.join("versions")).ok()?;
+    let mut found: Vec<((u64, u64, u64), PathBuf)> = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        let mut parts = name.split('.');
+        let version = (
+            parts.next().and_then(|v| v.parse().ok()).unwrap_or(0),
+            parts.next().and_then(|v| v.parse().ok()).unwrap_or(0),
+            parts.next().and_then(|v| v.parse().ok()).unwrap_or(0),
+        );
+        let exe = entry.path().join("WorkBuddy-app.exe");
+        if exe.is_file() {
+            found.push((version, exe));
+        }
+    }
+    found.into_iter().max_by_key(|(version, _)| *version).map(|(_, exe)| exe)
 }
 
 /// 已保存的路径始终由对应的平台规则校验。
@@ -1262,8 +1290,37 @@ mod tests {
         // 本工具的登录态写在 `%APPDATA%\WorkBuddy`，旧 CodeBuddy 用
         // `%APPDATA%\CodeBuddy` —— 解析到旧版会出现「切换成功但账号没变」。
         let spec = spec_of("workbuddy").expect("workbuddy 应有 spec");
-        assert_eq!(spec.exe_names, &["WorkBuddy.exe"]);
+        assert_eq!(spec.exe_names, &["WorkBuddy.exe", "WorkBuddy-app.exe"]);
         assert_eq!(spec.dir_keywords, &["workbuddy"]);
+    }
+
+    #[test]
+    fn workbuddy_版本化布局取最新的本体() {
+        let dir = tempfile::tempdir().unwrap();
+        let launcher = dir.path().join("WorkBuddy.exe");
+        std::fs::write(&launcher, []).unwrap();
+        for version in ["5.11.0", "5.12.3"] {
+            let app = dir
+                .path()
+                .join("versions")
+                .join(version)
+                .join("WorkBuddy-app.exe");
+            std::fs::create_dir_all(app.parent().unwrap()).unwrap();
+            std::fs::write(&app, []).unwrap();
+        }
+        let resolved = workbuddy_app_exe(&launcher).expect("应解析到本体");
+        assert_eq!(
+            resolved,
+            dir.path()
+                .join("versions")
+                .join("5.12.3")
+                .join("WorkBuddy-app.exe")
+        );
+        // 传进来的已经是本体：保持原样（不会往上再找一圈）
+        assert_eq!(workbuddy_app_exe(&resolved), None);
+        // 老布局没有 versions 目录
+        let plain = dir.path().join("legacy").join("WorkBuddy.exe");
+        assert_eq!(workbuddy_app_exe(&plain), None);
     }
 
     #[test]
@@ -1278,9 +1335,11 @@ mod tests {
             "解析到了 {exe:?}"
         );
         #[cfg(not(target_os = "macos"))]
-        assert_eq!(
-            exe.file_name().unwrap_or_default().to_string_lossy(),
-            "WorkBuddy.exe",
+        assert!(
+            matches!(
+                exe.file_name().unwrap_or_default().to_string_lossy().as_ref(),
+                "WorkBuddy.exe" | "WorkBuddy-app.exe"
+            ),
             "解析到了 {exe:?}"
         );
     }
