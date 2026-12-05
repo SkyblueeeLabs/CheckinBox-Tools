@@ -11,6 +11,15 @@ use crate::notifications::{self, NoticeKind};
 /// (版本号, 说明正文)。正文按行分段展示。
 const NOTES: &[(&str, &str)] = &[
     (
+        "0.2.10",
+        "新增：账号卡片显示额度「N 天到期」（3 天内高亮），7 天内到期的批次会提醒；\n\
+         CodeArts 的临期积分与「当日有效」也会标注。\n\
+         修复：WorkBuddy 5.12+ 无法从本机导入账号——客户端新版改成「启动器 + versions 目录」\n\
+         布局，真正的进程叫 WorkBuddy-app.exe；现在会自动找到本体读取登录态。\n\
+         修复：国内镜像更新报 The signature verification failed——镜像站重跑发版时旧安装包\n\
+         配上了新签名，现在会连同签名一起替换。",
+    ),
+    (
         "0.2.9",
         "新增：正式支持 macOS（Apple Silicon）——八个平台的导入、签到、积分与换号都和 Windows 一致。\n\
          说明：mac 版以 dmg 分发，未做开发者签名，首次打开需要右键应用 →「打开」；不支持应用内自动更新，\n\

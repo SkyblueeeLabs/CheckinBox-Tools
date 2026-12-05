@@ -1,5 +1,5 @@
 {
-  "id": "v0.2.9-2026-12-04",
-  "text": "v0.2.9 正式支持 macOS（Apple Silicon）：八个平台的导入 / 签到 / 积分 / 换号与 Windows 一致",
+  "id": "v0.2.10-2026-12-05",
+  "text": "v0.2.10 已发布：新增额度到期提醒，修复 WorkBuddy 5.12+ 无法本机导入与镜像更新签名失败",
   "detailsUrl": "https://checkinbox-tools-uwpjuqh846z.qoder.zone/#download"
 }
