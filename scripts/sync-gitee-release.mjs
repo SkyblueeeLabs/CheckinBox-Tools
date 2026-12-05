@@ -158,15 +158,27 @@ async function uploadAssets(releaseId) {
     `${repoApi}/releases/${releaseId}/attach_files?${authQuery}&per_page=100`,
     true
   );
-  const existing = new Set(
-    (Array.isArray(current) ? current : current?.files || []).map((item) => item.name)
+  const existing = new Map(
+    (Array.isArray(current) ? current : current?.files || []).map((item) => [item.name, item])
   );
 
   for (const file of listAssetFiles()) {
     const name = path.basename(file);
-    if (existing.has(name)) {
-      log(`附件 ${name} 已存在，跳过`);
-      continue;
+    const old = existing.get(name);
+    if (old) {
+      // 同名附件必须替换，不能跳过：CI 重跑会重新构建安装包（NSIS 带时间戳，
+      // 字节不同但文件名相同），沿用旧附件会让客户端下到旧包、而 latest-cn.json
+      // 已经换成新签名 —— 表现就是 tauri updater 报「signature verification failed」。
+      if (dryRun) {
+        log(`[dry-run] 删除旧附件 ${name} 后重新上传`);
+        continue;
+      }
+      if (!old.id) throw new Error(`附件 ${name} 缺少 id，无法替换`);
+      await request(
+        "DELETE",
+        `${repoApi}/releases/${releaseId}/attach_files/${old.id}?${authQuery}`
+      );
+      log(`已删除旧附件 ${name}（同一发版重跑，产物已变化）`);
     }
     if (dryRun) {
       log(`[dry-run] 上传附件 ${name}`);
