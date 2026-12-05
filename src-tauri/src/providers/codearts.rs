@@ -1181,6 +1181,33 @@ fn claim_result_id(data: &Value) -> Option<String> {
     None
 }
 
+fn package_quota(total: f64, used: f64, remaining: f64, expiring: f64) -> Quota {
+    let message = if expiring > 0.0 {
+        format!("积分剩余 {remaining:.0} / 共 {total:.0}（{expiring:.0} 即将到期，请及时使用）")
+    } else {
+        format!("积分剩余 {remaining:.0} / 共 {total:.0}")
+    };
+    Quota {
+        total_granted: total,
+        total_consumed: used,
+        total_remaining: remaining,
+        items: vec![CreditItem {
+            credit_type: "plan".to_string(),
+            granted: total,
+            consumed: used,
+            remaining,
+            granted_at_ms: 0,
+            expire_at_ms: 0,
+            package_name: String::new(),
+            refresh_at_ms: 0,
+        }],
+        message,
+        expiring_amount: expiring.max(0.0),
+        refresh_at_ms: 0,
+        credit_groups: Vec::new(),
+    }
+}
+
 /// 从 `snap-manager/v1/statistics/plugin` 的 metrics 里取积分套餐额度。
 ///
 /// 真实返回（本机日志）：
@@ -1548,21 +1575,18 @@ impl Provider for CodeartsProvider {
         let body = self.fetch_delivery(&session).await?;
         let mut status = CheckinStatus::default();
         match daily_state(&body["data"]) {
-            DailyState::Claimable {
-                campaign_id,
-                amount,
-            } => {
+            DailyState::Claimable { amount, .. } => {
                 status.state = ClaimState::Claimable;
                 status.points = amount as i64;
                 status.message = format!(
-                    "可领取 每日签到 {} 积分（活动 {campaign_id}），点「签到」自动领取",
+                    "可领取 每日签到 {} 积分（当日有效，逾期作废），点「签到」自动领取",
                     amount
                 );
             }
             DailyState::Claimed { amount } => {
                 status.state = ClaimState::Claimed;
                 status.points = amount as i64;
-                status.message = format!("今日已签到（每日 {amount} 积分）");
+                status.message = format!("今日已签到（{amount} 积分当日有效，逾期作废）");
             }
             DailyState::Absent => {
                 status.state = ClaimState::NotAvailable;
@@ -1605,7 +1629,7 @@ impl Provider for CodeartsProvider {
 
         Ok(ClaimOutcome::claimed(
             amount as i64,
-            format!("华为码道签到成功，+{amount} 积分"),
+            format!("华为码道签到成功，+{amount} 积分（当日有效，逾期作废）"),
         ))
     }
 
@@ -1613,29 +1637,7 @@ impl Provider for CodeartsProvider {
         let session = ensure_session(account, cred).await?;
         // 首选积分套餐接口（客户端的「积分」卡就是它）
         if let Ok((total, used, remaining, expiring)) = self.fetch_package_credits(&session).await {
-            let message = if expiring > 0.0 {
-                format!("积分剩余 {remaining:.0} / 共 {total:.0}（{expiring:.0} 即将到期）")
-            } else {
-                format!("积分剩余 {remaining:.0} / 共 {total:.0}")
-            };
-            return Ok(Quota {
-                total_granted: total,
-                total_consumed: used,
-                total_remaining: remaining,
-                items: vec![CreditItem {
-                    credit_type: "plan".to_string(),
-                    granted: total,
-                    consumed: used,
-                    remaining,
-                    granted_at_ms: 0,
-                    expire_at_ms: 0,
-                    package_name: String::new(),
-                    refresh_at_ms: 0,
-                }],
-                message,
-                refresh_at_ms: 0,
-                credit_groups: Vec::new(),
-            });
+            return Ok(package_quota(total, used, remaining, expiring));
         }
         match self.fetch_balance(&session).await {
             Ok((total, used)) => {
@@ -1655,6 +1657,7 @@ impl Provider for CodeartsProvider {
                         refresh_at_ms: 0,
                     }],
                     message: format!("积分剩余 {remaining:.0} / 共 {total:.0}"),
+                    expiring_amount: 0.0,
                     refresh_at_ms: 0,
                     credit_groups: Vec::new(),
                 })
@@ -1775,6 +1778,33 @@ mod tests {
             Some((350.0, 0.0, 350.0, 50.0))
         );
         assert!(parse_package_credits(&json!({"metrics": []})).is_none());
+    }
+
+    #[test]
+    fn 临期积分进入额度展示与提醒字段() {
+        let q = package_quota(350.0, 0.0, 350.0, 50.0);
+        assert_eq!(q.expiring_amount, 50.0);
+        assert_eq!(q.total_remaining, 350.0);
+        assert!(q.message.contains("50 即将到期"));
+        assert!(q.message.contains("请及时使用"));
+        assert_eq!(q.items[0].expire_at_ms, 0);
+
+        let q = package_quota(350.0, 300.0, 50.0, 0.0);
+        assert_eq!(q.expiring_amount, 0.0);
+        assert!(!q.message.contains("即将到期"));
+    }
+
+    #[test]
+    fn 旧额度数据缺少临期字段时默认为零() {
+        let q: Quota = serde_json::from_value(json!({
+            "totalGranted": 350,
+            "totalConsumed": 0,
+            "totalRemaining": 350,
+            "items": [],
+            "message": ""
+        }))
+        .unwrap();
+        assert_eq!(q.expiring_amount, 0.0);
     }
 
     /// 诊断用：真实查一次状态与积分。

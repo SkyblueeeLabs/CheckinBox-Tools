@@ -642,6 +642,7 @@ fn parse_quota(data: &Value, now: i64) -> Quota {
                     refresh_at_ms: 0,
                 }],
                 message: format!("已领取 {}，{} 生效", plan_name(p), fmt_ts(to_ms(effective))),
+                expiring_amount: 0.0,
                 refresh_at_ms: 0,
                 credit_groups: Vec::new(),
             };
@@ -703,6 +704,7 @@ fn parse_quota(data: &Value, now: i64) -> Quota {
             fmt_units(remaining_sum),
             fmt_units(granted_sum)
         ),
+        expiring_amount: 0.0,
         refresh_at_ms: 0,
         credit_groups: Vec::new(),
     }

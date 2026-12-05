@@ -897,6 +897,7 @@ impl Provider for QoderProvider {
             total_remaining,
             items,
             message,
+            expiring_amount: 0.0,
             refresh_at_ms: 0,
             credit_groups: Vec::new(),
         })

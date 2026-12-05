@@ -1262,6 +1262,7 @@ fn parse_quota_body(body: &Value) -> Quota {
         total_remaining: remaining,
         items,
         message: "签到积分 31 天有效；每月登录赠送 500 自然月有效".to_string(),
+        expiring_amount: 0.0,
         refresh_at_ms,
         credit_groups: Vec::new(),
     }

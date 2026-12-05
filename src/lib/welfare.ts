@@ -18,6 +18,8 @@ export type WelfareBenefitKind =
   | "newuser"
   | "signup"
   | "monthly"
+  | "certification"
+  | "studentMonthly"
   | "weekend"
   | "bonus";
 export type BenefitMode = "auto" | "manual" | "credit";
@@ -29,14 +31,24 @@ export interface WelfareMeta {
   dailyMode?: "auto" | "manual";
   /** 每日签到的平台说明（开放时间等） */
   dailyNote?: string;
+  /** 上游尚未加载时的每日积分兜底数量；不覆盖账号实时档位 */
+  dailyAmount?: number;
   /** 领取/生效时段（如手动签到平台的分时段开放说明） */
   timing?: string;
   /** 每日开放领取的小时（UTC+8），仅手动领取平台用于实时提示 */
   openHour?: number;
   /** 注册送积分（平台规则） */
   signup?: number;
+  /** 注册积分的有效天数（从发放日起算） */
+  signupValidityDays?: number;
   /** 每月固定发放积分（平台规则） */
   monthly?: number;
+  /** 需在官方页面完成的其他福利（如学生认证 / 月度学生福利） */
+  extraBenefits?: Array<{
+    kind: WelfareBenefitKind;
+    label: string;
+    mode?: BenefitMode;
+  }>;
   /** 不属于「每日/注册/每月/加成」四类的平台福利说明 */
   extraNote?: string;
   /** 新用户福利说明（自动到账）；有实时 Start Plan 额度时会补上数量与模型 */
@@ -89,9 +101,23 @@ export const WELFARE_META: Record<string, WelfareMeta> = {
   codearts: {
     unit: "积分",
     dailyMode: "auto",
-    dailyNote: "每日签到 50 积分",
+    dailyNote: "当日有效，逾期作废",
+    dailyAmount: 50,
     signup: 300,
-    extraNote: "新用户注册自动送 300 积分；学生认证另有 4,000 / 5,000 积分活动（需在华为云完成认证）。支持本机导入与浏览器授权多账号，浏览器授权的账号由工具独立续期",
+    signupValidityDays: 30,
+    extraBenefits: [
+      {
+        kind: "certification",
+        label: "学生认证 +4,000 积分 · 90 天有效",
+        mode: "manual",
+      },
+      {
+        kind: "studentMonthly",
+        label: "学生月度福利 +5,000 积分/月 · 11–12 月可领，可与认证奖励叠加",
+        mode: "manual",
+      },
+    ],
+    extraNote: "学生福利需在华为云完成认证并领取，可与新用户注册奖励叠加。支持本机导入与浏览器授权多账号，浏览器授权的账号由工具独立续期",
     docs: {
       label: "官方活动说明",
       url: "https://support.huaweicloud.com/offers-codeartsagent/codeartsagent_offers_0004.html",
@@ -105,6 +131,8 @@ export const WELFARE_KIND_TEXT: Record<WelfareBenefitKind, string> = {
   newuser: "新用户",
   signup: "注册",
   monthly: "每月",
+  certification: "认证",
+  studentMonthly: "学生月享",
   weekend: "周末",
   bonus: "加成",
 };
@@ -231,7 +259,10 @@ export function welfareOf(group: AgentGroup): WelfareView {
     });
     const known = amounts.filter((v) => v > 0);
 
-    let label = "单账号每日福利";
+    let label =
+      meta.dailyAmount !== undefined
+        ? `单账号 +${fmt(meta.dailyAmount)} ${meta.unit}/日`
+        : "单账号每日福利";
     let totalPart = "";
     if (known.length > 0) {
       const min = Math.min(...known);
@@ -294,7 +325,10 @@ export function welfareOf(group: AgentGroup): WelfareView {
 
   // 3) 注册送（平台规则，自动到账）
   if (meta.signup !== undefined) {
-    const label = `注册送 ${fmt(meta.signup)} ${meta.unit}`;
+    const validity = meta.signupValidityDays
+      ? ` · ${meta.signupValidityDays} 天有效`
+      : "";
+    const label = `注册送 ${fmt(meta.signup)} ${meta.unit}${validity}`;
     benefits.push({ kind: "signup", label, mode: "credit", modeText: "自动到账" });
     parts.push(`${label}（自动到账）`);
   }
@@ -306,7 +340,15 @@ export function welfareOf(group: AgentGroup): WelfareView {
     parts.push(`${label}（自动到账）`);
   }
 
-  // 4) 周末限时活动（手动领取，如 ZCode 周五晚的 WEEKEND BUILD）
+  // 4) 平台补充福利（如 CodeArts 学生认证 / 月度学生福利，需在官方页面领取）
+  for (const benefit of meta.extraBenefits ?? []) {
+    const mode = benefit.mode ?? "manual";
+    const modeText = mode === "auto" ? "自动领取" : mode === "credit" ? "自动到账" : "手动领取";
+    benefits.push({ ...benefit, mode, modeText });
+    parts.push(`${benefit.label}（${modeText}）`);
+  }
+
+  // 5) 周末限时活动（手动领取，如 ZCode 周五晚的 WEEKEND BUILD）
   if (meta.weekendNote) {
     benefits.push({
       kind: "weekend",

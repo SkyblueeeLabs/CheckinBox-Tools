@@ -278,6 +278,7 @@ impl Provider for MiaoshouProvider {
                 refresh_at_ms: 0,
             }],
             message,
+            expiring_amount: 0.0,
             refresh_at_ms: next_refresh,
             credit_groups: Vec::new(),
         })

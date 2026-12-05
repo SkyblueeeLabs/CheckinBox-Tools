@@ -860,6 +860,7 @@ impl Provider for WorkBuddyProvider {
                     total_remaining: sr,
                     items,
                     message,
+                    expiring_amount: 0.0,
                     refresh_at_ms: 0,
                     credit_groups: groups,
                 })
@@ -881,6 +882,7 @@ impl Provider for WorkBuddyProvider {
                     total_remaining: remaining,
                     items,
                     message,
+                    expiring_amount: 0.0,
                     refresh_at_ms: 0,
                     credit_groups: Vec::new(),
                 })

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AccountView, CreditItem, Quota } from "../types";
 import {
+  accountExpiryBadge,
   expiryLabel,
   expiringAccounts,
   expiringCredits,
@@ -75,6 +76,70 @@ describe("expiringCredits", () => {
   it("不足一天按 1 天展示", () => {
     const got = expiringCredits(quota([item(10, NOW + 1000)]), NOW);
     expect(got?.daysLeft).toBe(1);
+  });
+});
+
+describe("accountExpiryBadge（所有 Agent 共用）", () => {
+  it("超过 7 天也显示最近到期时间，悬停含日期和积分", () => {
+    const got = accountExpiryBadge(
+      quota([item(400, NOW + 30 * DAY), item(100, NOW + 60 * DAY)]),
+      "workbuddy",
+      NOW
+    );
+    expect(got?.label).toBe("400 30天到期");
+    expect(got?.title).toContain("400 积分将在");
+    expect(got?.title).toContain("30 天内");
+    expect(got?.urgent).toBe(false);
+  });
+
+  it("同一到期日的批次合并积分，3 天内高亮", () => {
+    const got = accountExpiryBadge(
+      quota([item(100, NOW + 2 * DAY), item(50, NOW + 2 * DAY)]),
+      "minimax",
+      NOW
+    );
+    expect(got?.label).toBe("150 2天到期");
+    expect(got?.title).toContain("150 积分");
+    expect(got?.urgent).toBe(true);
+  });
+
+  it("ZCode 使用 Token 单位", () => {
+    const got = accountExpiryBadge(quota([item(300_000_000, NOW + DAY)]), "zcode", NOW);
+    expect(got?.title).toContain("300000000 Token");
+  });
+
+  it("额度无到期批次时回退到本地领取记录", () => {
+    const got = accountExpiryBadge(
+      quota([item(100, 0)]),
+      "qoder",
+      NOW,
+      [item(100, NOW + 29 * DAY)]
+    );
+    expect(got?.label).toBe("100 29天到期");
+    expect(got?.title).toContain("100 积分");
+  });
+
+  it("CodeArts 只有临期数量时显示即将到期", () => {
+    const got = accountExpiryBadge(
+      { ...quota([item(350, 0)]), expiringAmount: 50 },
+      "codearts",
+      NOW
+    );
+    expect(got?.label).toBe("50 即将到期");
+    expect(got?.title).toContain("50 积分即将到期");
+    expect(got?.urgent).toBe(true);
+  });
+
+  it("过期、已用完、长期有效或完全无数据时不显示", () => {
+    expect(accountExpiryBadge(null, "trae", NOW)).toBeNull();
+    expect(accountExpiryBadge(quota([]), "trae", NOW)).toBeNull();
+    expect(
+      accountExpiryBadge(
+        quota([item(100, NOW - DAY), item(0, NOW + DAY), item(100, LONG_TERM_MS + DAY)]),
+        "trae",
+        NOW
+      )
+    ).toBeNull();
   });
 });
 

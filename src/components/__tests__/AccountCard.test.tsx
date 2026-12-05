@@ -122,7 +122,52 @@ describe("AccountCard（方块卡片与快捷操作）", () => {
         message: "",
       },
     });
-    expect(screen.getByText("2 天到期")).toBeInTheDocument();
+    expect(screen.getByText("400 2天到期")).toBeInTheDocument();
+    expect(screen.getByTitle(/400 积分将在 .* 到期（2 天内）/)).toBeInTheDocument();
+  });
+
+  it.each(["minimax", "qoder", "workbuddy", "zcode", "trae", "doubao", "miaoshou", "codearts"])(
+    "%s 卡片统一显示最近到期徽标与积分悬停",
+    (provider) => {
+      const unit = provider === "zcode" ? "Token" : "积分";
+      renderCard({
+        account: { id: `${provider}-1`, provider, label: "测试账号", createdAt: 0, origin: "本机" },
+        isClientLogin: true,
+        quota: {
+          totalGranted: 500,
+          totalConsumed: 0,
+          totalRemaining: 500,
+          items: [{
+            creditType: "free",
+            granted: 500,
+            consumed: 0,
+            remaining: 500,
+            grantedAtMs: 0,
+            expireAtMs: Date.now() + 30 * 86_400_000,
+          }],
+          message: "",
+        },
+      });
+      expect(screen.getByText("客户端登录")).toBeInTheDocument();
+      expect(screen.getByText("500 30天到期")).toBeInTheDocument();
+      expect(screen.getByTitle(new RegExp(`500 ${unit}将在 .* 到期（30 天内）`))).toBeInTheDocument();
+    }
+  );
+
+  it("CodeArts 没有精确到期时间时显示临期积分徽标", () => {
+    renderCard({
+      account: { id: "ca1", provider: "codearts", label: "码道账号", createdAt: 0, origin: "本机" },
+      quota: {
+        totalGranted: 350,
+        totalConsumed: 0,
+        totalRemaining: 350,
+        items: [],
+        message: "50 即将到期",
+        expiringAmount: 50,
+      },
+    });
+    expect(screen.getByText("50 即将到期")).toBeInTheDocument();
+    expect(screen.getByTitle(/50 积分即将到期/)).toBeInTheDocument();
   });
 
   it("Qoder 在弹窗内展示本地领取批次，即使额度接口报错", () => {

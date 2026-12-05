@@ -599,6 +599,7 @@ fn parse_quota_summary(summary: &Value, campaign_total: Option<i64>) -> Quota {
         total_remaining: remaining,
         items,
         message,
+        expiring_amount: 0.0,
         refresh_at_ms: 0,
         credit_groups,
     }

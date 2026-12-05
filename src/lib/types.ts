@@ -77,6 +77,8 @@ export interface Quota {
   totalRemaining: number;
   items: CreditItem[];
   message: string;
+  /** 平台返回的即将到期剩余数量（未提供精确到期时间；目前 CodeArts 使用） */
+  expiringAmount?: number;
   /** 平台下一次额度刷新 / 发放时间（毫秒；0 = 平台未提供，目前妙手会返回） */
   refreshAtMs?: number;
   /** WorkBuddy 官方积分分组；其他平台 / summary 查询失败时为空 */

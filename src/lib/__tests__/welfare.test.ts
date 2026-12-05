@@ -271,6 +271,30 @@ describe("welfareOf（首页福利画像：单账号每天多少 / 自动还是�
     expect(zc.freeText).toBe("");
   });
 
+  it("CodeArts：签到当日有效，注册 30 天，学生福利可叠加且需手动领取", () => {
+    const w = welfareOf(group("codearts", true, [account(50)]));
+    expect(w.benefits.map((b) => b.kind)).toEqual([
+      "daily",
+      "signup",
+      "certification",
+      "studentMonthly",
+    ]);
+    expect(w.benefits[0].label).toBe("单账号 +50 积分/日");
+    expect(w.note).toContain("当日有效，逾期作废");
+    expect(w.benefits[1].label).toBe("注册送 300 积分 · 30 天有效");
+    expect(w.benefits[2].label).toContain("学生认证 +4,000 积分 · 90 天有效");
+    expect(w.benefits[3].label).toContain("学生月度福利 +5,000 积分/月");
+    expect(w.benefits[3].label).toContain("可与认证奖励叠加");
+    expect(w.benefits.slice(2).every((b) => b.modeText === "手动领取")).toBe(true);
+    expect(w.extraNote).toContain("可与新用户注册奖励叠加");
+  });
+
+  it("CodeArts：账号未加载时仍显示每日 50 积分兜底", () => {
+    const w = welfareOf(group("codearts", true, []));
+    expect(w.benefits[0].label).toBe("单账号 +50 积分/日");
+    expect(w.note).toContain("当日有效，逾期作废");
+  });
+
   it("开放领取实时状态：没有配置开放时刻的平台一律返回 null", () => {
     const at = (h: number) => new Date(2026, 10, 16, h, 0, 0);
     // ZCode 的 Tokens 活动已下线，不再提示「19:00 开放」

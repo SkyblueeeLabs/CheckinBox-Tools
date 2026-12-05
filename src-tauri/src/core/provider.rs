@@ -164,6 +164,10 @@ pub struct Quota {
     /// 面向用户的一句话说明（例如"30 天内到期 400"）
     #[serde(default)]
     pub message: String,
+    /// 平台返回的即将到期剩余数量；平台没给精确到期时间时用于临期提醒。
+    /// 与 items 的到期批次互不重叠，不参与总量计算。
+    #[serde(default)]
+    pub expiring_amount: f64,
     /// 平台下一次额度刷新 / 发放时间（毫秒；0 = 平台未提供）。
     /// 目前妙手会返回（每月刷新），其他平台为 0。
     #[serde(default)]
@@ -181,6 +185,7 @@ impl Quota {
             total_remaining: 0.0,
             items: Vec::new(),
             message: message.into(),
+            expiring_amount: 0.0,
             refresh_at_ms: 0,
             credit_groups: Vec::new(),
         }
@@ -356,6 +361,7 @@ mod tests {
             total_remaining: 0.0,
             items,
             message: String::new(),
+            expiring_amount: 0.0,
             refresh_at_ms: 0,
             credit_groups: Vec::new(),
         }

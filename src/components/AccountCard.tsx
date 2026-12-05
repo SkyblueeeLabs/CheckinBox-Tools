@@ -1,7 +1,7 @@
 import { useId, useRef, useState } from "react";
 import type { AccountView } from "../lib/types";
 import { fmtPoints, fmtQuotaAmount, quotaLabels } from "../lib/api";
-import { expiringCredits } from "../lib/expiry";
+import { accountExpiryBadge } from "../lib/expiry";
 import { maskId, useMasked } from "../lib/mask";
 import CreditsDialog from "./CreditsDialog";
 
@@ -118,8 +118,13 @@ export default function AccountCard({
   const shownQuotaError = quotaError && quotaError !== error ? quotaError : null;
   // 账号 id 副名字（与签到记录共用的打码开关）
   const masked = useMasked(account.provider);
-  // 7 天内到期的积分（没有就是 null，不占位置）
-  const expiring = expiringCredits(view.quota);
+  // 所有平台共用的最近到期徽标；没有到期数据时不占位置
+  const expiry = accountExpiryBadge(
+    view.quota,
+    account.provider,
+    Date.now(),
+    view.trackedGrants
+  );
   // 周期面板（MiniMax 7 天）的逐天奖励，悬浮在「第 X/7 天」上
   const cycleTitle = status?.days?.length
     ? `本轮奖励：${status.days
@@ -152,15 +157,15 @@ export default function AccountCard({
         <span className="acct-badges">
           {view.isClientLogin && <span className="chip-client">客户端登录</span>}
           {view.isActive && !view.isClientLogin && <span className="chip-active">当前账号</span>}
-          {expiring && (
+          {expiry && (
             <span
-              className={`chip-expiry ${expiring.daysLeft <= 3 ? "urgent" : ""}`}
-              title={`${fmtQuotaAmount(expiring.remaining, account.provider)} ${unit.unit}将在 ${expiring.daysLeft} 天内到期`}
+              className={`chip-expiry ${expiry.urgent ? "urgent" : ""}`}
+              title={expiry.title}
             >
-              {expiring.daysLeft} 天到期
+              {expiry.label}
             </span>
           )}
-          {!view.isClientLogin && !view.isActive && !expiring && <span className="acct-saved">已保存账号</span>}
+          {!view.isClientLogin && !view.isActive && !expiry && <span className="acct-saved">已保存账号</span>}
         </span>
       </button>
 

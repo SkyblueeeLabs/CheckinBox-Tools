@@ -1776,6 +1776,51 @@ fn notify_claim_reminder(
     );
 }
 
+/// 生成到期提醒；有精确时间的批次优先，CodeArts 的临期金额走当日去重兜底。
+fn quota_expiry_notice(
+    provider_id: &str,
+    provider_name: &str,
+    account: &Account,
+    quota: &Quota,
+    today: &str,
+    now_ms: i64,
+) -> Option<(String, String, String)> {
+    let unit = if provider_id == "zcode" { "Token" } else { "积分" };
+    if let Some((remaining, earliest)) = quota.expiring_within(7, now_ms) {
+        let days = (((earliest - now_ms) as f64) / 86_400_000.0)
+            .ceil()
+            .max(1.0) as i64;
+        let date = chrono::Local
+            .timestamp_millis_opt(earliest)
+            .single()
+            .map(|d| d.format("%Y-%m-%d").to_string())
+            .unwrap_or_else(|| "近期".to_string());
+        let key = format!("exp:{provider_id}:{}:{earliest}", account.id);
+        return Some((
+            "额度即将到期".into(),
+            format!(
+                "{provider_name} · {}：{remaining:.2} {unit}将在 {days} 天内到期（{date}）",
+                account.label
+            ),
+            key,
+        ));
+    }
+
+    // 上游只给临期数量、没给到期时刻（CodeArts）：每天最多提醒一次。
+    let amount = quota.expiring_amount;
+    if provider_id != "codearts" || !amount.is_finite() || amount <= 0.0 {
+        return None;
+    }
+    Some((
+        "积分即将到期".into(),
+        format!(
+            "{provider_name} · {}：{amount:.0} 积分即将到期；每日签到积分当日有效，请及时使用",
+            account.label
+        ),
+        format!("exp:{provider_id}:{}:unknown:{today}", account.id),
+    ))
+}
+
 /// 积分预警：低于阈值每天提醒一次；7 天内到期按到期批次只提醒一次。
 fn maybe_notify_quota(
     app: &AppHandle,
@@ -1809,31 +1854,10 @@ fn maybe_notify_quota(
         );
     }
 
-    if let Some((remaining, earliest)) = quota.expiring_within(7, now_ms) {
-        let days = (((earliest - now_ms) as f64) / 86_400_000.0)
-            .ceil()
-            .max(1.0) as i64;
-        let date = chrono::Local
-            .timestamp_millis_opt(earliest)
-            .single()
-            .map(|d| d.format("%Y-%m-%d").to_string())
-            .unwrap_or_else(|| "近期".to_string());
-        let key = format!("exp:{}:{}:{earliest}", account.provider, account.id);
-        let unit = if account.provider == "zcode" {
-            "Token"
-        } else {
-            "积分"
-        };
-        send_notification(
-            app,
-            NoticeKind::Warn,
-            "额度即将到期",
-            &format!(
-                "{provider_name} · {}：{remaining:.2} {unit}将在 {days} 天内到期（{date}）",
-                account.label
-            ),
-            key,
-        );
+    if let Some((title, body, key)) =
+        quota_expiry_notice(&account.provider, provider_name, account, quota, &today, now_ms)
+    {
+        send_notification(app, NoticeKind::Warn, &title, &body, key);
     }
 }
 
@@ -4965,6 +4989,89 @@ mod tests {
             last_used: None,
             origin: "test".to_string(),
         }
+    }
+
+    #[test]
+    fn codearts临期积分每天只生成一条当日提醒() {
+        let mut acc = account("codearts-user");
+        acc.provider = "codearts".into();
+        let quota = Quota {
+            expiring_amount: 50.0,
+            ..Quota::empty("50 即将到期")
+        };
+        let (title, body, key) =
+            quota_expiry_notice("codearts", "CodeArts", &acc, &quota, "2026-12-04", 0).unwrap();
+        assert_eq!(title, "积分即将到期");
+        assert!(body.contains("50 积分即将到期"));
+        assert!(body.contains("当日有效"));
+        assert_eq!(key, "exp:codearts:codearts-user:unknown:2026-12-04");
+        let next_day = quota_expiry_notice(
+            "codearts",
+            "CodeArts",
+            &acc,
+            &quota,
+            "2026-12-05",
+            0,
+        )
+        .unwrap();
+        assert_ne!(key, next_day.2);
+    }
+
+    #[test]
+    fn 临期积分用完或其他平台不误报() {
+        let mut acc = account("user");
+        acc.provider = "codearts".into();
+        let now = 1_700_000_000_000;
+        let quota = Quota {
+            expiring_amount: 50.0,
+            ..Quota::empty("")
+        };
+        assert!(
+            quota_expiry_notice("minimax", "MiniMax", &acc, &quota, "2026-12-04", now).is_none()
+        );
+        for amount in [0.0, -1.0, f64::NAN] {
+            let quota = Quota {
+                expiring_amount: amount,
+                ..Quota::empty("")
+            };
+            assert!(
+                quota_expiry_notice("codearts", "CodeArts", &acc, &quota, "2026-12-04", now)
+                    .is_none()
+            );
+        }
+    }
+
+    #[test]
+    fn 有精确到期时间的批次仍优先使用原提醒() {
+        let mut acc = account("wb-user");
+        acc.provider = "workbuddy".into();
+        let quota = Quota {
+            items: vec![CreditItem {
+                credit_type: "benefit".into(),
+                granted: 100.0,
+                consumed: 0.0,
+                remaining: 100.0,
+                granted_at_ms: 0,
+                expire_at_ms: 1_700_000_000_000 + 2 * 86_400_000,
+                package_name: String::new(),
+                refresh_at_ms: 0,
+            }],
+            expiring_amount: 50.0,
+            ..Quota::empty("")
+        };
+        let (title, body, key) = quota_expiry_notice(
+            "workbuddy",
+            "WorkBuddy",
+            &acc,
+            &quota,
+            "2026-12-04",
+            1_700_000_000_000,
+        )
+        .unwrap();
+        assert_eq!(title, "额度即将到期");
+        assert!(body.contains("2 天内到期"));
+        assert!(key.contains("workbuddy:wb-user:"));
+        assert!(!key.contains("unknown"));
     }
 
     #[test]
