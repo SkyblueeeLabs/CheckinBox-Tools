@@ -226,14 +226,33 @@
 | `CheckinBox_<版本>_x64-setup.exe` | **推荐**：中文安装向导，用户级安装，不需要管理员权限 |
 | `CheckinBox_<版本>_x64_zh-CN.msi` | 企业部署（组策略 / 批量分发） |
 | `CheckinBox_<版本>_portable.exe` | 免安装，双击即用 |
-| `CheckinBox_<版本>_arm64.dmg` | macOS（Apple Silicon）：拖进「应用程序」；未签名，首次打开需右键「打开」 |
+| `CheckinBox_<版本>_arm64.dmg` | macOS（Apple Silicon）：拖进「应用程序」；首次打开按下方「macOS 首次打开」放行 |
 | `SHA256SUMS.txt` | 下载校验 |
 
 - 系统要求：Windows 10/11（Win11 自带 WebView2，Win10 没装的话需要先装 Evergreen Runtime）；
-  macOS 仅支持 Apple Silicon（M 系列），dmg 拖进「应用程序」即可。
+  macOS 仅支持 Apple Silicon（M 系列），dmg 拖进「应用程序」即可，首次打开见下方说明。
 - 安装包未做代码签名，首次运行可能提示「未知发布者」：点「更多信息 → 仍要运行」。
 - 安装版装到 `%LOCALAPPDATA%\CheckinBox\`；卸载会保留 `%APPDATA%\CheckinBox\` 数据目录。
 - 便携版的配置和账号数据同样在 `%APPDATA%\CheckinBox\`，换 exe 不影响数据。
+
+### macOS 首次打开被 Gatekeeper 拦截
+
+macOS 版只做了 ad-hoc 签名，没有 Apple Developer ID 签名与公证，首次打开会提示
+「Apple 无法验证 “CheckinBox.app” 是否包含可能危害 Mac 安全或泄漏隐私的恶意软件」。
+这不是检测到病毒，按任一方式放行即可：
+
+- **macOS 15（Sequoia）及以上**：先双击一次并关闭提示 → 打开「系统设置 → 隐私与安全性」
+  → 在「安全性」区域点「仍要打开」→ 用 Touch ID / 密码确认 → 再双击应用，点「打开」。
+- **macOS 14 及更早**：右键（或 Control+点击）应用 →「打开」→ 再点「打开」。
+- **终端（任意版本，最省事）**：
+
+  ```bash
+  xattr -dr com.apple.quarantine /Applications/CheckinBox.app
+  ```
+
+  如果提示「已损坏，无法打开」，也是这条命令。
+
+不要用 `spctl --master-disable` 全局关闭 Gatekeeper。
 
 ### 自动更新
 

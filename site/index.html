@@ -313,7 +313,7 @@
             <li>
               <span class="step-no">01</span>
               <h3>下载并安装</h3>
-              <p>Windows：装安装包，或者直接用便携版（10/11，Win10 要装 WebView2）。macOS：下载 dmg，拖进「应用程序」——首次打开要右键应用 →「打开」。</p>
+              <p>Windows：装安装包，或者直接用便携版（10/11，Win10 要装 WebView2）。macOS：下载 dmg，拖进「应用程序」——首次打开若提示无法验证，到「系统设置 → 隐私与安全性 → 仍要打开」，或终端执行 xattr -dr com.apple.quarantine /Applications/CheckinBox.app。</p>
             </li>
             <li>
               <span class="step-no">02</span>
@@ -356,7 +356,7 @@
               </a>
             </div>
                         <p class="fineprint">两个仓库由 CI 单向同步，版本号、签名和 SHA256 校验值一致；Gitee 只做镜像，更新说明以 GitHub 为准。其他渠道与全部产物见 <a href="https://github.com/SkyblueeeLabs/CheckinBox-Tools/releases/latest" target="_blank" rel="noreferrer">GitHub Releases</a>。</p>
-            <p class="fineprint">Windows：安装包未做代码签名，首次运行可能提示「未知发布者」，点「更多信息 → 仍要运行」。macOS：未做开发者签名与公证，首次打开需右键应用 →「打开」；不支持应用内自动更新，新版本会在应用内提示手动下载 dmg。</p>
+            <p class="fineprint">Windows：安装包未做代码签名，首次运行可能提示「未知发布者」，点「更多信息 → 仍要运行」。macOS：未做开发者签名与公证，首次打开会提示「无法验证」——macOS 15+ 到「系统设置 → 隐私与安全性」点「仍要打开」，或终端执行 xattr -dr com.apple.quarantine /Applications/CheckinBox.app；不支持应用内自动更新，新版本会在应用内提示手动下载 dmg。</p>
           </div>
 
           <div class="package-list">
@@ -379,7 +379,7 @@
             <article class="package recommended">
               <span class="tag">macOS</span>
               <h3>dmg 安装镜像（M 系列）</h3>
-              <p>拖进「应用程序」即完成安装；首次打开需右键应用 →「打开」。不支持应用内自动更新，新版本在应用内提示手动下载。</p>
+              <p>拖进「应用程序」即完成安装；首次打开若提示无法验证，到「系统设置 → 隐私与安全性 → 仍要打开」，或终端执行 xattr -dr com.apple.quarantine /Applications/CheckinBox.app。不支持应用内自动更新，新版本在应用内提示手动下载。</p>
               <code>CheckinBox_&lt;版本&gt;_arm64.dmg</code>
             </article>
           </div>
