@@ -74,38 +74,38 @@
 
 ### 3.2 兼容格式（可选，导出时勾选）
 
-直接产出 cockpit-tools 的迁移包结构，便于两边互相导入：
+直接产出 cockpit-tools 的迁移包结构（在 Cockpit Tools「设置 → 数据管理 → 数据导入」使用），便于两边互相导入：
 
 ```jsonc
 {
   "schema": "cockpit-tools.account-transfer",
   "version": 1,
   "exported_at": "2026-12-02T07:10:00Z",
-  "summary": { "platform_count": 5, "account_count": 7 },
+  "summary": { "platform_count": 4, "account_count": 6 },
   "platforms": {
-    "workbuddy":    { "account_count": 1, "exported_data": [ { "id": "...", "email": "", "uid": "...", "access_token": "...", "refresh_token": "..." } ] },
-    "minimaxcode":  { … },
-    "qoder":        { … },
-    "zcode":        { … },
-    "trae_cn":      { … }
+    "workbuddy":   { "account_count": 1, "exported_data": [ { "email": "", "uid": "...", "nickname": "...", "domain": "...", "access_token": "...", "refresh_token": "...", "expires_at": 1800000000000 } ] },
+    "minimaxcode": { "account_count": 1, "exported_data": [ { "email": "", "uid": "...", "nickname": "...", "access_token": "...", "refresh_token": "...", "expires_at": 1800000000000 } ] },
+    "qoder_cn":    { "account_count": 1, "exported_data": [ { "email": "", "user_id": "...", "display_name": "...", "auth_user_info_raw": { "id": "...", "name": "...", "token": "...", "refreshToken": "...", "expireTime": "1800000000000", "login_source": "qoder_cn" } } ] },
+    "zcode":       { "account_count": 1, "exported_data": [ { "id": "", "auth_mode": "oauth", "provider": "bigmodel", "email": "", "user_id": "...", "display_name": "...", "access_token": "...", "zcode_jwt_token": "...", "created_at": 1796177145, "last_used": 1796177145 } ] }
   }
 }
 ```
 
-字段映射（我们 → cockpit）：`uid↔uid`、`access_token↔access_token`、`refresh_token↔refresh_token`、
-`expires_at_ms↔expires_at`（秒）、`user_id↔user_id`。cockpit 有而我们没有的字段（`plan_type`、`*_raw`、分组）
-留空即可，它的导入对缺失字段是宽容的。
-
-**能互通的是 5 个平台**（cockpit 有 `workbuddy / minimaxcode / qoder / zcode / trae_cn`，没有 codearts / 豆包 / 妙手）。
-我们自己的 8 个平台仍以原生格式为准；兼容格式是「额外一个导出选项」，不替代原生格式。
+各平台与 Cockpit Tools 兼容结论：
+- **WorkBuddy**（`workbuddy`）：✅ 双向完全互通（`expires_at` 统一为毫秒，保留 `domain` / `enterprise_id`）；
+- **MiniMax Code**（`minimaxcode`）：✅ 双向完全互通（导出补齐 `uid` 避免多号碰撞，`expires_at` 保持毫秒）；
+- **Qoder CN**（`qoder_cn`）：✅ 双向完全互通（对齐 `auth_user_info_raw` + `login_source: "qoder_cn"`）；
+- **ZCode**（`zcode`）：✅ 双向互通（本机导入时同步采集 `oauth:active_provider` 与 `oauth:<provider>:access_token`，导出时输出完整 `ZcodeAccount`；若旧账号缺少 OAuth 令牌则提示重新导入本机登录态，不写入坏条目）；
+- **Trae CN**（`trae_cn`）：❌ 不导出给 Cockpit（令牌按设备绑定），反向导入仅保留身份并标记需重新授权；
+- **CodeArts（码道） / 豆包 / 妙手**：❌ Cockpit Tools 无对应平台，导出 Cockpit 包时跳过并明确提示，仅 CheckinBox 原生格式支持完整迁移。
 
 ### 3.3 导入端的识别顺序
 
 1. `schema == "checkinbox.account-transfer"` → 原生；
-2. `schema == "cockpit-tools.account-transfer"` → 兼容包，按 `platforms` 逐平台映射；
-3. 顶层是数组且元素含 `access_token`/`refresh_token` → 视为**单平台裸数组**（cockpit 单平台导出），
-   用「选择平台」下拉指定归属；
-4. 其它 → 报错并给出行号级提示，不猜。
+2. `schema == "cockpit-tools.data-transfer"` → Cockpit 新版数据迁移包（解包内层 `accounts`）；
+3. `schema == "cockpit-tools.account-transfer"` → Cockpit 账号迁移包，按 `platforms` 逐平台映射；
+4. 顶层是数组（或显式指定了平台的单平台 JSON 对象）→ 视为**单平台导出**，按「选择平台」下拉映射；
+5. 其它 → 报错，不猜。
 
 ## 4. 安全设计
 

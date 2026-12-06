@@ -33,6 +33,7 @@ describe("credits（WorkBuddy 分组展示逻辑）", () => {
     expect(creditTypeLabel("plan_base")).toBe("套餐基础");
     expect(creditTypeLabel("plan_bonus")).toBe("套餐赠送");
     expect(creditTypeLabel("benefit")).toBe("平台奖励");
+    expect(creditTypeLabel("model_0")).toBe("模型额度");
     expect(creditTypeLabel("other")).toBe("其他");
   });
 
@@ -43,6 +44,13 @@ describe("credits（WorkBuddy 分组展示逻辑）", () => {
     expect(groupExpiring([soon], "benefit", now)).toBe(true);
     expect(
       groupExpiring([item({ creditType: "addon", expireAtMs: now + 2 * day, remaining: 10 })], "addon", now)
+    ).toBe(true);
+    // MiniMax 等平台的 free/purchased 批次也能命中 benefit/addon 临期提示
+    expect(
+      groupExpiring([item({ creditType: "free", expireAtMs: now + 2 * day, remaining: 10 })], "benefit", now)
+    ).toBe(true);
+    expect(
+      groupExpiring([item({ creditType: "purchased", expireAtMs: now + 2 * day, remaining: 10 })], "addon", now)
     ).toBe(true);
     // 套餐组不看这个标记
     expect(groupExpiring([soon], "plan_base", now)).toBe(false);

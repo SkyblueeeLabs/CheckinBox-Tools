@@ -1,21 +1,27 @@
 import type { CreditGroup, CreditItem } from "../lib/types";
-import { fmtCredits, fmtDateTime } from "../lib/api";
+import { fmtCredits, fmtDateTime, fmtPoints, fmtQuotaAmount, quotaLabels } from "../lib/api";
 import { groupExpiring } from "../lib/credits";
 
 interface Props {
   groups: CreditGroup[];
   /** 有效批次（算「包含即将到期的积分」标记用） */
   items: CreditItem[];
+  /** 平台 id：决定数字格式（如 ZCode Token 缩写、WorkBuddy 保留小数）与单位文案 */
+  providerId?: string;
   /** 打开指定分组的资源包 */
   onGroup?: (kind: string) => void;
 }
 
 /**
- * WorkBuddy 四分组积分概览（套餐基础 / 套餐赠送 / 平台奖励 / 购买）。
- * 数字来自服务端 summary，口径与小卡片一致。
+ * 统一的积分 / 额度分组概览（套餐基础 / 套餐赠送 / 平台奖励 / 购买 / 模型分桶等）。
+ * 数字与小卡片同口径，支持积分与 Token 两种单位。
  */
-export default function CreditGroupsOverview({ groups, items, onGroup }: Props) {
+export default function CreditGroupsOverview({ groups, items, providerId, onGroup }: Props) {
   const now = Date.now();
+  const labels = quotaLabels(providerId);
+  const fmt = (n: number) => (providerId ? fmtQuotaAmount(n, providerId) : fmtCredits(n));
+  const exact = (n: number) => (labels.unit === "Token" ? fmtPoints(n) : fmt(n));
+
   return (
     <div className="credit-groups">
       {groups.map((g) => {
@@ -25,14 +31,17 @@ export default function CreditGroupsOverview({ groups, items, onGroup }: Props) 
         return (
           <div className="credit-group" data-kind={g.kind} key={g.kind}>
             <div className="credit-group-line">
-              <strong>{g.name}</strong>
-              <span className="credit-group-remaining" title={`剩余 ${fmtCredits(g.remaining)} 积分`}>
-                {fmtCredits(g.remaining)}
+              <strong title={g.name}>{g.name}</strong>
+              <span
+                className="credit-group-remaining"
+                title={`剩余 ${exact(g.remaining)} ${labels.unit}`}
+              >
+                {fmt(g.remaining)}
               </span>
             </div>
             <div className="credit-group-line muted">
-              <span>
-                已使用 {fmtCredits(g.used)}/{fmtCredits(g.total)}
+              <span title={`已使用 ${exact(g.used)} / ${exact(g.total)} ${labels.unit}`}>
+                已使用 {fmt(g.used)}/{fmt(g.total)}
               </span>
               <span>剩余{remainPct}%</span>
             </div>
@@ -44,7 +53,7 @@ export default function CreditGroupsOverview({ groups, items, onGroup }: Props) 
                 {g.usesExpiry ? "最近到期" : "下次刷新"} {fmtDateTime(g.timeMs)}
               </div>
             ) : null}
-            {expiring && <span className="credit-group-expiry">包含即将到期的积分</span>}
+            {expiring && <span className="credit-group-expiry">包含即将到期的{labels.unit}</span>}
             {onGroup && (
               <button
                 className="link credit-group-action"

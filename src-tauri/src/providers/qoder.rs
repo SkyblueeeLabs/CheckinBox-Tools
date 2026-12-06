@@ -31,7 +31,8 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use crate::core::provider::{
-    Account, AccountProfile, CheckinStatus, ClaimOutcome, ClaimState, CreditItem, Provider, Quota,
+    Account, AccountProfile, CheckinStatus, ClaimOutcome, ClaimState, CreditGroup, CreditItem,
+    Provider, Quota, CREDIT_KIND_ADDON, CREDIT_KIND_PLAN_BASE,
 };
 
 const WEB_BASE: &str = "https://qoder.com.cn";
@@ -826,81 +827,7 @@ impl Provider for QoderProvider {
             return Err(anyhow!("积分查询失败 HTTP {} {msg}", status.as_u16()));
         }
 
-        let num = |v: &Value| -> f64 {
-            v.as_f64()
-                .or_else(|| v.as_i64().map(|i| i as f64))
-                .or_else(|| {
-                    v.as_str()
-                        .and_then(|s| s.replace(',', "").trim().parse::<f64>().ok())
-                })
-                .unwrap_or(0.0)
-        };
-
-        let usage = &body["qoderUsage"];
-        let user_q = &usage["userQuota"];
-        let addon_q = &usage["addOnQuota"];
-
-        // 结构不符时如实说明，不猜数
-        if usage.is_null() || user_q.is_null() {
-            return Ok(Quota::empty(
-                "积分接口返回了数据，但结构不是预期的 qoderUsage.userQuota（上游可能已变更）",
-            ));
-        }
-
-        let mut items = Vec::new();
-        let mut total_granted = 0.0;
-        let mut total_consumed = 0.0;
-        let mut total_remaining = 0.0;
-
-        // expiresAt 实测是毫秒；有的账号返回 9999 年（视为长期有效）。
-        // 保险起见兼容秒级时间戳。
-        let expires_raw = usage["expiresAt"].as_i64().unwrap_or(0);
-        let expires_at_ms = if expires_raw > 0 && expires_raw < 1_000_000_000_000 {
-            expires_raw * 1000
-        } else {
-            expires_raw
-        };
-
-        let mut absorb = |label: &str, q: &Value, items: &mut Vec<CreditItem>| {
-            let granted = num(&q["total"]);
-            let consumed = num(&q["used"]);
-            let remaining = num(&q["remaining"]);
-            total_granted += granted;
-            total_consumed += consumed;
-            total_remaining += remaining;
-            items.push(CreditItem {
-                credit_type: label.to_string(),
-                granted,
-                consumed,
-                remaining,
-                granted_at_ms: 0,
-                expire_at_ms: expires_at_ms,
-                package_name: String::new(),
-                refresh_at_ms: 0,
-            });
-        };
-
-        absorb("plan", user_q, &mut items);
-        if !addon_q.is_null() {
-            absorb("addon", addon_q, &mut items);
-        }
-
-        let message = if total_remaining > 0.0 {
-            format!("剩余 {total_remaining:.0} / 共 {total_granted:.0} Credits")
-        } else {
-            "当前无剩余 Credits".to_string()
-        };
-
-        Ok(Quota {
-            total_granted,
-            total_consumed,
-            total_remaining,
-            items,
-            message,
-            expiring_amount: 0.0,
-            refresh_at_ms: 0,
-            credit_groups: Vec::new(),
-        })
+        Ok(parse_quota_body(&body))
     }
 
     /// 账号真实资料。
@@ -1044,6 +971,122 @@ fn client_version() -> String {
         .max()
         .map(|(_, _, _, v)| v)
         .unwrap_or_else(|| "0.4.9".to_string())
+}
+
+// ---------------------------------------------------------------------------
+// 积分解析
+// ---------------------------------------------------------------------------
+
+/// 9999-01-01T00:00:00Z（毫秒）。Qoder 对长期有效的配额常返回 9999 年占位时间戳，
+/// 统一归零避免界面展示 `最近到期 9999-12-31`。
+const QODER_LONG_TERM_SENTINEL_MS: i64 = 253_370_764_800_000;
+
+fn normalize_qoder_expiry(raw: i64) -> i64 {
+    if raw <= 0 {
+        return 0;
+    }
+    let ms = if raw < 1_000_000_000_000 {
+        raw.saturating_mul(1000)
+    } else {
+        raw
+    };
+    if ms >= QODER_LONG_TERM_SENTINEL_MS {
+        0
+    } else {
+        ms
+    }
+}
+
+fn parse_quota_body(body: &Value) -> Quota {
+    let num = |v: &Value| -> f64 {
+        v.as_f64()
+            .or_else(|| v.as_i64().map(|i| i as f64))
+            .or_else(|| {
+                v.as_str()
+                    .and_then(|s| s.replace(',', "").trim().parse::<f64>().ok())
+            })
+            .unwrap_or(0.0)
+    };
+
+    let usage = &body["qoderUsage"];
+    let user_q = &usage["userQuota"];
+    let addon_q = &usage["addOnQuota"];
+
+    // 结构不符时如实说明，不猜数
+    if usage.is_null() || user_q.is_null() {
+        return Quota::empty(
+            "积分接口返回了数据，但结构不是预期的 qoderUsage.userQuota（上游可能已变更）",
+        );
+    }
+
+    let top_expires_at_ms = normalize_qoder_expiry(usage["expiresAt"].as_i64().unwrap_or(0));
+
+    let mut items = Vec::new();
+    let mut credit_groups = Vec::new();
+    let mut total_granted = 0.0;
+    let mut total_consumed = 0.0;
+    let mut total_remaining = 0.0;
+
+    let mut absorb = |kind: &str, name: &str, q: &Value| {
+        let granted = num(&q["total"]);
+        let consumed = num(&q["used"]);
+        let remaining = num(&q["remaining"]);
+        let expire_at_ms = q["expiresAt"]
+            .as_i64()
+            .map(normalize_qoder_expiry)
+            .filter(|&ms| ms > 0)
+            .unwrap_or(top_expires_at_ms);
+
+        total_granted += granted;
+        total_consumed += consumed;
+        total_remaining += remaining;
+
+        items.push(CreditItem {
+            credit_type: kind.to_string(),
+            granted,
+            consumed,
+            remaining,
+            granted_at_ms: 0,
+            expire_at_ms,
+            package_name: name.to_string(),
+            refresh_at_ms: 0,
+        });
+
+        if granted > 0.0 || consumed > 0.0 || remaining > 0.0 {
+            credit_groups.push(CreditGroup {
+                kind: kind.to_string(),
+                name: name.to_string(),
+                total: granted,
+                used: consumed,
+                remaining,
+                count: 1,
+                time_ms: expire_at_ms,
+                uses_expiry: expire_at_ms > 0,
+            });
+        }
+    };
+
+    absorb(CREDIT_KIND_PLAN_BASE, "基础套餐积分", user_q);
+    if !addon_q.is_null() {
+        absorb(CREDIT_KIND_ADDON, "加购 / 领取积分", addon_q);
+    }
+
+    let message = if total_remaining > 0.0 {
+        format!("剩余 {total_remaining:.0} / 共 {total_granted:.0} Credits")
+    } else {
+        "当前无剩余 Credits".to_string()
+    };
+
+    Quota {
+        total_granted,
+        total_consumed,
+        total_remaining,
+        items,
+        message,
+        expiring_amount: 0.0,
+        refresh_at_ms: 0,
+        credit_groups,
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1452,6 +1495,44 @@ mod tests {
     fn 续期响应缺少token时报错() {
         let err = parse_refresh_response(&json!({}), &json!({ "refresh_token": "x" }));
         assert!(err.is_err());
+    }
+
+    #[test]
+    fn 积分响应解析_拆分基础与加购并过滤9999占位到期() {
+        let body = json!({
+            "qoderUsage": {
+                "userQuota": { "total": 300, "used": 15, "remaining": 285, "unit": "credits" },
+                "addOnQuota": { "total": 500, "used": 100, "remaining": 400, "unit": "credits" },
+                "expiresAt": 253_402_214_400_000i64
+            }
+        });
+        let quota = parse_quota_body(&body);
+        assert_eq!(quota.total_granted, 800.0);
+        assert_eq!(quota.total_consumed, 115.0);
+        assert_eq!(quota.total_remaining, 685.0);
+        assert_eq!(quota.credit_groups.len(), 2);
+        assert_eq!(quota.credit_groups[0].kind, CREDIT_KIND_PLAN_BASE);
+        assert_eq!(quota.credit_groups[0].name, "基础套餐积分");
+        assert_eq!(quota.credit_groups[0].remaining, 285.0);
+        assert_eq!(quota.credit_groups[0].time_ms, 0);
+        assert!(!quota.credit_groups[0].uses_expiry);
+        assert_eq!(quota.credit_groups[1].kind, CREDIT_KIND_ADDON);
+        assert_eq!(quota.credit_groups[1].name, "加购 / 领取积分");
+        assert_eq!(quota.credit_groups[1].remaining, 400.0);
+
+        // 正常到期时间戳（兼容秒级）与 0/0 空加购组过滤
+        let body_normal = json!({
+            "qoderUsage": {
+                "userQuota": { "total": 300, "used": 0, "remaining": 300 },
+                "addOnQuota": { "total": 0, "used": 0, "remaining": 0 },
+                "expiresAt": 1_800_000_000i64
+            }
+        });
+        let q2 = parse_quota_body(&body_normal);
+        assert_eq!(q2.credit_groups.len(), 1);
+        assert_eq!(q2.credit_groups[0].kind, CREDIT_KIND_PLAN_BASE);
+        assert_eq!(q2.credit_groups[0].time_ms, 1_800_000_000_000);
+        assert!(q2.credit_groups[0].uses_expiry);
     }
 
     /// 真机验证：用本机 Qoder 登录态真实调用续期接口（不写账号池）。

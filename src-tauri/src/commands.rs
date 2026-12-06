@@ -2454,32 +2454,7 @@ fn transfer_provider_name(id: &str) -> String {
     .to_string()
 }
 
-/// 导入端推导账号池 id（导出包里带 id 时直接用）。
-fn transfer_account_id(entry: &crate::core::transfer::TransferAccount) -> String {
-    if !entry.id.trim().is_empty() {
-        return entry.id.clone();
-    }
-    let uid = entry.credential["uid"]
-        .as_str()
-        .or_else(|| entry.credential["user_id"].as_str())
-        .unwrap_or("")
-        .trim()
-        .to_string();
-    if entry.provider == "workbuddy" && !uid.is_empty() {
-        return uid;
-    }
-    if !uid.is_empty() {
-        return crate::core::transfer::hash_id(&uid);
-    }
-    crate::core::transfer::hash_id(&format!(
-        "{}:{}:{}",
-        entry.provider,
-        entry.label,
-        entry.credential["access_token"].as_str().unwrap_or("")
-    ))
-}
-
-/// 导出账号池（默认口令加密；`plaintext` 需要前端二次确认后才传 true）。
+/// 导出账号池（默认口令加密；`plaintext` 或 `cockpit` 模式走明文，均需前端二次确认）。
 #[tauri::command]
 pub async fn export_accounts(
     state: State<'_, AppState>,
@@ -2488,24 +2463,27 @@ pub async fn export_accounts(
     plaintext: bool,
     cockpit: bool,
 ) -> Result<ExportOutcome, String> {
-    let entries: Vec<crate::core::transfer::TransferAccount> = {
+    let (entries, decrypt_warnings): (Vec<crate::core::transfer::TransferAccount>, Vec<String>) = {
         let store = state.store.lock().unwrap();
-        store
-            .list()
-            .iter()
-            .filter_map(|account| {
-                store
-                    .credential(&account.provider, &account.id)
-                    .ok()
-                    .map(|cred| crate::core::transfer::account_to_transfer(account, &cred))
-            })
-            .collect()
+        let mut items = Vec::new();
+        let mut errs = Vec::new();
+        for account in store.list() {
+            match store.credential(&account.provider, &account.id) {
+                Ok(cred) => items.push(crate::core::transfer::account_to_transfer(&account, &cred)),
+                Err(err) => errs.push(format!(
+                    "{}（{}）本机凭据读取失败，未导出：{err}",
+                    account.label,
+                    transfer_provider_name(&account.provider)
+                )),
+            }
+        }
+        (items, errs)
     };
     if entries.is_empty() {
         return Err("账号池是空的，没有可导出的账号".into());
     }
     let pass = passphrase.map(|p| p.trim().to_string()).filter(|p| !p.is_empty());
-    if !plaintext && pass.is_none() {
+    if !cockpit && !plaintext && pass.is_none() {
         return Err("请先设置一个导出密码（用于加密凭据）".into());
     }
     let (bundle, mut warnings) = if cockpit {
@@ -2520,17 +2498,25 @@ pub async fn export_accounts(
         .map_err(|e| e.to_string())?;
         (value, Vec::new())
     };
+    warnings.extend(decrypt_warnings);
     if cockpit {
         // cockpit 的迁移包就是明文 JSON，对方不认加密；这点必须让用户知道
         warnings.push(
-            "cockpit 格式不支持加密：文件里是明文令牌，请只在可信设备间传输，用完即删".into(),
+            "cockpit 格式不支持加密：文件里是明文令牌，请只在可信设备间传输，用完即删；请在 Cockpit Tools「设置 → 数据管理 → 数据导入」中导入".into(),
         );
         if pass.is_some() {
             warnings.push("已按 cockpit 格式导出，口令加密对本格式不生效".into());
         }
     }
-    if entries.iter().any(|entry| entry.requires_reauth) {
-        warnings.push("Trae CN 的令牌按设备绑定，导出包里只保留身份，换机器需重新授权".into());
+    if !cockpit {
+        if entries.iter().any(|entry| entry.provider == "trae" && entry.requires_reauth) {
+            warnings.push("Trae CN 的令牌按设备绑定，导出包里只保留身份，换机器需重新授权".into());
+        }
+        for entry in entries.iter().filter(|e| e.provider != "trae" && e.requires_reauth) {
+            if let Some(note) = &entry.note {
+                warnings.push(format!("{}（{}）：{note}", entry.label, transfer_provider_name(&entry.provider)));
+            }
+        }
     }
     // 用户在「另存为」里选了路径就直接写那里；没选（老调用/剪贴板场景）才回落到数据目录
     let path = match path.map(std::path::PathBuf::from).filter(|p| !p.as_os_str().is_empty()) {
@@ -2652,34 +2638,23 @@ pub async fn preview_accounts_import(
     platform: Option<String>,
 ) -> Result<ImportPreview, String> {
     let text = std::fs::read_to_string(&path).map_err(|e| format!("读取文件失败：{e}"))?;
-    let pass = passphrase.filter(|p| !p.trim().is_empty());
-    let parsed = match crate::core::transfer::parse_bundle(&text, pass.as_deref()) {
-        Ok(parsed) => parsed,
-        Err(err) => {
-            // 裸数组（cockpit 单平台导出）需要指定平台
-            match platform.filter(|p| !p.is_empty()) {
-                Some(provider) => {
-                    crate::core::transfer::parse_raw_array(&text, &provider).map_err(|e| e.to_string())?
-                }
-                None => return Err(err.to_string()),
-            }
-        }
-    };
+    let pass = passphrase
+        .map(|p| p.trim().to_string())
+        .filter(|p| !p.is_empty());
+    let parsed = crate::core::transfer::parse_bundle_with_platform(
+        &text,
+        pass.as_deref(),
+        platform.as_deref(),
+    )
+    .map_err(|e| e.to_string())?;
     let store = state.store.lock().unwrap();
     let entries = parsed
         .accounts
         .iter()
         .map(|entry| {
-            let id = transfer_account_id(entry);
-            let has_token = ["access_token", "refresh_token", "token", "jwt", "sessionid"]
-                .iter()
-                .any(|key| {
-                    entry.credential[*key]
-                        .as_str()
-                        .map(|value| !value.is_empty())
-                        .unwrap_or(false)
-                });
-            let expires_at_ms = entry.credential["expires_at_ms"].as_i64().unwrap_or(0);
+            let id = crate::core::transfer::derive_account_id(entry);
+            let has_token = crate::core::transfer::credential_has_token(&entry.credential);
+            let expires_at_ms = crate::core::transfer::credential_expires_at_ms(&entry.credential);
             let now_ms = chrono::Utc::now().timestamp_millis();
             ImportPreviewEntry {
                 provider: entry.provider.clone(),
@@ -2715,7 +2690,9 @@ pub async fn import_accounts_from_file(
     platform: Option<String>,
 ) -> Result<ImportOutcome, String> {
     let text = std::fs::read_to_string(&path).map_err(|e| format!("读取文件失败：{e}"))?;
-    let pass = passphrase.filter(|p| !p.trim().is_empty());
+    let pass = passphrase
+        .map(|p| p.trim().to_string())
+        .filter(|p| !p.is_empty());
     let accounts_path = crate::core::paths::accounts_file();
     let report = {
         let mut store = state.store.lock().unwrap();
@@ -2980,14 +2957,20 @@ async fn capture_zcode_login_if_new(state: &AppState) {
             .list_of("zcode")
             .into_iter()
             .find(|item| item.id == account.id);
-        // 池里已有这个账号：只有 jwt 变了才写回，保留原来的创建时间 / 最近使用。
+        // 池里已有这个账号：jwt 变了，或者旧池条目缺 OAuth 令牌而本机能补齐时写回，保留原来的创建时间 / 最近使用。
         if let Some(old) = existing {
-            let same_jwt = store
-                .credential("zcode", &account.id)
-                .ok()
-                .and_then(|old_cred| old_cred["jwt"].as_str().map(str::to_string))
-                .is_some_and(|old_jwt| Some(old_jwt.as_str()) == cred["jwt"].as_str());
-            if same_jwt {
+            let old_cred = store.credential("zcode", &account.id).ok();
+            let same_jwt = old_cred
+                .as_ref()
+                .and_then(|c| c["jwt"].as_str())
+                .is_some_and(|old_jwt| Some(old_jwt) == cred["jwt"].as_str());
+            let new_has_oauth = cred["oauth_provider"].as_str().is_some_and(|s| !s.is_empty())
+                && cred["access_token"].as_str().is_some_and(|s| !s.is_empty());
+            let old_has_oauth = old_cred.as_ref().is_some_and(|c| {
+                c["oauth_provider"].as_str().is_some_and(|s| !s.is_empty())
+                    && c["access_token"].as_str().is_some_and(|s| !s.is_empty())
+            });
+            if same_jwt && (!new_has_oauth || old_has_oauth) {
                 continue;
             }
             account.created_at = old.created_at;

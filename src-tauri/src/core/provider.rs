@@ -113,14 +113,15 @@ impl Default for CheckinStatus {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreditItem {
-    /// "purchased"（购买）/ "free"（签到赠送）；WorkBuddy 是分组 kind（plan_base 等）
+    /// 统一分组 kind（`plan_base` / `plan_bonus` / `benefit` / `addon` / 自定义桶如 `model_0`），
+    /// 或历史兼容值（MiniMax 的 `"purchased"` / `"free"`）。
     pub credit_type: String,
     pub granted: f64,
     pub consumed: f64,
     pub remaining: f64,
     pub granted_at_ms: i64,
     pub expire_at_ms: i64,
-    /// 平台给的包名（WorkBuddy PackageName），没有为空串
+    /// 平台给的包名（如 WorkBuddy PackageName / Trae 分组名 / ZCode 模型名），没有为空串
     #[serde(default)]
     pub package_name: String,
     /// 本批次下一次刷新时间（毫秒；0 = 平台未提供）。WorkBuddy 取 CycleResetTime，
@@ -129,27 +130,49 @@ pub struct CreditItem {
     pub refresh_at_ms: i64,
 }
 
-/// WorkBuddy 官方积分分组（get-user-resource-summary 的 CreditGroups，
-/// 服务端按 Kind 聚合，口径与官网一致）。
+/// 统一积分 / 额度分组标准 kind（参考 WorkBuddy & Cockpit Tools）：
+/// - `CREDIT_KIND_PLAN_BASE`：套餐基础 / 会员基础 / 每月基础额度
+/// - `CREDIT_KIND_PLAN_BONUS`：套餐赠送
+/// - `CREDIT_KIND_BENEFIT`：平台奖励 / 签到赠送 / 活动领取
+/// - `CREDIT_KIND_ADDON`：加量包 / 购买积分 / 额外领取
+/// 模型分桶（如 ZCode `model_0`）或时间窗口（如豆包 `window_...`）使用自定义 kind。
+pub const CREDIT_KIND_PLAN_BASE: &str = "plan_base";
+pub const CREDIT_KIND_PLAN_BONUS: &str = "plan_bonus";
+pub const CREDIT_KIND_BENEFIT: &str = "benefit";
+pub const CREDIT_KIND_ADDON: &str = "addon";
+
+/// 统一的积分 / 额度分组（各平台按标准 kind 聚合，前端统一用进度条与时间线索展示）。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreditGroup {
-    /// plan_base / plan_bonus / benefit / addon
+    /// 标准 kind（`plan_base` / `plan_bonus` / `benefit` / `addon`）或平台自定义桶（如 `model_0`）
     pub kind: String,
-    /// 服务端给的中文名（套餐基础积分 等）
+    /// 分组展示名（如「套餐基础积分」「签到赠送积分」「GLM-5.3-Flash」）
     pub name: String,
     pub total: f64,
     pub used: f64,
     pub remaining: f64,
-    /// 组内资源包数量
+    /// 组内资源包 / 批次数
     pub count: i64,
-    /// benefit/addon 取最近到期时间，plan_base/plan_bonus 取下次刷新时间
-    ///（毫秒；0 = 没有可展示的）
+    /// 时间线索：到期时间或下次刷新时间（毫秒；0 = 没有可展示的）
     #[serde(default)]
     pub time_ms: i64,
-    /// true = time_ms 是「到期时间」（benefit/addon），false =「下次刷新」
+    /// true = time_ms 是「最近到期」，false =「下次刷新」
     #[serde(default)]
     pub uses_expiry: bool,
+}
+
+impl CreditGroup {
+    /// 标准分组的默认展示顺序：套餐基础 / 套餐赠送 / 平台奖励 / 购买加量 / 自定义桶。
+    pub fn kind_order(kind: &str) -> u8 {
+        match kind {
+            CREDIT_KIND_PLAN_BASE => 0,
+            CREDIT_KIND_PLAN_BONUS => 1,
+            CREDIT_KIND_BENEFIT => 2,
+            CREDIT_KIND_ADDON => 3,
+            _ => 4,
+        }
+    }
 }
 
 /// 积分总览：发放 / 已用 / 剩余。
@@ -172,7 +195,7 @@ pub struct Quota {
     /// 目前妙手会返回（每月刷新），其他平台为 0。
     #[serde(default)]
     pub refresh_at_ms: i64,
-    /// WorkBuddy 官方积分分组；其他平台 / summary 查询失败时为空。
+    /// 统一的积分 / 额度分组（基础 / 奖励 / 购买 / 模型分桶等）；上游仅返回总量时为空。
     #[serde(default)]
     pub credit_groups: Vec<CreditGroup>,
 }

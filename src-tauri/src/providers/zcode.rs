@@ -31,8 +31,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::core::provider::{
-    Account, AccountProfile, CheckinStatus, ClaimMode, ClaimOutcome, ClaimState, CreditItem,
-    Provider, Quota,
+    Account, AccountProfile, CheckinStatus, ClaimMode, ClaimOutcome, ClaimState, CreditGroup,
+    CreditItem, Provider, Quota, CREDIT_KIND_PLAN_BASE,
 };
 
 const BASE: &str = "https://zcode.z.ai";
@@ -41,6 +41,7 @@ const BALANCE_PATH: &str = "/api/v1/zcode-plan/billing/balance";
 const APP_VERSION: &str = "4.0.0";
 /// `credentials.json` 里 JWT 所在的键（ZCode 自己的命名）。
 const JWT_KEY: &str = "zcodejwttoken";
+const ACTIVE_PROVIDER_KEY: &str = "oauth:active_provider";
 const CREDENTIALS_REL: &str = ".zcode/v2/credentials.json";
 const ONBOARDING_REL: &str = ".zcode/v2/onboarding-record.json";
 const ENC_PREFIX: &str = "enc:v1:";
@@ -401,8 +402,111 @@ fn read_user_id(jwt: &str) -> Option<String> {
         .map(|s| s.to_string())
 }
 
-/// 账号昵称：解密 OAuth 用户资料。
+struct ZcodeOAuthBundle {
+    provider: String,
+    access_token: String,
+    refresh_token: Option<String>,
+    email: Option<String>,
+    display_name: Option<String>,
+}
+
+fn normalize_raw_oauth_provider(raw: &str) -> Option<String> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "zai" => Some("zai".to_string()),
+        "zai_cn" => Some("zai_cn".to_string()),
+        "bigmodel" => Some("bigmodel".to_string()),
+        _ => None,
+    }
+}
+
+/// 映射成 Cockpit Tools `ZcodeAccount.provider` 接受的口径（目前仅认 `zai` / `bigmodel`）。
+fn cockpit_oauth_provider(raw: &str) -> &'static str {
+    if raw.eq_ignore_ascii_case("bigmodel") {
+        "bigmodel"
+    } else {
+        "zai"
+    }
+}
+
+fn user_info_display_name(info: &Value) -> Option<String> {
+    for key in [
+        "displayName",
+        "nickname",
+        "nickName",
+        "name",
+        "username",
+        "userName",
+        "customerName",
+        "login",
+        "email",
+    ] {
+        if let Some(n) = info[key].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+            return Some(n.to_string());
+        }
+    }
+    None
+}
+
+impl LocalCredentials {
+    fn decrypt_field(&self, key: &str) -> Option<String> {
+        let raw = self.fields.get(key).and_then(Value::as_str)?;
+        let plain = self.decrypt(raw)?;
+        let trimmed = plain.trim();
+        (!trimmed.is_empty()).then(|| trimmed.to_string())
+    }
+
+    /// 读取 ZCode 客户端的 OAuth 凭据（供 Cockpit Tools 双向迁移使用；缺失不影响 CheckinBox 余额查询）。
+    ///
+    /// 实测 ZCode 4.x CN 版 `oauth:active_provider` 为 `zai_cn`，对应键名 `oauth:zai_cn:access_token`；
+    /// 同时兼容 `zai` 与 `bigmodel`。
+    fn oauth_bundle(&self) -> Option<ZcodeOAuthBundle> {
+        let raw_provider = self
+            .decrypt_field(ACTIVE_PROVIDER_KEY)
+            .and_then(|v| normalize_raw_oauth_provider(&v))
+            .filter(|p| {
+                self.fields
+                    .contains_key(&format!("oauth:{p}:access_token"))
+            })
+            .or_else(|| {
+                ["zai_cn", "bigmodel", "zai"]
+                    .into_iter()
+                    .find_map(|candidate| {
+                        self.fields
+                            .contains_key(&format!("oauth:{candidate}:access_token"))
+                            .then(|| candidate.to_string())
+                    })
+            })?;
+        let access_token = self.decrypt_field(&format!("oauth:{raw_provider}:access_token"))?;
+        let refresh_token = self.decrypt_field(&format!("oauth:{raw_provider}:refresh_token"));
+        let user_info = self
+            .decrypt_field(&format!("oauth:{raw_provider}:user_info"))
+            .and_then(|plain| serde_json::from_str::<Value>(&plain).ok());
+        let email = user_info.as_ref().and_then(|info| {
+            info["email"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+        });
+        let display_name = user_info.as_ref().and_then(user_info_display_name);
+        Some(ZcodeOAuthBundle {
+            provider: cockpit_oauth_provider(&raw_provider).to_string(),
+            access_token,
+            refresh_token,
+            email,
+            display_name,
+        })
+    }
+}
+
+/// 账号昵称：优先读取当前活跃 OAuth provider 的用户资料，再兜底扫描其他 `user_info`。
 fn read_user_name(credentials: &LocalCredentials) -> Option<String> {
+    if let Some(name) = credentials
+        .oauth_bundle()
+        .and_then(|bundle| bundle.display_name)
+    {
+        return Some(name);
+    }
     for (k, v) in &credentials.fields {
         if !k.contains("user_info") {
             continue;
@@ -414,22 +518,8 @@ fn read_user_name(credentials: &LocalCredentials) -> Option<String> {
         let Ok(info) = serde_json::from_str::<Value>(&plain) else {
             continue;
         };
-        // 实测 user_info 形如
-        // {"id":..,"username":"Skyblueee","displayName":"Skyblueee","avatarUrl":..}
-        for key in [
-            "displayName",
-            "nickname",
-            "name",
-            "username",
-            "userName",
-            "login",
-            "email",
-        ] {
-            if let Some(n) = info[key].as_str() {
-                if !n.is_empty() {
-                    return Some(n.to_string());
-                }
-            }
+        if let Some(name) = user_info_display_name(&info) {
+            return Some(name);
         }
     }
     None
@@ -627,24 +717,45 @@ fn parse_quota(data: &Value, now: i64) -> Quota {
         let (grant, effective) = plan_grant(p);
         if buckets.is_empty() {
             // 已领取但还没产生桶（没到生效时刻，或还没消耗）
+            let raw_name = plan_name(p);
+            let display_name = if raw_name.trim().is_empty() {
+                "已领取额度".to_string()
+            } else {
+                raw_name.clone()
+            };
+            let expire_at_ms = to_ms(p["ends_at"].as_i64().unwrap_or(0));
+            let credit_groups = if grant > 0 {
+                vec![CreditGroup {
+                    kind: CREDIT_KIND_PLAN_BASE.to_string(),
+                    name: display_name.clone(),
+                    total: grant as f64,
+                    used: 0.0,
+                    remaining: grant as f64,
+                    count: 1,
+                    time_ms: expire_at_ms,
+                    uses_expiry: expire_at_ms > 0,
+                }]
+            } else {
+                Vec::new()
+            };
             return Quota {
                 total_granted: grant as f64,
                 total_consumed: 0.0,
                 total_remaining: grant as f64,
                 items: vec![CreditItem {
-                    credit_type: "plan".to_string(),
+                    credit_type: CREDIT_KIND_PLAN_BASE.to_string(),
                     granted: grant as f64,
                     consumed: 0.0,
                     remaining: grant as f64,
                     granted_at_ms: 0,
-                    expire_at_ms: to_ms(p["ends_at"].as_i64().unwrap_or(0)),
-                    package_name: String::new(),
+                    expire_at_ms,
+                    package_name: display_name,
                     refresh_at_ms: 0,
                 }],
-                message: format!("已领取 {}，{} 生效", plan_name(p), fmt_ts(to_ms(effective))),
+                message: format!("已领取 {}，{} 生效", raw_name, fmt_ts(to_ms(effective))),
                 expiring_amount: 0.0,
                 refresh_at_ms: 0,
-                credit_groups: Vec::new(),
+                credit_groups,
             };
         }
     }
@@ -654,36 +765,56 @@ fn parse_quota(data: &Value, now: i64) -> Quota {
     }
 
     let mut items = Vec::new();
+    let mut credit_groups = Vec::new();
     let mut granted_sum = 0.0;
     let mut used_sum = 0.0;
     let mut remaining_sum = 0.0;
     let mut labels: Vec<String> = Vec::new();
-    for b in &buckets {
+    for (idx, b) in buckets.iter().enumerate() {
         let granted = b["total_units"].as_f64().unwrap_or(0.0);
         let used = b["used_units"].as_f64().unwrap_or(0.0);
         let remaining = b["remaining_units"]
             .as_f64()
             .or_else(|| b["available_units"].as_f64())
             .unwrap_or(0.0);
-        let name = b["show_name"].as_str().unwrap_or("").to_string();
-        if !name.is_empty() && !labels.contains(&name) {
-            labels.push(name.clone());
+        let raw_name = b["show_name"].as_str().unwrap_or("").trim();
+        let display_name = if raw_name.is_empty() {
+            format!("模型额度 {}", idx + 1)
+        } else {
+            raw_name.to_string()
+        };
+        if !raw_name.is_empty() && !labels.contains(&display_name) {
+            labels.push(display_name.clone());
         }
+        let kind = format!("model_{idx}");
+        let expire_at_ms = to_ms(
+            b["period_end"]
+                .as_i64()
+                .or_else(|| b["expires_at"].as_i64())
+                .unwrap_or(0),
+        );
         items.push(CreditItem {
-            credit_type: "plan".to_string(),
+            credit_type: kind.clone(),
             granted,
             consumed: used,
             remaining,
             granted_at_ms: to_ms(b["period_start"].as_i64().unwrap_or(0)),
-            expire_at_ms: to_ms(
-                b["period_end"]
-                    .as_i64()
-                    .or_else(|| b["expires_at"].as_i64())
-                    .unwrap_or(0),
-            ),
-            package_name: name,
+            expire_at_ms,
+            package_name: display_name.clone(),
             refresh_at_ms: 0,
         });
+        if granted > 0.0 || used > 0.0 || remaining > 0.0 {
+            credit_groups.push(CreditGroup {
+                kind,
+                name: display_name,
+                total: granted,
+                used,
+                remaining,
+                count: 1,
+                time_ms: expire_at_ms,
+                uses_expiry: expire_at_ms > 0,
+            });
+        }
         granted_sum += granted;
         used_sum += used;
         remaining_sum += remaining;
@@ -706,7 +837,7 @@ fn parse_quota(data: &Value, now: i64) -> Quota {
         ),
         expiring_amount: 0.0,
         refresh_at_ms: 0,
-        credit_groups: Vec::new(),
+        credit_groups,
     }
 }
 
@@ -879,8 +1010,13 @@ impl Provider for ZcodeProvider {
         let Some(jwt) = credentials.jwt()? else {
             return Ok(Vec::new());
         };
+        let oauth = credentials.oauth_bundle();
         let user_id = read_user_id(&jwt).unwrap_or_else(|| "zcode".to_string());
-        let name = read_user_name(&credentials).unwrap_or_else(|| "ZCode 账号".to_string());
+        let name = oauth
+            .as_ref()
+            .and_then(|b| b.display_name.clone())
+            .or_else(|| read_user_name(&credentials))
+            .unwrap_or_else(|| "ZCode 账号".to_string());
         let account = Account {
             id: user_id.clone(),
             provider: "zcode".to_string(),
@@ -889,7 +1025,17 @@ impl Provider for ZcodeProvider {
             last_used: None,
             origin: "本机 ZCode 登录态".to_string(),
         };
-        let cred = json!({ "jwt": jwt, "user_id": user_id });
+        let mut cred = json!({ "jwt": jwt, "user_id": user_id });
+        if let Some(oauth) = oauth {
+            cred["oauth_provider"] = json!(oauth.provider);
+            cred["access_token"] = json!(oauth.access_token);
+            if let Some(rt) = oauth.refresh_token {
+                cred["refresh_token"] = json!(rt);
+            }
+            if let Some(email) = oauth.email {
+                cred["email"] = json!(email);
+            }
+        }
         Ok(vec![(account, cred)])
     }
 
@@ -1151,6 +1297,67 @@ mod tests {
     }
 
     #[test]
+    fn oauth_bundle能解出provider与令牌和邮箱() {
+        let key = [7u8; 32];
+        let fp = format!("{:x}", Sha256::digest(&key))[..24].to_string();
+        let encrypt = |plain: &str| -> String {
+            let mut nonce = [0u8; NONCE_LEN];
+            getrandom::getrandom(&mut nonce).unwrap();
+            let cipher = Aes256Gcm::new_from_slice(&key).unwrap();
+            let sealed = cipher
+                .encrypt(Nonce::from_slice(&nonce), Payload::from(plain.as_bytes()))
+                .unwrap();
+            let (ct, tag) = sealed.split_at(sealed.len() - 16);
+            format!(
+                "{SYSTEM_PREFIX}os:{fp}:{}.{}.{}",
+                B64URL.encode(nonce),
+                B64URL.encode(tag),
+                B64URL.encode(ct)
+            )
+        };
+        let mut fields = serde_json::Map::new();
+        fields.insert(ACTIVE_PROVIDER_KEY.into(), json!(encrypt("bigmodel")));
+        fields.insert("oauth:bigmodel:access_token".into(), json!(encrypt("at-bm")));
+        fields.insert("oauth:bigmodel:refresh_token".into(), json!(encrypt("rt-bm")));
+        fields.insert(
+            "oauth:bigmodel:user_info".into(),
+            json!(encrypt(r#"{"displayName":"Tester","email":"t@example.com"}"#)),
+        );
+        let credentials = LocalCredentials {
+            path: PathBuf::new(),
+            fields,
+            system_key: OnceCell::from(Some(key)),
+            managed_key: OnceCell::new(),
+        };
+        let bundle = credentials.oauth_bundle().expect("应解出 OAuth 凭据");
+        assert_eq!(bundle.provider, "bigmodel");
+        assert_eq!(bundle.access_token, "at-bm");
+        assert_eq!(bundle.refresh_token.as_deref(), Some("rt-bm"));
+        assert_eq!(bundle.email.as_deref(), Some("t@example.com"));
+        assert_eq!(bundle.display_name.as_deref(), Some("Tester"));
+
+        // ZCode 4.x CN 实测使用 zai_cn 键名，需映射到 Cockpit 认可的 zai
+        let mut cn_fields = serde_json::Map::new();
+        cn_fields.insert(ACTIVE_PROVIDER_KEY.into(), json!(encrypt("zai_cn")));
+        cn_fields.insert("oauth:zai_cn:access_token".into(), json!(encrypt("at-cn")));
+        cn_fields.insert(
+            "oauth:zai_cn:user_info".into(),
+            json!(encrypt(r#"{"displayName":"CNUser","email":"cn@example.com"}"#)),
+        );
+        let cn_credentials = LocalCredentials {
+            path: PathBuf::new(),
+            fields: cn_fields,
+            system_key: OnceCell::from(Some(key)),
+            managed_key: OnceCell::new(),
+        };
+        let cn_bundle = cn_credentials.oauth_bundle().expect("应解出 zai_cn OAuth 凭据");
+        assert_eq!(cn_bundle.provider, "zai");
+        assert_eq!(cn_bundle.access_token, "at-cn");
+        assert_eq!(cn_bundle.email.as_deref(), Some("cn@example.com"));
+        assert_eq!(cn_bundle.display_name.as_deref(), Some("CNUser"));
+    }
+
+    #[test]
     fn 种子fallback形态正确() {
         let seeds = candidate_seeds();
         assert!(!seeds.is_empty());
@@ -1238,6 +1445,59 @@ mod tests {
             active_plan_ids(&data, 1796000000),
             vec!["zcode-v3-start-plan-1127".to_string()]
         );
+    }
+
+    #[test]
+    fn 余额解析_模型分桶与待生效套餐均输出统一分组() {
+        let now = 1_796_000_000i64;
+        let data = json!({
+            "balances": [
+                {
+                    "show_name": "GLM-5.3-Flash",
+                    "total_units": 300_000_000.0,
+                    "used_units": 1_109_567.0,
+                    "remaining_units": 298_890_433.0,
+                    "period_start": now - 3600,
+                    "period_end": now + 82800
+                },
+                {
+                    "show_name": "GLM-4.7-Pro",
+                    "total_units": 50_000_000.0,
+                    "used_units": 10_000_000.0,
+                    "remaining_units": 40_000_000.0,
+                    "period_start": now - 3600,
+                    "period_end": now + 172800
+                }
+            ]
+        });
+        let q = parse_quota(&data, now);
+        assert_eq!(q.credit_groups.len(), 2);
+        assert_eq!(q.credit_groups[0].kind, "model_0");
+        assert_eq!(q.credit_groups[0].name, "GLM-5.3-Flash");
+        assert_eq!(q.credit_groups[0].remaining, 298_890_433.0);
+        assert_eq!(q.credit_groups[0].time_ms, (now + 82800) * 1000);
+        assert!(q.credit_groups[0].uses_expiry);
+        assert_eq!(q.credit_groups[1].kind, "model_1");
+        assert_eq!(q.credit_groups[1].name, "GLM-4.7-Pro");
+
+        // 已领取但未产生桶：回退生成 1 个 plan_base 分组
+        let pending_plan = json!({
+            "balances": [],
+            "plans": [{
+                "plan_id": "daily-free",
+                "name": "每日免费额度",
+                "status": "active",
+                "ends_at": now + 86400,
+                "entitlements": [{ "grant_units": 300_000_000i64, "effective_at": now + 600 }]
+            }]
+        });
+        let q2 = parse_quota(&pending_plan, now);
+        assert_eq!(q2.credit_groups.len(), 1);
+        assert_eq!(q2.credit_groups[0].kind, CREDIT_KIND_PLAN_BASE);
+        assert_eq!(q2.credit_groups[0].name, "每日免费额度");
+        assert_eq!(q2.credit_groups[0].remaining, 300_000_000.0);
+        assert_eq!(q2.credit_groups[0].time_ms, (now + 86400) * 1000);
+        assert!(q2.credit_groups[0].uses_expiry);
     }
 
     /// 诊断用：验证导入入口能读取本机登录态，输出仅含断言结果。

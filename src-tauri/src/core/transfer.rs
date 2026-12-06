@@ -16,6 +16,7 @@ use serde_json::{json, Map, Value};
 
 pub const NATIVE_SCHEMA: &str = "checkinbox.account-transfer";
 pub const COCKPIT_SCHEMA: &str = "cockpit-tools.account-transfer";
+pub const COCKPIT_DATA_SCHEMA: &str = "cockpit-tools.data-transfer";
 pub const FORMAT_VERSION: u32 = 1;
 const KDF_ITERATIONS: u32 = 210_000;
 
@@ -53,6 +54,69 @@ pub struct ParsedBundle {
     pub warnings: Vec<String>,
 }
 
+/// 把 Unix 时间戳统一归一成毫秒（<= 0 视为未知；< 1e11 视为秒并乘 1000）。
+pub fn normalize_epoch_ms(value: i64) -> i64 {
+    if value <= 0 {
+        0
+    } else if value < 100_000_000_000 {
+        value.saturating_mul(1000)
+    } else {
+        value
+    }
+}
+
+/// 从凭据对象中读取过期时间（统一返回毫秒，0 表示未知）。
+pub fn credential_expires_at_ms(cred: &Value) -> i64 {
+    let raw = cred["expires_at_ms"]
+        .as_i64()
+        .filter(|v| *v > 0)
+        .or_else(|| cred["expires_at"].as_i64().filter(|v| *v > 0))
+        .unwrap_or(0);
+    normalize_epoch_ms(raw)
+}
+
+/// 凭据里是否至少含有一个可用于访问/续期的令牌。
+pub fn credential_has_token(cred: &Value) -> bool {
+    [
+        "access_token",
+        "refresh_token",
+        "token",
+        "jwt",
+        "sessionid",
+        "access_key",
+    ]
+    .iter()
+    .any(|key| cred[*key].as_str().map(|v| !v.is_empty()).unwrap_or(false))
+}
+
+/// 推导账号池 id（导出包里带 id 时直接复用；否则按各 provider 既有规则推导）。
+pub fn derive_account_id(entry: &TransferAccount) -> String {
+    if !entry.id.trim().is_empty() {
+        return entry.id.clone();
+    }
+    let uid = entry.credential["uid"]
+        .as_str()
+        .or_else(|| entry.credential["user_id"].as_str())
+        .or_else(|| entry.credential["ide_user_id"].as_str())
+        .unwrap_or("")
+        .trim();
+    if !uid.is_empty() {
+        return match entry.provider.as_str() {
+            // 与 providers/qoder.rs::account_id、providers/trae.rs::account_from_cred 保持一致
+            "qoder" | "trae" => hash_id(uid),
+            // 其余平台账号池均直接使用原始 uid / user_id 作为 id
+            _ => uid.to_string(),
+        };
+    }
+    let token_hint = entry.credential["access_token"]
+        .as_str()
+        .or_else(|| entry.credential["jwt"].as_str())
+        .or_else(|| entry.credential["refresh_token"].as_str())
+        .or_else(|| entry.credential["sessionid"].as_str())
+        .unwrap_or("");
+    hash_id(&format!("{}:{}:{}", entry.provider, entry.label, token_hint))
+}
+
 /// 单个平台的导出白名单：只带走能跨机器使用的字段。
 fn export_credential(provider: &str, cred: &Value) -> (Value, bool, bool, Option<String>) {
     // 返回 (credential, portable, requires_reauth, note)
@@ -70,7 +134,18 @@ fn export_credential(provider: &str, cred: &Value) -> (Value, bool, bool, Option
     };
     match provider {
         "workbuddy" => (
-            Value::Object(pick(&["uid", "access_token", "refresh_token", "expires_at_ms"])),
+            Value::Object(pick(&[
+                "uid",
+                "access_token",
+                "refresh_token",
+                "expires_at",
+                "expires_at_ms",
+                "domain",
+                "enterprise_id",
+                "enterpriseId",
+                "email",
+                "account_profile",
+            ])),
             true,
             false,
             None,
@@ -78,14 +153,32 @@ fn export_credential(provider: &str, cred: &Value) -> (Value, bool, bool, Option
         "minimax" => (
             // `auth_file` 是本机绝对路径，故意不导
             Value::Object(pick(&[
-                "uid", "user_id", "access_token", "refresh_token", "expires_at_ms", "login_epoch",
+                "uid",
+                "user_id",
+                "real_user_id",
+                "email",
+                "access_token",
+                "refresh_token",
+                "expires_at_ms",
+                "login_epoch",
             ])),
             true,
             false,
             None,
         ),
         "qoder" => (
-            Value::Object(pick(&["uid", "user_id", "access_token", "refresh_token", "expires_at_ms"])),
+            Value::Object(pick(&[
+                "uid",
+                "user_id",
+                "email",
+                "access_token",
+                "refresh_token",
+                "refresh_token_id",
+                "expires_at",
+                "expires_at_ms",
+                "refresh_expires_at",
+                "region",
+            ])),
             true,
             false,
             None,
@@ -95,7 +188,15 @@ fn export_credential(provider: &str, cred: &Value) -> (Value, bool, bool, Option
                 "uid",
                 "user_id",
                 "user_name",
+                "domain_id",
+                "source",
+                "access_key",
+                "secret_key",
+                "security_token",
+                "expires_at_ms",
                 "refresh_token",
+                "client_id",
+                "code_verifier",
                 "dpop_private_jwk",
                 "dpop_public_jwk",
             ])),
@@ -104,8 +205,18 @@ fn export_credential(provider: &str, cred: &Value) -> (Value, bool, bool, Option
             None,
         ),
         "zcode" => (
-            // ZCode 的登录态叫 `zcodejwttoken`，导入池里存成 `jwt`
-            Value::Object(pick(&["jwt", "token", "uid", "user_id", "email", "expires_at_ms"])),
+            // ZCode 的登录态叫 `zcodejwttoken`（导入池存成 `jwt`），方案 B 同步保留 OAuth 字段用于 Cockpit 互通
+            Value::Object(pick(&[
+                "jwt",
+                "token",
+                "oauth_provider",
+                "access_token",
+                "refresh_token",
+                "uid",
+                "user_id",
+                "email",
+                "expires_at_ms",
+            ])),
             true,
             false,
             None,
@@ -118,7 +229,15 @@ fn export_credential(provider: &str, cred: &Value) -> (Value, bool, bool, Option
             Some("豆包凭据换机可用性未实测".to_string()),
         ),
         "miaoshou" => (
-            Value::Object(pick(&["access_token", "refresh_token", "token", "uid", "user_id", "phone"])),
+            Value::Object(pick(&[
+                "access_token",
+                "refresh_token",
+                "token",
+                "uid",
+                "user_id",
+                "name",
+                "phone",
+            ])),
             true,
             false,
             Some("妙手凭据换机可用性未实测".to_string()),
@@ -140,9 +259,7 @@ pub fn account_to_transfer(account: &crate::core::provider::Account, cred: &Valu
         export_credential(&account.provider, cred);
     // 通用兜底：凭据里一个能用的令牌都没有（典型是「本机导入」的薄凭据，如 CodeArts
     // 只有 user_id/user_name），换机器也换不过去，如实标记成需重新授权。
-    let has_token = ["access_token", "refresh_token", "token", "jwt", "sessionid"]
-        .iter()
-        .any(|key| credential[*key].as_str().map(|v| !v.is_empty()).unwrap_or(false));
+    let has_token = credential_has_token(&credential);
     let mut note = note;
     if !has_token && !requires_reauth {
         portable = false;
@@ -203,13 +320,7 @@ pub fn import_into(
     overwrite: bool,
     platform: Option<&str>,
 ) -> Result<ImportReport> {
-    let parsed = match parse_bundle(text, passphrase) {
-        Ok(parsed) => parsed,
-        Err(err) => match platform.filter(|p| !p.is_empty()) {
-            Some(provider) => parse_raw_array(text, provider)?,
-            None => return Err(err),
-        },
-    };
+    let parsed = parse_bundle_with_platform(text, passphrase, platform)?;
     let snapshot = if accounts_path.is_file() {
         let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
         let target = accounts_path.with_file_name(format!("accounts.json.pre-import-{stamp}"));
@@ -231,34 +342,11 @@ pub fn import_into(
             continue;
         }
         let cred = transfer_to_credential(entry);
-        let has_token = ["access_token", "refresh_token", "token", "jwt", "sessionid"]
-            .iter()
-            .any(|key| cred[*key].as_str().map(|v| !v.is_empty()).unwrap_or(false));
-        if !has_token {
+        if !credential_has_token(&cred) {
             report.failed.push(format!("{}：文件里没有可用的令牌", entry.label));
             continue;
         }
-        let id = if entry.id.trim().is_empty() {
-            let uid = cred["uid"]
-                .as_str()
-                .or_else(|| cred["user_id"].as_str())
-                .unwrap_or("")
-                .trim();
-            if entry.provider == "workbuddy" && !uid.is_empty() {
-                uid.to_string()
-            } else if !uid.is_empty() {
-                hash_id(uid)
-            } else {
-                hash_id(&format!(
-                    "{}:{}:{}",
-                    entry.provider,
-                    entry.label,
-                    cred["access_token"].as_str().unwrap_or("")
-                ))
-            }
-        } else {
-            entry.id.clone()
-        };
+        let id = derive_account_id(entry);
         if store.contains(&entry.provider, &id) && !overwrite {
             report.skipped += 1;
             continue;
@@ -364,24 +452,27 @@ pub fn build_native(
     Ok(bundle)
 }
 
-/// cockpit-tools 的迁移包结构（5 个平台可互通：workbuddy / minimaxcode / qoder / zcode / trae_cn）。
+/// cockpit-tools 的迁移包结构（可互通平台：`workbuddy` / `minimaxcode` / `qoder_cn` / `zcode`）。
 ///
-/// 返回 (包, 被跳过的说明)。Trae 的设备令牌我们**不导出**（换机用不了），
-/// 所以它在 cockpit 包里会缺席 —— 这件事要如实告诉用户，不能悄悄丢。
+/// 返回 `(包, 提示/跳过说明)`：
+/// - `trae` 令牌按设备绑定，换机无法复用，不写入并明确提示；
+/// - `codearts` / `doubao` / `miaoshou` 不在 Cockpit Tools 支持范围内，不写入并明确提示；
+/// - `zcode` 若仅有余额 JWT 而缺少 OAuth 令牌（`oauth_provider` + `access_token`），不写入坏条目并提示重新导入本机登录态。
 pub fn build_cockpit(accounts: &[TransferAccount]) -> (Value, Vec<String>) {
     let mut platforms = Map::new();
     let mut count = 0usize;
     let mut warnings = Vec::new();
     for entry in accounts {
         let Some(platform) = cockpit_platform_id(&entry.provider) else {
+            warnings.push(unsupported_cockpit_reason(entry));
             continue;
         };
-        let Some(row) = cockpit_row(entry) else {
-            warnings.push(format!(
-                "{}（{}）没有可迁移的令牌，未写入 cockpit 包",
-                entry.label, entry.provider
-            ));
-            continue;
+        let row = match cockpit_row(entry) {
+            Ok(row) => row,
+            Err(reason) => {
+                warnings.push(reason);
+                continue;
+            }
         };
         count += 1;
         let slot = platforms
@@ -402,13 +493,42 @@ pub fn build_cockpit(accounts: &[TransferAccount]) -> (Value, Vec<String>) {
     (bundle, warnings)
 }
 
+fn provider_display_label(provider: &str) -> &str {
+    match provider {
+        "workbuddy" => "WorkBuddy",
+        "minimax" => "MiniMax Code",
+        "qoder" => "Qoder CN",
+        "zcode" => "ZCode",
+        "trae" => "Trae CN",
+        "codearts" => "CodeArts（码道）",
+        "doubao" => "豆包",
+        "miaoshou" => "妙手",
+        other => other,
+    }
+}
+
+fn unsupported_cockpit_reason(entry: &TransferAccount) -> String {
+    let name = provider_display_label(&entry.provider);
+    if entry.provider == "trae" {
+        format!(
+            "{}（{name}）令牌按设备绑定，换机无法复用，未写入 cockpit 包",
+            entry.label
+        )
+    } else {
+        format!(
+            "{}（{name}）不在 Cockpit Tools 支持范围内，未写入 cockpit 包",
+            entry.label
+        )
+    }
+}
+
 fn cockpit_platform_id(provider: &str) -> Option<&'static str> {
     match provider {
         "workbuddy" => Some("workbuddy"),
         "minimax" => Some("minimaxcode"),
-        "qoder" => Some("qoder"),
+        "qoder" => Some("qoder_cn"),
         "zcode" => Some("zcode"),
-        "trae" => Some("trae_cn"),
+        // Trae 设备绑定、CodeArts/豆包/妙手 Cockpit 无对应平台
         _ => None,
     }
 }
@@ -416,47 +536,224 @@ fn cockpit_platform_id(provider: &str) -> Option<&'static str> {
 fn provider_from_cockpit(platform: &str) -> Option<&'static str> {
     match platform {
         "workbuddy" | "codebuddy_cn" | "codebuddy" => Some("workbuddy"),
-        "minimaxcode" => Some("minimax"),
-        "qoder" => Some("qoder"),
+        "minimaxcode" | "minimax_code" => Some("minimax"),
+        "qoder_cn" | "qoder" => Some("qoder"),
         "zcode" => Some("zcode"),
         "trae" | "trae_cn" | "trae_solo" | "trae_solo_cn" => Some("trae"),
         _ => None,
     }
 }
 
-/// 我们的一条账号 → cockpit 单平台数组里的一行（字段名对齐它的 struct）。
-fn cockpit_row(entry: &TransferAccount) -> Option<Value> {
-    let cred = &entry.credential;
-    let access = cred["access_token"]
-        .as_str()
-        .or_else(|| cred["token"].as_str())
-        .or_else(|| cred["jwt"].as_str())
-        .or_else(|| cred["sessionid"].as_str())?;
-    if access.is_empty() {
-        return None;
-    }
-    let mut row = json!({
-        "id": entry.label,
-        "email": cred["email"].as_str().unwrap_or(""),
-        "access_token": access,
-    });
-    if let Some(rt) = cred["refresh_token"].as_str().filter(|s| !s.is_empty()) {
-        row["refresh_token"] = json!(rt);
-    }
-    if let Some(uid) = cred["uid"].as_str().or_else(|| cred["user_id"].as_str()) {
-        row["uid"] = json!(uid);
-        row["user_id"] = json!(uid);
-    }
-    if let Some(nick) = Some(entry.label.as_str()).filter(|s| !s.is_empty()) {
-        row["nickname"] = json!(nick);
-    }
-    if let Some(ms) = cred["expires_at_ms"].as_i64().filter(|v| *v > 0) {
-        row["expires_at"] = json!(ms / 1000);
-    }
-    Some(row)
+fn non_empty_str<'a>(val: &'a Value) -> Option<&'a str> {
+    val.as_str().map(str::trim).filter(|s| !s.is_empty())
 }
 
-/// 账号池 id 规则（与各 provider 的 `account_from_cred` 同源：`sha256(uid)[..16]`）。
+fn first_non_empty<'a>(obj: &'a Value, keys: &[&str]) -> Option<&'a str> {
+    keys.iter().find_map(|key| non_empty_str(&obj[*key]))
+}
+
+fn parse_ts_ms(val: &Value) -> Option<i64> {
+    if let Some(n) = val.as_i64() {
+        let ms = normalize_epoch_ms(n);
+        return (ms > 0).then_some(ms);
+    }
+    if let Some(s) = non_empty_str(val) {
+        if let Ok(n) = s.parse::<i64>() {
+            let ms = normalize_epoch_ms(n);
+            return (ms > 0).then_some(ms);
+        }
+        if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(s) {
+            let ms = dt.timestamp_millis();
+            return (ms > 0).then_some(ms);
+        }
+    }
+    None
+}
+
+/// 我们的一条账号 → cockpit 单平台数组里的一行（严格对齐上游 `jlcodes99/cockpit-tools` 各平台导入契约）。
+fn cockpit_row(entry: &TransferAccount) -> std::result::Result<Value, String> {
+    let cred = &entry.credential;
+    let name = provider_display_label(&entry.provider);
+    let now = chrono::Utc::now().timestamp();
+    match entry.provider.as_str() {
+        "workbuddy" => {
+            let Some(access) = first_non_empty(cred, &["access_token", "token"]) else {
+                return Err(format!("{}（{name}）缺少 access_token，未写入 cockpit 包", entry.label));
+            };
+            let uid = first_non_empty(cred, &["uid", "user_id"])
+                .or_else(|| {
+                    let id = entry.id.trim();
+                    (!id.is_empty()).then_some(id)
+                });
+            // 故意省略 created_at / last_used / id，让 Cockpit 走 payload_from_import_value
+            // 自动生成规范的 `workbuddy_<md5(uid)>` 主键与默认状态字段。
+            let mut row = json!({
+                "email": first_non_empty(cred, &["email"]).unwrap_or(""),
+                "access_token": access,
+            });
+            if let Some(rt) = first_non_empty(cred, &["refresh_token"]) {
+                row["refresh_token"] = json!(rt);
+            }
+            if let Some(uid) = uid {
+                row["uid"] = json!(uid);
+            }
+            if !entry.label.trim().is_empty() {
+                row["nickname"] = json!(entry.label.trim());
+            }
+            if let Some(domain) = first_non_empty(cred, &["domain"]) {
+                row["domain"] = json!(domain);
+            }
+            if let Some(ent) = first_non_empty(cred, &["enterprise_id", "enterpriseId"]) {
+                row["enterprise_id"] = json!(ent);
+            }
+            let expires_ms = credential_expires_at_ms(cred);
+            if expires_ms > 0 {
+                // Cockpit WorkbuddyAccount::expires_at 为毫秒
+                row["expires_at"] = json!(expires_ms);
+            }
+            Ok(row)
+        }
+        "minimax" => {
+            let Some(access) = first_non_empty(cred, &["access_token", "token"]) else {
+                return Err(format!("{}（{name}）缺少 access_token，未写入 cockpit 包", entry.label));
+            };
+            // 注意：MiniMax `/v1/api/user/info` 里 `userID` 与 `realUserID` 不是同一个值！
+            // CheckinBox 存的是 `userID`（account.id），而 Cockpit 刷新时会优先取 `realUserID`
+            // 并与 `account.uid` 比对，不一致会直接报错「MiniMax 返回的账号身份与当前账号不一致」。
+            // 因此：
+            // 1) 按完整 `MinimaxCodeAccount` 结构导出，用 `minimax_code_<hash(seed)>` 保证多号唯一不碰撞；
+            // 2) 仅当明确持有 `real_user_id` 时才写 `uid`，否则留空让 Cockpit 首次刷新自动回填真实 `realUserID`。
+            let seed = first_non_empty(cred, &["real_user_id", "uid", "user_id"])
+                .or_else(|| {
+                    let id = entry.id.trim();
+                    (!id.is_empty()).then_some(id)
+                })
+                .unwrap_or(access);
+            let account_id = format!("minimax_code_{}", hash_id(seed));
+            let created_at = if entry.created_at > 0 { entry.created_at } else { now };
+            let email = first_non_empty(cred, &["email"])
+                .or_else(|| {
+                    let label = entry.label.trim();
+                    (!label.is_empty()).then_some(label)
+                })
+                .unwrap_or("");
+            let mut row = json!({
+                "id": account_id,
+                "email": email,
+                "access_token": access,
+                "token_type": "Bearer",
+                "region": "cn",
+                "status": "normal",
+                "created_at": created_at,
+                "last_used": now,
+            });
+            if let Some(real_uid) = first_non_empty(cred, &["real_user_id"]) {
+                row["uid"] = json!(real_uid);
+            }
+            if let Some(rt) = first_non_empty(cred, &["refresh_token"]) {
+                row["refresh_token"] = json!(rt);
+            }
+            if !entry.label.trim().is_empty() {
+                row["nickname"] = json!(entry.label.trim());
+            }
+            let expires_ms = credential_expires_at_ms(cred);
+            if expires_ms > 0 {
+                // Cockpit MinimaxCodeAccount::expires_at 为毫秒（写客户端时直接填 expiresAtMs）
+                row["expires_at"] = json!(expires_ms);
+            }
+            Ok(row)
+        }
+        "qoder" => {
+            let Some(access) = first_non_empty(cred, &["access_token", "token"]) else {
+                return Err(format!("{}（{name}）缺少 access_token，未写入 cockpit 包", entry.label));
+            };
+            let Some(uid) = first_non_empty(cred, &["user_id", "uid"]) else {
+                return Err(format!("{}（{name}）缺少 user_id，无法导入 Cockpit Qoder CN，已跳过", entry.label));
+            };
+            let email = first_non_empty(cred, &["email"]).unwrap_or("");
+            let mut info = Map::new();
+            info.insert("id".into(), json!(uid));
+            info.insert("token".into(), json!(access));
+            info.insert("login_source".into(), json!("qoder_cn"));
+            if !entry.label.trim().is_empty() {
+                info.insert("name".into(), json!(entry.label.trim()));
+            }
+            if !email.is_empty() {
+                info.insert("email".into(), json!(email));
+            }
+            if let Some(rt) = first_non_empty(cred, &["refresh_token"]) {
+                info.insert("refreshToken".into(), json!(rt));
+            }
+            let expires_ms = credential_expires_at_ms(cred);
+            if expires_ms > 0 {
+                info.insert("expireTime".into(), json!(expires_ms.to_string()));
+            }
+            if let Some(rt_exp) = parse_ts_ms(&cred["refresh_expires_at"]) {
+                info.insert("refreshTokenExpireTime".into(), json!(rt_exp.to_string()));
+            }
+            let mut row = json!({
+                "email": email,
+                "user_id": uid,
+                "auth_user_info_raw": Value::Object(info),
+            });
+            if !entry.label.trim().is_empty() {
+                row["display_name"] = json!(entry.label.trim());
+            }
+            Ok(row)
+        }
+        "zcode" => {
+            let jwt = first_non_empty(cred, &["jwt", "token"]);
+            let access = first_non_empty(cred, &["access_token"]);
+            let oauth_provider = first_non_empty(cred, &["oauth_provider"]).and_then(|p| {
+                match p.to_ascii_lowercase().as_str() {
+                    "zai" | "zai_cn" => Some("zai"),
+                    "bigmodel" => Some("bigmodel"),
+                    _ => None,
+                }
+            });
+            let (Some(jwt), Some(access), Some(oauth_provider)) = (jwt, access, oauth_provider) else {
+                return Err(format!(
+                    "{}（{name}）缺少 Cockpit 所需的 OAuth 令牌（oauth_provider / access_token），未写入 cockpit 包；请在本机重新「导入本机登录态」后再导出",
+                    entry.label
+                ));
+            };
+            let uid = first_non_empty(cred, &["user_id", "uid"]).or_else(|| {
+                let id = entry.id.trim();
+                (!id.is_empty()).then_some(id)
+            });
+            let created_at = if entry.created_at > 0 { entry.created_at } else { now };
+            // Cockpit zcode_account::parse_import_accounts 直接按 ZcodeAccount 反序列化，
+            // 必填字段：id、provider(zai|bigmodel)、email、access_token、zcode_jwt_token、created_at、last_used。
+            let mut row = json!({
+                "id": "",
+                "auth_mode": "oauth",
+                "provider": oauth_provider,
+                "email": first_non_empty(cred, &["email"]).unwrap_or(""),
+                "access_token": access,
+                "zcode_jwt_token": jwt,
+                "created_at": created_at,
+                "last_used": now,
+            });
+            if let Some(uid) = uid {
+                row["user_id"] = json!(uid);
+            }
+            if !entry.label.trim().is_empty() {
+                row["display_name"] = json!(entry.label.trim());
+            }
+            if let Some(rt) = first_non_empty(cred, &["refresh_token"]) {
+                row["refresh_token"] = json!(rt);
+            }
+            let expires_ms = credential_expires_at_ms(cred);
+            if expires_ms > 0 {
+                row["expires_at"] = json!(expires_ms);
+            }
+            Ok(row)
+        }
+        _ => Err(unsupported_cockpit_reason(entry)),
+    }
+}
+
+/// 账号池 id 规则（与 `qoder`/`trae` 等 hash 类 provider 同源：`sha256(uid)[..16]`）。
 pub fn hash_id(uid: &str) -> String {
     use sha2::{Digest, Sha256};
     let hex = format!("{:x}", Sha256::digest(uid.as_bytes()));
@@ -464,54 +761,257 @@ pub fn hash_id(uid: &str) -> String {
 }
 
 /// cockpit 单平台数组里的一行 → 我们的一条账号。
-fn transfer_from_cockpit(provider: &str, row: &Value, index: usize) -> TransferAccount {
-    let text = |keys: &[&str]| -> String {
-        keys.iter()
-            .find_map(|key| row.get(*key).and_then(Value::as_str))
-            .unwrap_or("")
-            .trim()
-            .to_string()
-    };
-    let uid = text(&["uid", "user_id", "userId", "id"]);
-    let label = {
-        let nickname = text(&["nickname", "name", "screen_name"]);
-        if nickname.is_empty() {
-            if uid.is_empty() {
-                format!("{} 账号 {}", provider, index + 1)
-            } else {
-                format!("{}…", uid.chars().take(8).collect::<String>())
-            }
-        } else {
-            nickname
-        }
-    };
+fn transfer_from_cockpit(
+    provider: &str,
+    source_platform: &str,
+    row: &Value,
+    index: usize,
+) -> TransferAccount {
     let mut credential = Map::new();
-    for key in ["access_token", "refresh_token", "token", "uid", "user_id", "email"] {
-        if let Some(value) = row.get(key).filter(|v| v.is_string() && v.as_str() != Some("")) {
-            credential.insert(key.to_string(), value.clone());
+    let mut portable = provider != "trae";
+    let mut note: Option<String> = (!portable)
+        .then(|| "Trae 令牌按设备绑定，换机器需重新授权".to_string());
+
+    let (uid, label) = match provider {
+        "qoder" => {
+            let info = row
+                .get("auth_user_info_raw")
+                .or_else(|| row.get("userInfo"))
+                .filter(|v| v.is_object());
+            let access = info
+                .and_then(|v| {
+                    first_non_empty(v, &["token", "securityOauthToken", "accessToken", "access_token"])
+                })
+                .or_else(|| first_non_empty(row, &["access_token", "accessToken", "token"]));
+            let refresh = info
+                .and_then(|v| first_non_empty(v, &["refreshToken", "refresh_token"]))
+                .or_else(|| first_non_empty(row, &["refresh_token", "refreshToken"]));
+            let uid = first_non_empty(row, &["user_id", "uid"])
+                .or_else(|| info.and_then(|v| first_non_empty(v, &["id", "user_id", "userId", "uid"])))
+                .unwrap_or("")
+                .to_string();
+            let email = first_non_empty(row, &["email"])
+                .filter(|e| *e != "unknown@qoder.local")
+                .or_else(|| info.and_then(|v| first_non_empty(v, &["email", "mail"])));
+            let label = first_non_empty(row, &["display_name", "nickname", "name"])
+                .or_else(|| {
+                    info.and_then(|v| first_non_empty(v, &["name", "nickname", "displayName", "username"]))
+                })
+                .or(email)
+                .unwrap_or("")
+                .to_string();
+            if let Some(at) = access {
+                credential.insert("access_token".into(), json!(at));
+            }
+            if let Some(rt) = refresh {
+                credential.insert("refresh_token".into(), json!(rt));
+            }
+            if !uid.is_empty() {
+                credential.insert("user_id".into(), json!(uid));
+            }
+            if let Some(email) = email {
+                credential.insert("email".into(), json!(email));
+            }
+            if let Some(exp) = info
+                .and_then(|v| parse_ts_ms(&v["expireTime"]))
+                .or_else(|| parse_ts_ms(&row["expires_at"]))
+                .or_else(|| parse_ts_ms(&row["expiresAt"]))
+            {
+                credential.insert("expires_at".into(), json!(exp));
+            }
+            if let Some(rt_exp) = info
+                .and_then(|v| parse_ts_ms(&v["refreshTokenExpireTime"]))
+                .or_else(|| parse_ts_ms(&row["refresh_expires_at"]))
+                .or_else(|| parse_ts_ms(&row["refreshTokenExpiresAt"]))
+            {
+                credential.insert("refresh_expires_at".into(), json!(rt_exp));
+            }
+            credential.insert("region".into(), json!("cn"));
+            let login_source = info.and_then(|v| first_non_empty(v, &["login_source"]));
+            if source_platform == "qoder"
+                && !matches!(login_source, Some("qoder_cn") | Some("qodercn"))
+            {
+                note = Some("来自 Cockpit qoder（国际版），CheckinBox 仅支持 Qoder CN，导入后可能不可用".into());
+            }
+            (uid, label)
         }
-    }
-    if let Some(sec) = row.get("expires_at").and_then(Value::as_i64).filter(|v| *v > 0) {
-        credential.insert("expires_at_ms".into(), json!(sec * 1000));
-    }
-    let portable = provider != "trae";
-    let id = if provider == "workbuddy" && !uid.is_empty() {
-        uid.clone()
-    } else if !uid.is_empty() {
-        crate::core::transfer::hash_id(&uid)
-    } else {
-        crate::core::transfer::hash_id(&format!("{provider}:{index}:{}", text(&["access_token"])))
+        "zcode" => {
+            let auth_mode = first_non_empty(row, &["auth_mode"]).unwrap_or("oauth");
+            let uid = first_non_empty(row, &["user_id", "userId", "uid"])
+                .unwrap_or("")
+                .to_string();
+            let email = first_non_empty(row, &["email"]).filter(|e| *e != "unknown@zcode.local");
+            let label = first_non_empty(row, &["display_name", "nickname", "name"])
+                .or(email)
+                .unwrap_or("")
+                .to_string();
+            if let Some(jwt) = first_non_empty(row, &["zcode_jwt_token", "jwt", "zcodejwttoken"]) {
+                credential.insert("jwt".into(), json!(jwt));
+            }
+            if let Some(at) = first_non_empty(row, &["access_token", "accessToken"]) {
+                credential.insert("access_token".into(), json!(at));
+            }
+            if let Some(rt) = first_non_empty(row, &["refresh_token", "refreshToken"]) {
+                credential.insert("refresh_token".into(), json!(rt));
+            }
+            if let Some(p) = first_non_empty(row, &["provider", "oauth_provider"]) {
+                credential.insert("oauth_provider".into(), json!(p));
+            }
+            if !uid.is_empty() {
+                credential.insert("user_id".into(), json!(uid));
+            }
+            if let Some(email) = email {
+                credential.insert("email".into(), json!(email));
+            }
+            if let Some(exp) = parse_ts_ms(&row["expires_at"]).or_else(|| parse_ts_ms(&row["expiresAt"])) {
+                credential.insert("expires_at_ms".into(), json!(exp));
+            }
+            if auth_mode.eq_ignore_ascii_case("api_key") || !credential.contains_key("jwt") {
+                portable = false;
+                note = Some("该 ZCode 账号不含 zcode_jwt_token（如 API Key 模式），无法在 CheckinBox 中查询余额".into());
+            }
+            (uid, label)
+        }
+        "workbuddy" => {
+            let uid = first_non_empty(row, &["uid", "user_id", "userId"])
+                .unwrap_or("")
+                .to_string();
+            let email = first_non_empty(row, &["email"]);
+            let label = first_non_empty(row, &["nickname", "name", "display_name"])
+                .or(email)
+                .unwrap_or("")
+                .to_string();
+            if let Some(at) = first_non_empty(row, &["access_token", "accessToken", "token"]) {
+                credential.insert("access_token".into(), json!(at));
+            }
+            if let Some(rt) = first_non_empty(row, &["refresh_token", "refreshToken"]) {
+                credential.insert("refresh_token".into(), json!(rt));
+            }
+            if !uid.is_empty() {
+                credential.insert("uid".into(), json!(uid));
+            }
+            if let Some(email) = email {
+                credential.insert("email".into(), json!(email));
+            }
+            if let Some(domain) = first_non_empty(row, &["domain"]) {
+                credential.insert("domain".into(), json!(domain));
+            }
+            if let Some(ent) = first_non_empty(row, &["enterprise_id", "enterpriseId"]) {
+                credential.insert("enterprise_id".into(), json!(ent));
+            }
+            if let Some(exp) = parse_ts_ms(&row["expires_at"]).or_else(|| parse_ts_ms(&row["expiresAt"])) {
+                // providers/workbuddy.rs 读 `expires_at`（毫秒）
+                credential.insert("expires_at".into(), json!(exp));
+            }
+            (uid, label)
+        }
+        "minimax" => {
+            let real_uid = first_non_empty(row, &["uid", "user_id", "userId"]);
+            let uid = real_uid
+                .or_else(|| first_non_empty(row, &["id"]))
+                .unwrap_or("")
+                .to_string();
+            let email = first_non_empty(row, &["email"]);
+            let label = first_non_empty(row, &["nickname", "name", "display_name"])
+                .or(email)
+                .unwrap_or("")
+                .to_string();
+            if let Some(at) = first_non_empty(row, &["access_token", "accessToken", "token"]) {
+                credential.insert("access_token".into(), json!(at));
+            }
+            if let Some(rt) = first_non_empty(row, &["refresh_token", "refreshToken"]) {
+                credential.insert("refresh_token".into(), json!(rt));
+            }
+            if let Some(real_uid) = real_uid {
+                credential.insert("real_user_id".into(), json!(real_uid));
+            }
+            if !uid.is_empty() {
+                credential.insert("uid".into(), json!(uid));
+                credential.insert("user_id".into(), json!(uid));
+            }
+            if let Some(email) = email {
+                credential.insert("email".into(), json!(email));
+            }
+            if let Some(exp) = parse_ts_ms(&row["expires_at"])
+                .or_else(|| parse_ts_ms(&row["expiresAt"]))
+                .or_else(|| parse_ts_ms(&row["expiresAtMs"]))
+            {
+                credential.insert("expires_at_ms".into(), json!(exp));
+            }
+            (uid, label)
+        }
+        _ => {
+            // trae 或裸数组指定其他平台
+            let uid = first_non_empty(row, &["uid", "user_id", "userId", "ide_user_id", "id"])
+                .unwrap_or("")
+                .to_string();
+            let label = first_non_empty(row, &["nickname", "display_name", "name", "screen_name", "email"])
+                .unwrap_or("")
+                .to_string();
+            for key in ["access_token", "refresh_token", "token", "uid", "user_id", "email"] {
+                if let Some(v) = first_non_empty(row, &[key]) {
+                    credential.insert(key.to_string(), json!(v));
+                }
+            }
+            if provider == "trae" && !uid.is_empty() {
+                credential.insert("ide_user_id".into(), json!(uid));
+            }
+            if let Some(exp) = parse_ts_ms(&row["expires_at"]).or_else(|| parse_ts_ms(&row["expiresAt"])) {
+                credential.insert("expires_at_ms".into(), json!(exp));
+            }
+            (uid, label)
+        }
     };
-    TransferAccount {
-        id,
+
+    let final_label = if !label.is_empty() {
+        label
+    } else if !uid.is_empty() {
+        format!("{}…", uid.chars().take(8).collect::<String>())
+    } else {
+        format!("{} 账号 {}", provider_display_label(provider), index + 1)
+    };
+
+    let mut entry = TransferAccount {
+        id: String::new(),
         provider: provider.to_string(),
-        label,
+        label: final_label,
         origin: "cockpit-tools 导入".to_string(),
         created_at: chrono::Utc::now().timestamp(),
         portable,
         requires_reauth: !portable,
         credential: Value::Object(credential),
-        note: (!portable).then(|| "Trae 令牌按设备绑定，换机器需重新授权".to_string()),
+        note,
+    };
+    entry.id = derive_account_id(&entry);
+    entry
+}
+
+/// 解析任意支持的格式（支持显式指定 `platform` 用于 cockpit 单平台裸数组/单对象导出）。
+pub fn parse_bundle_with_platform(
+    text: &str,
+    passphrase: Option<&str>,
+    platform: Option<&str>,
+) -> Result<ParsedBundle> {
+    let explicit_platform = platform.map(str::trim).filter(|p| !p.is_empty());
+    match parse_bundle(text, passphrase) {
+        Ok(parsed) => {
+            if parsed.format == "raw" {
+                if let Some(provider) = explicit_platform {
+                    return parse_raw_array(text, provider);
+                }
+            }
+            Ok(parsed)
+        }
+        Err(err) => {
+            if let Some(provider) = explicit_platform {
+                if let Ok(root) = serde_json::from_str::<Value>(text) {
+                    if root.is_object() && root.get("schema").is_none() {
+                        return parse_raw_array(text, provider);
+                    }
+                }
+            }
+            Err(err)
+        }
     }
 }
 
@@ -525,6 +1025,9 @@ pub fn parse_bundle(text: &str, passphrase: Option<&str>) -> Result<ParsedBundle
     if schema == COCKPIT_SCHEMA {
         return Ok(parse_cockpit(&root));
     }
+    if schema == COCKPIT_DATA_SCHEMA {
+        return parse_cockpit_data_transfer(&root);
+    }
     if root.is_array() {
         // cockpit 单平台导出的裸数组：平台需要调用方指定
         return Ok(ParsedBundle {
@@ -533,12 +1036,24 @@ pub fn parse_bundle(text: &str, passphrase: Option<&str>) -> Result<ParsedBundle
             exported_at: None,
             accounts: Vec::new(),
             warnings: vec![format!(
-                "这是一个包含 {} 条的裸数组（单平台导出），导入时需要指定平台",
+                "这是一个包含 {} 条的裸数组（单平台导出），请在「平台」下拉中指定对应平台后再解析",
                 root.as_array().map(Vec::len).unwrap_or(0)
             )],
         });
     }
     bail!("认不出这个文件的格式（既不是 CheckinBox 也不是 cockpit-tools 的账号包）")
+}
+
+/// 解析 cockpit-tools 新版默认备份格式 `cockpit-tools.data-transfer`（账号包嵌在 `accounts` 字段内）。
+fn parse_cockpit_data_transfer(root: &Value) -> Result<ParsedBundle> {
+    let Some(accounts_bundle) = root.get("accounts").filter(|v| v.is_object()) else {
+        bail!("这个 cockpit-tools 备份文件只包含配置、没有账号段（accounts）");
+    };
+    let mut parsed = parse_cockpit(accounts_bundle);
+    if parsed.exported_at.is_none() {
+        parsed.exported_at = root["exported_at"].as_str().map(str::to_string);
+    }
+    Ok(parsed)
 }
 
 fn parse_native(root: &Value, passphrase: Option<&str>) -> Result<ParsedBundle> {
@@ -549,7 +1064,7 @@ fn parse_native(root: &Value, passphrase: Option<&str>) -> Result<ParsedBundle> 
     let exported_at = root["exportedAt"].as_str().map(str::to_string);
     let encrypted = root["encrypted"].as_bool().unwrap_or(false);
     let value = if encrypted {
-        let Some(pass) = passphrase.filter(|p| !p.is_empty()) else {
+        let Some(pass) = passphrase.map(str::trim).filter(|p| !p.is_empty()) else {
             bail!("这个文件已加密，需要输入导出时设置的密码");
         };
         use aes_gcm::aead::{Aead, KeyInit, Payload};
@@ -604,16 +1119,37 @@ fn parse_cockpit(root: &Value) -> ParsedBundle {
     let exported_at = root["exported_at"].as_str().map(str::to_string);
     if let Some(platforms) = root["platforms"].as_object() {
         for (platform, payload) in platforms {
+            let rows: Vec<Value> = if let Some(arr) = payload.as_array() {
+                arr.clone()
+            } else if let Some(arr) = payload
+                .get("exported_data")
+                .or_else(|| payload.get("data"))
+                .or_else(|| payload.get("accounts"))
+                .and_then(Value::as_array)
+            {
+                arr.clone()
+            } else if let Some(obj) = payload.get("exported_data").filter(|v| v.is_object()) {
+                vec![obj.clone()]
+            } else {
+                Vec::new()
+            };
             let Some(provider) = provider_from_cockpit(platform) else {
-                let count = payload["account_count"].as_u64().unwrap_or(0);
+                let count = payload["account_count"]
+                    .as_u64()
+                    .unwrap_or(rows.len() as u64);
                 if count > 0 {
                     warnings.push(format!("跳过不支持的平台：{platform}（{count} 条）"));
                 }
                 continue;
             };
-            let rows = payload["exported_data"].as_array().cloned().unwrap_or_default();
             for (index, row) in rows.iter().enumerate() {
-                accounts.push(transfer_from_cockpit(provider, row, index));
+                let entry = transfer_from_cockpit(provider, platform, row, index);
+                if let Some(note) = &entry.note {
+                    if !entry.requires_reauth {
+                        warnings.push(format!("{}：{note}", entry.label));
+                    }
+                }
+                accounts.push(entry);
             }
         }
     }
@@ -626,19 +1162,41 @@ fn parse_cockpit(root: &Value) -> ParsedBundle {
     }
 }
 
-/// 顶层裸数组按指定平台解析（cockpit 单平台导出）。
+/// 顶层裸数组 / 单平台导出对象按指定平台解析（cockpit 单平台导出）。
 pub fn parse_raw_array(text: &str, provider: &str) -> Result<ParsedBundle> {
-    let rows: Vec<Value> = serde_json::from_str(text).map_err(|e| anyhow!("不是合法的 JSON 数组：{e}"))?;
+    let root: Value = serde_json::from_str(text).map_err(|e| anyhow!("不是合法的 JSON：{e}"))?;
+    let rows: Vec<Value> = match root {
+        Value::Array(items) => items,
+        Value::Object(mut map) => {
+            if let Some(Value::Array(items)) = map.remove("accounts").or_else(|| map.remove("items")) {
+                items
+            } else {
+                vec![Value::Object(map)]
+            }
+        }
+        _ => bail!("单平台导出文件必须是 JSON 数组或对象"),
+    };
+    let source_platform = cockpit_platform_id(provider).unwrap_or(provider);
+    let mut warnings = Vec::new();
+    let accounts: Vec<TransferAccount> = rows
+        .iter()
+        .enumerate()
+        .map(|(index, row)| {
+            let entry = transfer_from_cockpit(provider, source_platform, row, index);
+            if let Some(note) = &entry.note {
+                if !entry.requires_reauth {
+                    warnings.push(format!("{}：{note}", entry.label));
+                }
+            }
+            entry
+        })
+        .collect();
     Ok(ParsedBundle {
         format: "raw".into(),
         encrypted: false,
         exported_at: None,
-        accounts: rows
-            .iter()
-            .enumerate()
-            .map(|(index, row)| transfer_from_cockpit(provider, row, index))
-            .collect(),
-        warnings: Vec::new(),
+        accounts,
+        warnings,
     })
 }
 
@@ -727,13 +1285,326 @@ mod tests {
         let (bundle, warnings) = build_cockpit(&sample());
         assert_eq!(bundle["schema"], COCKPIT_SCHEMA);
         // Trae 没有令牌（设备绑定），不会进 cockpit 包，但必须给出说明
-        assert!(warnings.iter().any(|w| w.contains("trae")));
+        assert!(warnings.iter().any(|w| w.contains("Trae")));
+        let wb_row = &bundle["platforms"]["workbuddy"]["exported_data"][0];
+        assert_eq!(wb_row["expires_at"], 1_800_000_000_000i64, "WorkBuddy expires_at 必须保持毫秒");
+        assert!(wb_row.get("created_at").is_none(), "应交由 Cockpit payload_from_import_value 生成规范 id");
         let text = serde_json::to_string(&bundle).unwrap();
         let parsed = parse_bundle(&text, None).unwrap();
         assert_eq!(parsed.format, "cockpit");
         let providers: Vec<&str> = parsed.accounts.iter().map(|a| a.provider.as_str()).collect();
         assert_eq!(providers, vec!["workbuddy"]);
+        assert_eq!(parsed.accounts[0].id, "ea3f2957");
         assert_eq!(parsed.accounts[0].credential["refresh_token"], "rt-1");
+        assert_eq!(parsed.accounts[0].credential["expires_at"], 1_800_000_000_000i64);
+    }
+
+    #[test]
+    fn cockpit双向契约_全平台校验() {
+        let entries = vec![
+            TransferAccount {
+                id: "wb-uid-1".into(),
+                provider: "workbuddy".into(),
+                label: "WB用户".into(),
+                origin: "浏览器授权".into(),
+                created_at: 100,
+                portable: true,
+                requires_reauth: false,
+                credential: json!({
+                    "uid": "wb-uid-1",
+                    "access_token": "wb-at",
+                    "refresh_token": "wb-rt",
+                    "expires_at": 1_800_000_000_000i64,
+                    "domain": "www.workbuddy.cn",
+                    "enterprise_id": "ent-1",
+                    "email": "wb@example.com",
+                }),
+                note: None,
+            },
+            // MiniMax 真实池里 userID 仅在 account.id，不在 cred["uid"]
+            TransferAccount {
+                id: "mm-uid-1".into(),
+                provider: "minimax".into(),
+                label: "MM账号1".into(),
+                origin: "浏览器授权".into(),
+                created_at: 101,
+                portable: true,
+                requires_reauth: false,
+                credential: json!({
+                    "access_token": "mm-at-1",
+                    "refresh_token": "mm-rt-1",
+                    "expires_at_ms": 1_800_000_001_000i64,
+                }),
+                note: None,
+            },
+            TransferAccount {
+                id: "mm-uid-2".into(),
+                provider: "minimax".into(),
+                label: "MM账号2".into(),
+                origin: "浏览器授权".into(),
+                created_at: 102,
+                portable: true,
+                requires_reauth: false,
+                credential: json!({
+                    "access_token": "mm-at-2",
+                    "refresh_token": "mm-rt-2",
+                    "expires_at_ms": 1_800_000_002_000i64,
+                }),
+                note: None,
+            },
+            TransferAccount {
+                id: hash_id("qoder-uid-1"),
+                provider: "qoder".into(),
+                label: "Qoder用户".into(),
+                origin: "设备授权登录".into(),
+                created_at: 103,
+                portable: true,
+                requires_reauth: false,
+                credential: json!({
+                    "user_id": "qoder-uid-1",
+                    "access_token": "dt-1",
+                    "refresh_token": "drt-1",
+                    "expires_at": 1_800_000_003_000i64,
+                    "refresh_expires_at": 1_810_000_000_000i64,
+                    "region": "cn",
+                }),
+                note: None,
+            },
+            TransferAccount {
+                id: "zcode-uid-full".into(),
+                provider: "zcode".into(),
+                label: "ZCode完整".into(),
+                origin: "本机 ZCode 登录态".into(),
+                created_at: 104,
+                portable: true,
+                requires_reauth: false,
+                credential: json!({
+                    "user_id": "zcode-uid-full",
+                    "jwt": "zc.jwt.token",
+                    "oauth_provider": "bigmodel",
+                    "access_token": "zc-oauth-at",
+                    "refresh_token": "zc-oauth-rt",
+                    "email": "zc@example.com",
+                }),
+                note: None,
+            },
+            // 旧版 ZCode 仅含 jwt，缺少 OAuth 令牌：必须跳过并提示，不得写出坏条目
+            TransferAccount {
+                id: "zcode-uid-old".into(),
+                provider: "zcode".into(),
+                label: "ZCode旧号".into(),
+                origin: "本机 ZCode 登录态".into(),
+                created_at: 105,
+                portable: true,
+                requires_reauth: false,
+                credential: json!({ "user_id": "zcode-uid-old", "jwt": "old.jwt.token" }),
+                note: None,
+            },
+            // Cockpit 无对应平台
+            TransferAccount {
+                id: "ca-1".into(),
+                provider: "codearts".into(),
+                label: "码道号".into(),
+                origin: "浏览器授权".into(),
+                created_at: 106,
+                portable: true,
+                requires_reauth: false,
+                credential: json!({ "user_id": "ca-1", "refresh_token": "ca-rt" }),
+                note: None,
+            },
+        ];
+
+        let (bundle, warnings) = build_cockpit(&entries);
+        assert_eq!(bundle["summary"]["platform_count"], 4);
+        assert_eq!(bundle["summary"]["account_count"], 5);
+        assert!(bundle["platforms"].get("qoder").is_none(), "Qoder CN 必须写到 qoder_cn，不能写到国际版 qoder");
+
+        // 1) WorkBuddy
+        let wb = &bundle["platforms"]["workbuddy"]["exported_data"][0];
+        assert_eq!(wb["uid"], "wb-uid-1");
+        assert_eq!(wb["domain"], "www.workbuddy.cn");
+        assert_eq!(wb["enterprise_id"], "ent-1");
+        assert_eq!(wb["expires_at"], 1_800_000_000_000i64);
+
+        // 2) MiniMax 多号不碰撞 + 不写错误的 userID 到 uid（避免与 Cockpit realUserID 冲突）+ 毫秒时间戳
+        let mm = bundle["platforms"]["minimaxcode"]["exported_data"].as_array().unwrap();
+        assert_eq!(mm.len(), 2);
+        assert_eq!(mm[0]["id"], format!("minimax_code_{}", hash_id("mm-uid-1")));
+        assert_eq!(mm[1]["id"], format!("minimax_code_{}", hash_id("mm-uid-2")));
+        assert_ne!(mm[0]["id"], mm[1]["id"]);
+        assert!(mm[0].get("uid").is_none(), "未持有 real_user_id 时不应写 uid，避免 Cockpit 刷新报身份不一致");
+        assert_eq!(mm[0]["region"], "cn");
+        assert!(mm[0]["created_at"].as_i64().unwrap() > 0);
+        assert!(mm[0]["last_used"].as_i64().unwrap() > 0);
+        assert_eq!(mm[0]["expires_at"], 1_800_000_001_000i64);
+
+        // 3) Qoder CN：对齐 Cockpit qoder_cn_account::import_json
+        let qc = &bundle["platforms"]["qoder_cn"]["exported_data"][0];
+        let info = &qc["auth_user_info_raw"];
+        assert_eq!(info["id"], "qoder-uid-1");
+        assert_eq!(info["token"], "dt-1");
+        assert_eq!(info["refreshToken"], "drt-1");
+        assert_eq!(info["expireTime"], "1800000003000");
+        assert_eq!(info["refreshTokenExpireTime"], "1810000000000");
+        assert_eq!(info["login_source"], "qoder_cn");
+
+        // 4) ZCode：对齐 Cockpit struct ZcodeAccount
+        let zc_arr = bundle["platforms"]["zcode"]["exported_data"].as_array().unwrap();
+        assert_eq!(zc_arr.len(), 1, "缺 OAuth 令牌的旧 ZCode 不应写入");
+        let zc = &zc_arr[0];
+        assert_eq!(zc["provider"], "bigmodel");
+        assert_eq!(zc["auth_mode"], "oauth");
+        assert_eq!(zc["access_token"], "zc-oauth-at");
+        assert_eq!(zc["zcode_jwt_token"], "zc.jwt.token");
+        assert_eq!(zc["created_at"], 104);
+        assert!(zc["last_used"].as_i64().unwrap() > 0);
+
+        // 5) 警告清晰说明跳过原因
+        assert!(warnings.iter().any(|w| w.contains("ZCode旧号") && w.contains("OAuth")));
+        assert!(warnings.iter().any(|w| w.contains("码道号") && w.contains("不在 Cockpit Tools 支持范围内")));
+
+        // 6) 反向导入往返：所有 5 条均能还原为 CheckinBox 可用凭据和正确 id
+        let parsed = parse_bundle(&serde_json::to_string(&bundle).unwrap(), None).unwrap();
+        assert_eq!(parsed.accounts.len(), 5);
+        let back_wb = parsed.accounts.iter().find(|a| a.provider == "workbuddy").unwrap();
+        assert_eq!(back_wb.id, "wb-uid-1");
+        assert_eq!(back_wb.credential["domain"], "www.workbuddy.cn");
+        assert_eq!(back_wb.credential["enterprise_id"], "ent-1");
+        assert_eq!(back_wb.credential["expires_at"], 1_800_000_000_000i64);
+
+        let back_mm1 = parsed
+            .accounts
+            .iter()
+            .find(|a| a.provider == "minimax" && a.credential["access_token"] == "mm-at-1")
+            .unwrap();
+        assert_eq!(back_mm1.id, format!("minimax_code_{}", hash_id("mm-uid-1")));
+        assert_eq!(back_mm1.credential["expires_at_ms"], 1_800_000_001_000i64);
+
+        let back_qc = parsed.accounts.iter().find(|a| a.provider == "qoder").unwrap();
+        assert_eq!(back_qc.id, hash_id("qoder-uid-1"));
+        assert_eq!(back_qc.credential["access_token"], "dt-1");
+        assert_eq!(back_qc.credential["refresh_token"], "drt-1");
+        assert_eq!(back_qc.credential["expires_at"], 1_800_000_003_000i64);
+        assert_eq!(back_qc.credential["refresh_expires_at"], 1_810_000_000_000i64);
+
+        let back_zc = parsed.accounts.iter().find(|a| a.provider == "zcode").unwrap();
+        assert_eq!(back_zc.id, "zcode-uid-full");
+        assert_eq!(back_zc.credential["jwt"], "zc.jwt.token");
+        assert_eq!(back_zc.credential["oauth_provider"], "bigmodel");
+        assert_eq!(back_zc.credential["access_token"], "zc-oauth-at");
+    }
+
+    #[test]
+    fn cockpit新版data_transfer与单平台裸数组都能导入() {
+        let data_transfer = json!({
+            "schema": COCKPIT_DATA_SCHEMA,
+            "version": 1,
+            "exported_at": "2026-12-05T10:00:00Z",
+            "sections": { "accounts": true, "config": true },
+            "accounts": {
+                "schema": COCKPIT_SCHEMA,
+                "version": 1,
+                "exported_at": "2026-12-05T10:00:00Z",
+                "platforms": {
+                    "qoder_cn": {
+                        "account_count": 1,
+                        "exported_data": [{
+                            "id": "qoder_scoped_abc",
+                            "email": "q@example.com",
+                            "user_id": "uid-q1",
+                            "display_name": "QUser",
+                            "auth_user_info_raw": {
+                                "id": "uid-q1",
+                                "token": "dt-abc",
+                                "refreshToken": "drt-abc",
+                                "expireTime": "1800000000000",
+                                "login_source": "qoder_cn"
+                            }
+                        }]
+                    },
+                    "zcode": {
+                        "account_count": 1,
+                        "exported_data": [{
+                            "id": "zcode_apikey_1",
+                            "auth_mode": "api_key",
+                            "provider": "zai",
+                            "email": "api@zcode.local",
+                            "api_key": "sk-xxx",
+                            "access_token": "",
+                            "zcode_jwt_token": "",
+                            "created_at": 1,
+                            "last_used": 1
+                        }]
+                    }
+                }
+            }
+        });
+        let parsed = parse_bundle(&serde_json::to_string(&data_transfer).unwrap(), None).unwrap();
+        assert_eq!(parsed.format, "cockpit");
+        assert_eq!(parsed.accounts.len(), 2);
+        let q = parsed.accounts.iter().find(|a| a.provider == "qoder").unwrap();
+        assert_eq!(q.credential["access_token"], "dt-abc");
+        let z = parsed.accounts.iter().find(|a| a.provider == "zcode").unwrap();
+        assert!(z.requires_reauth, "API Key 模式的 ZCode 缺 JWT 必须标为需重新授权");
+
+        // 单平台裸数组（曾经因 parse_bundle 返回 Ok 导致 parse_raw_array 成死代码）
+        let raw_arr = serde_json::to_string(&json!([{
+            "uid": "wb-raw-1",
+            "nickname": "RawWB",
+            "access_token": "at-raw",
+            "domain": "www.codebuddy.ai",
+            "expires_at": 1_800_000_000_000i64
+        }])).unwrap();
+        let no_platform = parse_bundle_with_platform(&raw_arr, None, None).unwrap();
+        assert_eq!(no_platform.format, "raw");
+        assert!(no_platform.accounts.is_empty());
+        let with_platform = parse_bundle_with_platform(&raw_arr, None, Some("workbuddy")).unwrap();
+        assert_eq!(with_platform.accounts.len(), 1);
+        assert_eq!(with_platform.accounts[0].id, "wb-raw-1");
+        assert_eq!(with_platform.accounts[0].credential["domain"], "www.codebuddy.ai");
+    }
+
+    #[test]
+    fn codearts与workbuddy原生导出保留完整续期和切号字段() {
+        let ca_cred = json!({
+            "source": "browser",
+            "user_id": "u-ca",
+            "user_name": "码道",
+            "domain_id": "dom-1",
+            "access_key": "ak-1",
+            "secret_key": "sk-1",
+            "security_token": "st-1",
+            "expires_at_ms": 1_800_000_000_000i64,
+            "refresh_token": "rt-1",
+            "client_id": "codearts",
+            "code_verifier": "ver-1",
+            "dpop_private_jwk": {"kty": "EC"},
+            "dpop_public_jwk": {"kty": "EC"}
+        });
+        let (exported, portable, reauth, _) = export_credential("codearts", &ca_cred);
+        assert!(portable && !reauth);
+        for key in [
+            "user_id", "user_name", "domain_id", "source", "access_key", "secret_key",
+            "security_token", "expires_at_ms", "refresh_token", "client_id", "code_verifier",
+            "dpop_private_jwk", "dpop_public_jwk",
+        ] {
+            assert!(!exported[key].is_null(), "CodeArts 导出缺失关键字段 {key}");
+        }
+        assert_eq!(credential_expires_at_ms(&exported), 1_800_000_000_000i64);
+
+        let wb_cred = json!({
+            "uid": "wb-1",
+            "access_token": "at",
+            "refresh_token": "rt",
+            "expires_at": 1_800_000_000_000i64,
+            "domain": "www.workbuddy.cn",
+            "enterprise_id": "ent-9",
+        });
+        let (wb_out, _, _, _) = export_credential("workbuddy", &wb_cred);
+        assert_eq!(wb_out["domain"], "www.workbuddy.cn");
+        assert_eq!(wb_out["enterprise_id"], "ent-9");
+        assert_eq!(wb_out["expires_at"], 1_800_000_000_000i64);
+        assert_eq!(credential_expires_at_ms(&wb_out), 1_800_000_000_000i64);
     }
 
     #[test]

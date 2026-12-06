@@ -18,7 +18,8 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use crate::core::provider::{
-    Account, CheckinDay, CheckinStatus, ClaimOutcome, ClaimState, CreditItem, Provider, Quota,
+    Account, CheckinDay, CheckinStatus, ClaimOutcome, ClaimState, CreditGroup, CreditItem,
+    Provider, Quota, CREDIT_KIND_ADDON, CREDIT_KIND_BENEFIT,
 };
 use crate::core::launcher::ClientProcessState;
 use crate::core::tz;
@@ -876,66 +877,10 @@ impl Provider for MiniMaxProvider {
             page += 1;
         }
 
-        // credit_type: 1 = 购买, 2 = 签到赠送
-        let type_name = |t: i64| -> &'static str {
-            match t {
-                1 => "purchased",
-                _ => "free",
-            }
-        };
-        let amount = |v: &Value| -> f64 {
-            let n = v
-                .as_str()
-                .and_then(|s| s.replace(',', "").trim().parse::<f64>().ok())
-                .or_else(|| v.as_f64())
-                .unwrap_or(0.0);
-            // 上游会返回 "-0.00" 这种形式，归一成 0 避免界面显示 -0
-            if n == 0.0 {
-                0.0
-            } else {
-                n
-            }
-        };
-
-        let empty = Vec::new();
-        let details = body["details"].as_array().unwrap_or(&empty);
-
-        let mut items = Vec::new();
-        for d in details {
-            items.push(CreditItem {
-                credit_type: type_name(d["credit_type"].as_i64().unwrap_or(0)).to_string(),
-                granted: amount(&d["granted_amount"]),
-                consumed: amount(&d["consumed_amount"]),
-                remaining: amount(&d["remaining_amount"]),
-                granted_at_ms: d["granted_at_ms"].as_i64().unwrap_or(0),
-                expire_at_ms: d["expire_at_ms"].as_i64().unwrap_or(0),
-                package_name: String::new(),
-                refresh_at_ms: 0,
-            });
-        }
-
-        let total_granted: f64 = items.iter().map(|i| i.granted).sum();
-        let total_consumed: f64 = items.iter().map(|i| i.consumed).sum();
-        let total_remaining: f64 = items.iter().map(|i| i.remaining).sum();
-
-        let soonest = items.iter().map(|i| i.expire_at_ms).min().unwrap_or(0);
-        let message = if soonest > 0 && total_remaining > 0.0 {
-            let days = ((soonest - chrono::Utc::now().timestamp_millis()) / 86_400_000).max(0);
-            format!("剩余 {total_remaining:.0} 积分，最近一批 {days} 天后到期")
-        } else {
-            "当前无剩余积分".to_string()
-        };
-
-        Ok(Quota {
-            total_granted,
-            total_consumed,
-            total_remaining,
-            items,
-            message,
-            expiring_amount: 0.0,
-            refresh_at_ms: 0,
-            credit_groups: Vec::new(),
-        })
+        Ok(parse_quota_details(
+            &details,
+            chrono::Utc::now().timestamp_millis(),
+        ))
     }
 
     /// 用 refresh token 换新的 access token（让**不在客户端里**的账号也活着）。
@@ -1255,6 +1200,110 @@ pub fn migrate_device_key_ids(store: &mut crate::core::store::AccountStore) {
     }
 }
 
+/// 把合并后的全量 `credit/details` 解析成统一 `Quota`（含按「签到赠送 / 购买」聚合的 `credit_groups`）。
+fn parse_quota_details(details: &[Value], now_ms: i64) -> Quota {
+    // credit_type: 1 = 购买, 2 = 签到赠送
+    let type_name = |t: i64| -> &'static str {
+        match t {
+            1 => "purchased",
+            _ => "free",
+        }
+    };
+    let amount = |v: &Value| -> f64 {
+        let n = v
+            .as_str()
+            .and_then(|s| s.replace(',', "").trim().parse::<f64>().ok())
+            .or_else(|| v.as_f64())
+            .unwrap_or(0.0);
+        // 上游会返回 "-0.00" 这种形式，归一成 0 避免界面显示 -0
+        if n == 0.0 {
+            0.0
+        } else {
+            n
+        }
+    };
+
+    let mut items = Vec::new();
+    for d in details {
+        items.push(CreditItem {
+            credit_type: type_name(d["credit_type"].as_i64().unwrap_or(0)).to_string(),
+            granted: amount(&d["granted_amount"]),
+            consumed: amount(&d["consumed_amount"]),
+            remaining: amount(&d["remaining_amount"]),
+            granted_at_ms: d["granted_at_ms"].as_i64().unwrap_or(0),
+            expire_at_ms: d["expire_at_ms"].as_i64().unwrap_or(0),
+            package_name: String::new(),
+            refresh_at_ms: 0,
+        });
+    }
+
+    let total_granted: f64 = items.iter().map(|i| i.granted).sum();
+    let total_consumed: f64 = items.iter().map(|i| i.consumed).sum();
+    let total_remaining: f64 = items.iter().map(|i| i.remaining).sum();
+
+    let mut credit_groups = Vec::new();
+    for (item_type, kind, name) in [
+        ("free", CREDIT_KIND_BENEFIT, "签到赠送积分"),
+        ("purchased", CREDIT_KIND_ADDON, "购买积分"),
+    ] {
+        let mut g_total = 0.0;
+        let mut g_used = 0.0;
+        let mut g_remaining = 0.0;
+        let mut count = 0i64;
+        let mut earliest_expire = 0i64;
+        for item in items.iter().filter(|i| i.credit_type == item_type) {
+            g_total += item.granted;
+            g_used += item.consumed;
+            g_remaining += item.remaining;
+            count += 1;
+            if item.remaining > 0.0
+                && item.expire_at_ms > now_ms
+                && (earliest_expire == 0 || item.expire_at_ms < earliest_expire)
+            {
+                earliest_expire = item.expire_at_ms;
+            }
+        }
+        if count > 0 && (g_total > 0.0 || g_used > 0.0 || g_remaining > 0.0) {
+            credit_groups.push(CreditGroup {
+                kind: kind.to_string(),
+                name: name.to_string(),
+                total: g_total,
+                used: g_used,
+                remaining: g_remaining,
+                count,
+                time_ms: earliest_expire,
+                uses_expiry: earliest_expire > 0,
+            });
+        }
+    }
+
+    let soonest = items
+        .iter()
+        .filter(|i| i.remaining > 0.0 && i.expire_at_ms > 0)
+        .map(|i| i.expire_at_ms)
+        .min()
+        .unwrap_or(0);
+    let message = if soonest > 0 && total_remaining > 0.0 {
+        let days = ((soonest - now_ms) / 86_400_000).max(0);
+        format!("剩余 {total_remaining:.0} 积分，最近一批 {days} 天后到期")
+    } else if total_remaining > 0.0 {
+        format!("剩余 {total_remaining:.0} 积分")
+    } else {
+        "当前无剩余积分".to_string()
+    };
+
+    Quota {
+        total_granted,
+        total_consumed,
+        total_remaining,
+        items,
+        message,
+        expiring_amount: 0.0,
+        refresh_at_ms: 0,
+        credit_groups,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1316,6 +1365,50 @@ mod tests {
         assert!((g - 17000.0).abs() < 0.01, "全量 granted 应为 17000（20×400 + 9×1000）");
         assert!((c - 2089.3).abs() < 0.01, "消耗合计应为 2089.3（8×50 + 9×187.7）");
         assert!((r - 14910.7).abs() < 0.01, "剩余合计应为 14910.7（8×350 + 12×400 + 9×812.3）");
+    }
+
+    #[test]
+    fn parse_quota_details_按签到与购买分组并汇总多页批次() {
+        let now = 1_790_000_000_000i64;
+        let day = 86_400_000i64;
+        let details = vec![
+            // 已用完的旧签到批次（不应拉低分组最近到期时间）
+            json!({
+                "granted_amount": "200.00", "consumed_amount": "200.00", "remaining_amount": "0.00",
+                "granted_at_ms": now - 10 * day, "expire_at_ms": now + day, "credit_type": 2
+            }),
+            // 有效签到批次
+            json!({
+                "granted_amount": "400.00", "consumed_amount": "50.00", "remaining_amount": "350.00",
+                "granted_at_ms": now - 2 * day, "expire_at_ms": now + 10 * day, "credit_type": 2
+            }),
+            // 购买批次
+            json!({
+                "granted_amount": "1,000.00", "consumed_amount": "-0.00", "remaining_amount": "1,000.00",
+                "granted_at_ms": now - day, "expire_at_ms": now + 30 * day, "credit_type": 1
+            }),
+        ];
+        let quota = parse_quota_details(&details, now);
+        assert!((quota.total_granted - 1600.0).abs() < 0.01);
+        assert!((quota.total_consumed - 250.0).abs() < 0.01);
+        assert!((quota.total_remaining - 1350.0).abs() < 0.01);
+        assert_eq!(quota.credit_groups.len(), 2);
+
+        let benefit = &quota.credit_groups[0];
+        assert_eq!(benefit.kind, CREDIT_KIND_BENEFIT);
+        assert_eq!(benefit.name, "签到赠送积分");
+        assert_eq!(benefit.count, 2);
+        assert!((benefit.remaining - 350.0).abs() < 0.01);
+        assert_eq!(benefit.time_ms, now + 10 * day);
+        assert!(benefit.uses_expiry);
+
+        let addon = &quota.credit_groups[1];
+        assert_eq!(addon.kind, CREDIT_KIND_ADDON);
+        assert_eq!(addon.name, "购买积分");
+        assert_eq!(addon.count, 1);
+        assert!((addon.remaining - 1000.0).abs() < 0.01);
+        assert_eq!(addon.time_ms, now + 30 * day);
+        assert!(addon.uses_expiry);
     }
 
     #[test]

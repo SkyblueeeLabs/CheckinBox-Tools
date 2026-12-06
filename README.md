@@ -111,8 +111,11 @@
 - **凭据端口性**：WorkBuddy / MiniMax Code / Qoder / CodeArts（浏览器授权）/ ZCode / 豆包 / 妙手 的令牌可直接换机使用；
   **Trae CN 的令牌按设备绑定**，只导出账号身份，导入后需在新机器重新授权；本机导入的「薄凭据」（只有 user_id、
   没有令牌）同样会被标为需重新授权。
-- 兼容范围：cockpit-tools 迁移包支持 WorkBuddy / MiniMax / Qoder / ZCode / Trae CN 五个平台互通
-  （Trae 因设备绑定不会写入对方包）。方案与格式细节见 `docs/account-transfer.md`。
+- 兼容范围：cockpit-tools 兼容包支持 **WorkBuddy / MiniMax Code / Qoder CN（`qoder_cn`） / ZCode** 四个平台双向互通
+  （导出后请在 Cockpit Tools「设置 → 数据管理 → 数据导入」导入；ZCode 需通过本机导入捕获 OAuth 令牌后才可导出给 Cockpit）；
+  **Trae CN** 因设备绑定只做单向身份提示、不会写入 Cockpit 包，**CodeArts / 豆包 / 妙手**因 Cockpit 无对应平台不会写入。
+  反向导入同时兼容 Cockpit 新版 `cockpit-tools.data-transfer`、旧版 `cockpit-tools.account-transfer` 与单平台 JSON 导出。
+  方案与格式细节见 `docs/account-transfer.md`。
 
 ### 各平台会话归属（换号要不要同步）
 

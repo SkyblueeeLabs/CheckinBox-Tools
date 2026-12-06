@@ -163,39 +163,47 @@ export default function QuotaCard({
         <TrendLine points={trend ?? []} threshold={alertThreshold} providerId={providerId} />
       </div>
 
-      {hasGroups ? (
+      {hasGroups && (
         <div className="credit-groups-section">
-          <p className="credit-groups-head">积分分组</p>
-          <CreditGroupsOverview groups={groups} items={items} onGroup={onGroup} />
+          <p className="credit-groups-head">
+            {labels.unit === "Token" ? "额度分组" : "积分分组"}
+          </p>
+          <CreditGroupsOverview
+            groups={groups}
+            items={items}
+            providerId={providerId}
+            onGroup={onGroup}
+          />
         </div>
-      ) : (
-        items.length > 0 && (
-          <details className="quota-details" open>
-            <summary>{items.length} 个发放批次</summary>
-            <table>
-              <thead>
-                <tr>
-                  <th>类别</th>
-                  <th className="r">发放</th>
-                  <th className="r">已用</th>
-                  <th className="r">剩余</th>
-                  <th>到期</th>
+      )}
+
+      {/* WorkBuddy 有独立的分组资源包分页弹窗，不重复展开批次表；其它平台保留可折叠批次明细 */}
+      {items.length > 0 && !(hasGroups && providerId === "workbuddy") && (
+        <details className="quota-details" open={!hasGroups}>
+          <summary>{items.length} 个发放批次</summary>
+          <table>
+            <thead>
+              <tr>
+                <th>类别</th>
+                <th className="r">发放</th>
+                <th className="r">已用</th>
+                <th className="r">剩余</th>
+                <th>到期</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((item, i) => (
+                <tr key={i}>
+                  <td>{item.packageName || creditTypeLabel(item.creditType)}</td>
+                  <td className="r" title={exact(item.granted)}>{fmt(item.granted)}</td>
+                  <td className="r" title={exact(item.consumed)}>{fmt(item.consumed)}</td>
+                  <td className="r" title={exact(item.remaining)}>{fmt(item.remaining)}</td>
+                  <td>{expiryLabel(item.expireAtMs)}</td>
                 </tr>
-              </thead>
-              <tbody>
-                {items.map((item, i) => (
-                  <tr key={i}>
-                    <td>{item.packageName || creditTypeLabel(item.creditType)}</td>
-                    <td className="r" title={exact(item.granted)}>{fmt(item.granted)}</td>
-                    <td className="r" title={exact(item.consumed)}>{fmt(item.consumed)}</td>
-                    <td className="r" title={exact(item.remaining)}>{fmt(item.remaining)}</td>
-                    <td>{expiryLabel(item.expireAtMs)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </details>
-        )
+              ))}
+            </tbody>
+          </table>
+        </details>
       )}
 
       {localGrants}

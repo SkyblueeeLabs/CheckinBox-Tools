@@ -54,20 +54,20 @@ export interface CreditItem {
   refreshAtMs?: number;
 }
 
-/** WorkBuddy 官方积分分组（服务端 summary 聚合，口径与官网一致） */
+/** 统一的积分 / 额度分组（基础 / 奖励 / 购买 / 模型分桶等） */
 export interface CreditGroup {
-  /** plan_base / plan_bonus / benefit / addon */
+  /** 标准 kind（plan_base / plan_bonus / benefit / addon）或平台自定义桶（如 model_0） */
   kind: string;
-  /** 服务端给的中文名（套餐基础积分 等） */
+  /** 分组展示名（如「套餐基础积分」「签到赠送积分」「GLM-5.3-Flash」） */
   name: string;
   total: number;
   used: number;
   remaining: number;
-  /** 组内资源包数量 */
+  /** 组内资源包 / 批次数 */
   count: number;
-  /** benefit/addon = 最近到期；plan_base/plan_bonus = 下次刷新（毫秒；0 = 无） */
+  /** 时间线索：最近到期或下次刷新（毫秒；0 = 无） */
   timeMs?: number;
-  /** true = timeMs 是「到期时间」，false =「下次刷新」 */
+  /** true = timeMs 是「最近到期」，false =「下次刷新」 */
   usesExpiry?: boolean;
 }
 
@@ -81,7 +81,7 @@ export interface Quota {
   expiringAmount?: number;
   /** 平台下一次额度刷新 / 发放时间（毫秒；0 = 平台未提供，目前妙手会返回） */
   refreshAtMs?: number;
-  /** WorkBuddy 官方积分分组；其他平台 / summary 查询失败时为空 */
+  /** 统一的积分 / 额度分组；上游仅返回总量时为空 */
   creditGroups?: CreditGroup[];
 }
 

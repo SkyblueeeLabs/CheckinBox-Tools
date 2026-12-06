@@ -35,7 +35,8 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
 use crate::core::provider::{
-    Account, AccountProfile, CheckinStatus, ClaimOutcome, ClaimState, CreditItem, Provider, Quota,
+    Account, AccountProfile, CheckinStatus, ClaimOutcome, ClaimState, CreditGroup, CreditItem,
+    Provider, Quota, CREDIT_KIND_ADDON, CREDIT_KIND_BENEFIT, CREDIT_KIND_PLAN_BASE,
 };
 use crate::providers::qoder::AuthSession;
 
@@ -1206,6 +1207,30 @@ fn parse_claim_body(body: &Value, points: i64) -> Result<ClaimOutcome> {
     }
 }
 
+fn classify_trae_pack(pack: &Value, name: &str) -> (&'static str, &'static str) {
+    let desc = pack["display_desc"].as_str().unwrap_or("");
+    let combined = format!("{name} {desc}");
+    if ["签到", "奖励", "活动", "邀请"]
+        .iter()
+        .any(|kw| combined.contains(kw))
+    {
+        return (CREDIT_KIND_BENEFIT, "签到 / 奖励积分");
+    }
+    let product_type = pack["entitlement_base_info"]["product_type"].as_i64();
+    if product_type == Some(2) || combined.contains("加量") || combined.contains("购买") {
+        return (CREDIT_KIND_ADDON, "加量 / 购买积分");
+    }
+    // 对齐 Cockpit TRAE_PRODUCT_TYPE：0=FREE, 1=PRO, 4=PRO_PLUS, 6=ULTRA, 8=LITE, 9=TRIAL, 100=CN_EXPRESS
+    if matches!(product_type, Some(0 | 1 | 4 | 6 | 8 | 9 | 100))
+        || ["每月登录", "套餐", "会员", "基础"]
+            .iter()
+            .any(|kw| combined.contains(kw))
+    {
+        return (CREDIT_KIND_PLAN_BASE, "基础 / 会员积分");
+    }
+    (CREDIT_KIND_BENEFIT, "签到 / 奖励积分")
+}
+
 fn parse_quota_body(body: &Value) -> Quota {
     let summary = &body["usage_summary"];
     let has_summary =
@@ -1235,8 +1260,9 @@ fn parse_quota_body(body: &Value) -> Quota {
                 .or_else(|| pack["display_desc"].as_str())
                 .unwrap_or("")
                 .to_string();
+            let (kind, _) = classify_trae_pack(pack, &name);
             items.push(CreditItem {
-                credit_type: "free".to_string(),
+                credit_type: kind.to_string(),
                 granted,
                 consumed: used,
                 remaining: (granted - used).max(0.0),
@@ -1256,6 +1282,43 @@ fn parse_quota_body(body: &Value) -> Quota {
         .min()
         .unwrap_or(0);
 
+    let mut credit_groups = Vec::new();
+    for (kind, group_name) in [
+        (CREDIT_KIND_PLAN_BASE, "基础 / 会员积分"),
+        (CREDIT_KIND_BENEFIT, "签到 / 奖励积分"),
+        (CREDIT_KIND_ADDON, "加量 / 购买积分"),
+    ] {
+        let mut g_total = 0.0;
+        let mut g_used = 0.0;
+        let mut g_remaining = 0.0;
+        let mut count = 0i64;
+        let mut earliest_expire = 0i64;
+        for item in items.iter().filter(|i| i.credit_type == kind) {
+            g_total += item.granted;
+            g_used += item.consumed;
+            g_remaining += item.remaining;
+            count += 1;
+            if item.remaining > 0.0
+                && item.expire_at_ms > now
+                && (earliest_expire == 0 || item.expire_at_ms < earliest_expire)
+            {
+                earliest_expire = item.expire_at_ms;
+            }
+        }
+        if count > 0 && (g_total > 0.0 || g_used > 0.0 || g_remaining > 0.0) {
+            credit_groups.push(CreditGroup {
+                kind: kind.to_string(),
+                name: group_name.to_string(),
+                total: g_total,
+                used: g_used,
+                remaining: g_remaining,
+                count,
+                time_ms: earliest_expire,
+                uses_expiry: earliest_expire > 0,
+            });
+        }
+    }
+
     Quota {
         total_granted: total,
         total_consumed: consumed,
@@ -1264,7 +1327,7 @@ fn parse_quota_body(body: &Value) -> Quota {
         message: "签到积分 31 天有效；每月登录赠送 500 自然月有效".to_string(),
         expiring_amount: 0.0,
         refresh_at_ms,
-        credit_groups: Vec::new(),
+        credit_groups,
     }
 }
 
@@ -2217,7 +2280,56 @@ mod tests {
         assert_eq!(quota.total_remaining, 500.0);
         assert_eq!(quota.items.len(), 2);
         assert_eq!(quota.items[0].package_name, "每月登录积分");
+        assert_eq!(quota.items[0].credit_type, CREDIT_KIND_PLAN_BASE);
         assert_eq!(quota.items[1].package_name, "每日签到");
+        assert_eq!(quota.items[1].credit_type, CREDIT_KIND_BENEFIT);
+        assert_eq!(quota.credit_groups.len(), 2);
+        assert_eq!(quota.credit_groups[0].kind, CREDIT_KIND_PLAN_BASE);
+        assert_eq!(quota.credit_groups[0].total, 500.0);
+        assert_eq!(quota.credit_groups[1].kind, CREDIT_KIND_BENEFIT);
+        assert_eq!(quota.credit_groups[1].total, 100.0);
+    }
+
+    #[test]
+    fn quota_groups_classify_product_types_and_earliest_expiry() {
+        let future_s1 = (now_ms() / 1000) + 86_400 * 5;
+        let future_s2 = (now_ms() / 1000) + 86_400 * 2;
+        let body = json!({
+            "usage_summary": {"total_amount": 1600, "consumed_amount": 300},
+            "user_entitlement_pack_list": [
+                {
+                    "group_name": "Pro Plan",
+                    "entitlement_base_info": {"product_type": 1, "quota": {"credits_limit": 1000}},
+                    "usage": {"credits_amount": 200},
+                    "expire_time": future_s1
+                },
+                {
+                    "group_name": "每日签到",
+                    "entitlement_base_info": {"product_type": 0, "quota": {"credits_limit": 100}},
+                    "usage": {"credits_amount": 0},
+                    "expire_time": future_s2
+                },
+                {
+                    "group_name": "Extra Pack",
+                    "entitlement_base_info": {"product_type": 2, "quota": {"credits_limit": 500}},
+                    "usage": {"credits_amount": 100},
+                    "expire_time": future_s1
+                }
+            ]
+        });
+        let quota = parse_quota_body(&body);
+        assert_eq!(quota.credit_groups.len(), 3);
+        assert_eq!(quota.credit_groups[0].kind, CREDIT_KIND_PLAN_BASE);
+        assert_eq!(quota.credit_groups[0].remaining, 800.0);
+        assert_eq!(quota.credit_groups[0].time_ms, future_s1 * 1000);
+        assert!(quota.credit_groups[0].uses_expiry);
+
+        assert_eq!(quota.credit_groups[1].kind, CREDIT_KIND_BENEFIT);
+        assert_eq!(quota.credit_groups[1].remaining, 100.0);
+        assert_eq!(quota.credit_groups[1].time_ms, future_s2 * 1000);
+
+        assert_eq!(quota.credit_groups[2].kind, CREDIT_KIND_ADDON);
+        assert_eq!(quota.credit_groups[2].remaining, 400.0);
     }
 
     /// 真机验证：本机 Trae CN 登录态能解出账号与设备密钥（只读）。

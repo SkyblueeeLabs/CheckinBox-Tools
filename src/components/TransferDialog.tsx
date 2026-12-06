@@ -13,12 +13,11 @@ interface Props {
 
 const PLATFORM_OPTIONS: Array<{ value: string; label: string }> = [
   { value: "", label: "自动识别（CheckinBox / cockpit 迁移包）" },
-  { value: "workbuddy", label: "裸数组 → WorkBuddy" },
-  { value: "minimax", label: "裸数组 → MiniMax Code" },
-  { value: "trae", label: "裸数组 → Trae CN" },
-  { value: "qoder", label: "裸数组 → Qoder CN" },
-  { value: "codearts", label: "裸数组 → CodeArts" },
-  { value: "zcode", label: "裸数组 → ZCode" },
+  { value: "workbuddy", label: "单平台导出 → WorkBuddy" },
+  { value: "minimax", label: "单平台导出 → MiniMax Code" },
+  { value: "qoder", label: "单平台导出 → Qoder CN" },
+  { value: "zcode", label: "单平台导出 → ZCode" },
+  { value: "trae", label: "单平台导出 → Trae CN" },
 ];
 
 /**
@@ -98,17 +97,21 @@ export default function TransferDialog({ mode, onClose, onImported }: Props) {
       setPreview(null);
       setImportResult(null);
       // 先按当前口令试解析：cockpit 包没有密码也能读，加密包会提示需要密码
-      await loadPreview(picked, passphrase);
+      await loadPreview(picked, passphrase, platform);
     } catch (cause) {
       setError(String(cause));
     }
   };
 
-  const loadPreview = async (file: string, pass: string) => {
+  const loadPreview = async (file: string, pass: string, selectedPlatform = platform) => {
     setBusy(true);
     setError(null);
     try {
-      const result = await api.previewAccountsImport(file, pass.trim() || null, platform || null);
+      const result = await api.previewAccountsImport(
+        file,
+        pass.trim() || null,
+        selectedPlatform || null,
+      );
       setPreview(result);
     } catch (cause) {
       setError(String(cause));
@@ -176,14 +179,14 @@ export default function TransferDialog({ mode, onClose, onImported }: Props) {
               }}
             />
             <span>
-              兼容 cockpit-tools 格式（WorkBuddy / MiniMax / Qoder / ZCode 可互通；Trae 因设备绑定不会写入）
+              兼容 cockpit-tools 格式（支持 WorkBuddy / MiniMax Code / Qoder CN / ZCode；Trae CN 设备绑定、CodeArts / 豆包 / 妙手 Cockpit 无对应平台，均不会写入）
             </span>
           </label>
           {cockpit && (
             <>
               <p className="transfer-warn">
                 cockpit 格式不支持加密（对方工具只认明文 JSON）：这个文件里是可直接登录的明文令牌，
-                只在两台自己的电脑之间传，用完就删。导入时不需要密码。
+                只在两台自己的电脑之间传，用完就删。请在 Cockpit Tools 的「设置 → 数据管理 → 数据导入」中导入此文件（不要在单平台页面导入）。
               </p>
               <label className="transfer-check">
                 <input
@@ -258,8 +261,9 @@ export default function TransferDialog({ mode, onClose, onImported }: Props) {
       ) : (
         <div className="transfer-body">
           <p className="set-hint">
-            支持 CheckinBox 迁移包（口令加密 / 明文）和 cockpit-tools 的迁移包 —— 后者是明文，**不需要密码**。
-            导入前会自动给账号池留一份快照；设备绑定的账号（Trae）只保留身份，需在新机器重新授权。
+            支持 CheckinBox 迁移包（口令加密 / 明文）以及 cockpit-tools 的数据备份包、账号迁移包与单平台导出 JSON —— 后者是明文，
+            <strong>不需要密码</strong>
+            。导入前会自动给账号池留一份快照；设备绑定的账号（Trae）只保留身份，需在新机器重新授权。
           </p>
           <label className="transfer-field">
             <span>文件</span>
@@ -281,7 +285,16 @@ export default function TransferDialog({ mode, onClose, onImported }: Props) {
           </label>
           <label className="transfer-field">
             <span>平台</span>
-            <select value={platform} onChange={(event) => setPlatform(event.target.value)}>
+            <select
+              value={platform}
+              onChange={(event) => {
+                const next = event.target.value;
+                setPlatform(next);
+                if (path) {
+                  void loadPreview(path, passphrase, next);
+                }
+              }}
+            >
               {PLATFORM_OPTIONS.map((option) => (
                 <option key={option.value} value={option.value}>
                   {option.label}
@@ -293,7 +306,7 @@ export default function TransferDialog({ mode, onClose, onImported }: Props) {
             <button
               className="btn small"
               onClick={() => {
-                if (path) void loadPreview(path, passphrase);
+                if (path) void loadPreview(path, passphrase, platform);
               }}
               disabled={busy || !path}
             >

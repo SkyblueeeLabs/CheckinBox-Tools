@@ -17,16 +17,27 @@ export function groupLabel(kind: string): string {
 
 const DAY_MS = 86_400_000;
 
+function matchesGroupKind(creditType: string, kind: string): boolean {
+  if (creditType === kind) return true;
+  if (kind === "addon" && creditType === "purchased") return true;
+  if (kind === "benefit" && (creditType === "free" || creditType === "daily")) return true;
+  return false;
+}
+
 /** benefit/addon 分组里是否有 3 天内到期的剩余批次（「包含即将到期的积分」标记） */
 export function groupExpiring(items: CreditItem[], kind: string, now = Date.now()): boolean {
   if (kind !== "benefit" && kind !== "addon") return false;
   const limit = now + 3 * DAY_MS;
   return items.some(
-    (i) => i.creditType === kind && i.remaining > 0 && i.expireAtMs > now && i.expireAtMs <= limit
+    (i) =>
+      matchesGroupKind(i.creditType, kind) &&
+      i.remaining > 0 &&
+      i.expireAtMs > now &&
+      i.expireAtMs <= limit
   );
 }
 
-/** 批次表格的类别列：兼容各平台的旧取值与 WorkBuddy 的分组 kind */
+/** 批次表格的类别列：兼容各平台的旧取值与统一分组 kind */
 export function creditTypeLabel(t: string): string {
   switch (t) {
     case "purchased":
@@ -44,6 +55,6 @@ export function creditTypeLabel(t: string): string {
     case "daily":
       return "签到";
     default:
-      return "其他";
+      return t.startsWith("model_") ? "模型额度" : "其他";
   }
 }

@@ -92,7 +92,7 @@ describe("QuotaCard（WorkBuddy 四分组概览）", () => {
     expect(screen.getByText("套餐基础")).toBeInTheDocument();
   });
 
-  it("其它平台不受影响：仍是批次表格 + 取整数字", () => {
+  it("其它平台无分组时退回展开的批次表格 + 取整数字", () => {
     const quota: Quota = {
       totalGranted: 1000,
       totalConsumed: 600,
@@ -104,5 +104,85 @@ describe("QuotaCard（WorkBuddy 四分组概览）", () => {
     expect(screen.queryByText("积分分组")).not.toBeInTheDocument();
     expect(screen.getByText("400")).toBeInTheDocument();
     expect(screen.getByText("套餐")).toBeInTheDocument();
+  });
+
+  it("非 WorkBuddy 平台有分组时同时展示分组概览与可折叠批次明细，并支持 free/purchased 临期提醒", () => {
+    const quota: Quota = {
+      totalGranted: 1400,
+      totalConsumed: 200,
+      totalRemaining: 1200,
+      items: [
+        item({ creditType: "free", granted: 400, consumed: 200, remaining: 200, expireAtMs: NOW + 2 * DAY }),
+        item({ creditType: "purchased", granted: 1000, consumed: 0, remaining: 1000, expireAtMs: NOW + 30 * DAY }),
+      ],
+      message: "剩余 1200 积分",
+      creditGroups: [
+        group({
+          kind: "benefit",
+          name: "签到赠送积分",
+          total: 400,
+          used: 200,
+          remaining: 200,
+          count: 1,
+          timeMs: NOW + 2 * DAY,
+          usesExpiry: true,
+        }),
+        group({
+          kind: "addon",
+          name: "购买积分",
+          total: 1000,
+          used: 0,
+          remaining: 1000,
+          count: 1,
+          timeMs: NOW + 30 * DAY,
+          usesExpiry: true,
+        }),
+      ],
+    };
+    const { container } = render(<QuotaCard quota={quota} providerId="minimax" />);
+    expect(screen.getByText("积分分组")).toBeInTheDocument();
+    expect(screen.getByText("签到赠送积分")).toBeInTheDocument();
+    expect(screen.getByText("购买积分")).toBeInTheDocument();
+    expect(screen.getByText("包含即将到期的积分")).toBeInTheDocument();
+    expect(screen.getByText("2 个发放批次")).toBeInTheDocument();
+    expect(container.querySelector("details.quota-details")).not.toHaveAttribute("open");
+  });
+
+  it("ZCode 分组使用 Token 缩写格式与额度分组标题", () => {
+    const quota: Quota = {
+      totalGranted: 300_000_000,
+      totalConsumed: 1_109_567,
+      totalRemaining: 298_890_433,
+      items: [
+        item({
+          creditType: "model_0",
+          packageName: "GLM-5.3-Flash",
+          granted: 300_000_000,
+          consumed: 1_109_567,
+          remaining: 298_890_433,
+          expireAtMs: NOW + DAY,
+        }),
+      ],
+      message: "GLM-5.3-Flash 剩余 2.99亿 / 共 3.00亿",
+      creditGroups: [
+        group({
+          kind: "model_0",
+          name: "GLM-5.3-Flash",
+          total: 300_000_000,
+          used: 1_109_567,
+          remaining: 298_890_433,
+          count: 1,
+          timeMs: NOW + DAY,
+          usesExpiry: true,
+        }),
+      ],
+    };
+    const { container } = render(<QuotaCard quota={quota} providerId="zcode" />);
+    expect(screen.getByText("额度分组")).toBeInTheDocument();
+    expect(screen.getAllByText("GLM-5.3-Flash").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText("已使用 111万/3亿")).toBeInTheDocument();
+    const rem = container.querySelector(".credit-group-remaining");
+    expect(rem).toHaveTextContent("2.99亿");
+    expect(rem).toHaveAttribute("title", "剩余 298,890,433 Token");
   });
 });
