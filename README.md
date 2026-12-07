@@ -19,7 +19,7 @@
 > **主仓库在 GitHub**：开发、Issue、PR 都走 GitHub。Gitee 仓库只是**国内下载 / 自动更新镜像**
 > （由 CI 单向强制同步，不接受 PR）；国内网络打不开 GitHub 时，用上面的 Gitee 下载或国内镜像站。
 
-![启动页：赛博孵化舱](docs/images/launch.png)
+![启动页：赛博孵化舱](docs/images/launch.jpg)
 
 ## 这是什么 / 不是什么
 
@@ -196,21 +196,26 @@
 
 ## 界面一览
 
+- **亮 / 暗双主题**：默认跟随系统，也可在「设置 → 外观与动效」固定浅色或深色；卡片层级、描边、蛋托封面与弹窗自动适配。
+- **动效可关**：270° 扫针、光斑呼吸、准星锁定、签到成功抬升等微交互可在同一处关闭，并自动尊重系统的「减少动态效果」。
+- **封面领蛋**：启动页「晨光蛋托」按「蓄力 → 破壳 → 蛋黄弹出 → 数字充能」四拍播放；一键领蛋会错峰连锁处理全部平台。
+- **日志抽屉**：底部日志改为右侧滑出，主内容区不再被常驻占用。
+
 **首页总览**——三个分区一眼分开，所有平台的关键指标和积分一屏看全：
 
-![首页总览](docs/images/dashboard.png)
+![首页总览](docs/images/dashboard.jpg)
 
 **Agent 面板**——账号方块卡片按窗口宽度并排展示，卡片直接显示余额，下面是该平台的签到记录：
 
-![Agent 面板](docs/images/agent-panel.png)
+![Agent 面板](docs/images/agent-panel.jpg)
 
 展开福利说明（每日 / 注册 / 每月各自标注领取方式，免费模型清单实时核对）：
 
-![Agent 面板展开](docs/images/agent-panel-expanded.png)
+![Agent 面板展开](docs/images/agent-panel-expanded.jpg)
 
 **签到记录**——按 agent 过滤，账号 id 副名字可打码：
 
-![签到记录](docs/images/checkin-logs.png)
+![签到记录](docs/images/checkin-logs.jpg)
 
 > 侧栏支持按住上下拖动调序（同区内），浮动卡 + 骨架槽 + 平滑让位；顺序会持久化。
 
