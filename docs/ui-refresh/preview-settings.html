@@ -1,0 +1,1191 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CheckinBox v0.3 · 设置页原型（纯单列通栏 · Linear / macOS 风格）</title>
+  <style>
+    :root {
+      --bg: #f4f5f7;
+      --sidebar-bg: #fbfbfc;
+      --surface: #ffffff;
+      --surface-2: #f1f2f5;
+      --surface-3: #e7e8ee;
+
+      --line: rgba(15, 17, 23, 0.08);
+      --line-2: rgba(15, 17, 23, 0.14);
+      --inner-highlight: rgba(255, 255, 255, 0.85);
+
+      --text: #0d0e12;
+      --text-2: #5c5f6a;
+      --text-3: #8c909c;
+
+      --accent: #111216;
+      --accent-hover: #25272e;
+      --accent-fg: #ffffff;
+      --green: #169c53;
+      --blue: #0070f3;
+      --blue-soft: rgba(0, 112, 243, 0.09);
+      --blue-line: rgba(0, 112, 243, 0.24);
+
+      --warn-text: #7c2d12;
+      --warn-bg: #fff7ed;
+      --warn-line: #fed7aa;
+
+      --r-lg: 14px;
+      --ctrl-h: 34px;
+
+      --shadow-xs: 0 1px 2px rgba(13, 14, 18, 0.04);
+      --shadow-sm: 0 1px 2px rgba(13, 14, 18, 0.04), 0 4px 12px rgba(13, 14, 18, 0.04);
+      --shadow: 0 2px 6px rgba(13, 14, 18, 0.05), 0 12px 28px rgba(13, 14, 18, 0.07);
+      --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+
+      --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", sans-serif;
+      --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+    }
+
+    [data-theme="dark"] {
+      --bg: #101114;
+      --sidebar-bg: #141519;
+      --surface: #18191e;
+      --surface-2: #202229;
+      --surface-3: #292c35;
+
+      --line: rgba(255, 255, 255, 0.08);
+      --line-2: rgba(255, 255, 255, 0.15);
+      --inner-highlight: rgba(255, 255, 255, 0.055);
+
+      --text: #f3f4f7;
+      --text-2: #9ca0ae;
+      --text-3: #6c707e;
+
+      --accent: #f3f4f7;
+      --accent-hover: #ffffff;
+      --accent-fg: #101114;
+      --green: #32c973;
+      --blue: #52a4ff;
+      --blue-soft: rgba(82, 164, 255, 0.13);
+      --blue-line: rgba(82, 164, 255, 0.30);
+
+      --warn-text: #f6d5a3;
+      --warn-bg: rgba(245, 176, 65, 0.11);
+      --warn-line: rgba(245, 176, 65, 0.26);
+
+      --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.28);
+      --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.35), 0 6px 18px rgba(0, 0, 0, 0.24);
+      --shadow: 0 4px 12px rgba(0, 0, 0, 0.42), 0 16px 36px rgba(0, 0, 0, 0.36);
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 13px;
+      -webkit-font-smoothing: antialiased;
+      transition: background-color 0.2s var(--ease-out), color 0.2s var(--ease-out);
+    }
+    button, input, select { font: inherit; color: inherit; }
+    button { border: 0; background: none; cursor: pointer; }
+    .mono, .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+    /* ==========================================================================
+       应用壳体
+       ========================================================================== */
+    .shell { display: flex; height: 100vh; overflow: hidden; }
+
+    .sidebar {
+      width: 244px;
+      flex: none;
+      background: var(--sidebar-bg);
+      border-right: 1px solid var(--line);
+      display: flex;
+      flex-direction: column;
+      padding: 12px 10px;
+      gap: 6px;
+    }
+    .mac-lights { display: flex; gap: 7px; padding: 2px 6px 12px; }
+    .mac-lights i { width: 11px; height: 11px; border-radius: 50%; display: block; }
+    .mac-lights i:nth-child(1) { background: #ff5f57; }
+    .mac-lights i:nth-child(2) { background: #febc2e; }
+    .mac-lights i:nth-child(3) { background: #28c840; }
+
+    .side-item {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 10px;
+      border-radius: 11px;
+      text-align: left;
+      color: var(--text-2);
+      transition: background 0.14s, color 0.14s;
+    }
+    .side-item:hover { background: var(--surface-2); color: var(--text); }
+    .side-item.active {
+      background: var(--surface);
+      color: var(--text);
+      box-shadow: var(--shadow-xs), inset 0 0 0 1px var(--line);
+    }
+    .side-mark {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      display: grid;
+      place-items: center;
+      background: var(--surface-2);
+      color: var(--text-2);
+      font-weight: 700;
+      font-size: 12px;
+      flex: none;
+    }
+    .side-item.active .side-mark { background: var(--accent); color: var(--accent-fg); }
+    .side-name { font-size: 13px; font-weight: 600; display: block; }
+    .side-sub { font-size: 11px; color: var(--text-3); display: block; }
+    .sidebar-spacer { flex: 1; }
+    .proto-badge {
+      padding: 10px 11px;
+      border-radius: 11px;
+      background: var(--blue-soft);
+      border: 1px solid var(--blue-line);
+      font-size: 11.5px;
+      line-height: 1.55;
+      color: var(--text-2);
+    }
+    .proto-badge strong { color: var(--blue); display: block; margin-bottom: 3px; font-size: 12px; }
+
+    .main { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+
+    .topbar {
+      height: 58px;
+      flex: none;
+      padding: 0 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      border-bottom: 1px solid var(--line);
+      background: color-mix(in srgb, var(--bg) 82%, transparent);
+      backdrop-filter: blur(14px);
+    }
+    .brand { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+    .brand-name { font-size: 18px; font-weight: 750; letter-spacing: -0.025em; }
+    .brand-sub { font-size: 12.5px; color: var(--text-2); }
+    .brand-sub b { color: var(--text); font-weight: 650; }
+    .topbar-right { display: flex; align-items: center; gap: 8px; }
+
+    .icon-btn {
+      width: var(--ctrl-h);
+      height: var(--ctrl-h);
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: var(--surface);
+      color: var(--text-2);
+      display: inline-grid;
+      place-items: center;
+      box-shadow: var(--shadow-xs);
+      transition: background 0.14s, color 0.14s, border-color 0.14s;
+    }
+    .icon-btn:hover { background: var(--surface-2); color: var(--text); border-color: var(--line-2); }
+    .icon-btn svg { width: 16px; height: 16px; }
+
+    .btn {
+      height: var(--ctrl-h);
+      padding: 0 13px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 12.5px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      box-shadow: var(--shadow-xs);
+      transition: background 0.14s, border-color 0.14s;
+      white-space: nowrap;
+    }
+    .btn:hover { background: var(--surface-2); border-color: var(--line-2); }
+    .btn.small { height: 30px; padding: 0 11px; border-radius: 8px; font-size: 12px; }
+    .btn.primary { background: var(--accent); color: var(--accent-fg); border-color: transparent; }
+    .btn.primary:hover { background: var(--accent-hover); }
+
+    /* ==========================================================================
+       纯单列设置页（Linear / macOS 系统设置节奏，零跳动、零空洞）
+       ========================================================================== */
+    .canvas {
+      flex: 1;
+      overflow-y: auto;
+      padding: 20px 26px 48px;
+    }
+
+    .settings-wrap {
+      max-width: 820px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .set-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .set-tabs {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: 11px;
+      background: var(--surface-2);
+      border: 1px solid var(--line);
+      gap: 2px;
+    }
+    .set-tab {
+      height: 28px;
+      padding: 0 14px;
+      border-radius: 8px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-2);
+      transition: background 0.14s, color 0.14s, box-shadow 0.14s;
+    }
+    .set-tab:hover { color: var(--text); }
+    .set-tab.active {
+      background: var(--surface);
+      color: var(--text);
+      font-weight: 650;
+      box-shadow: var(--shadow-xs);
+    }
+    .set-header-actions { display: flex; align-items: center; gap: 8px; }
+
+    .set-group-label {
+      margin: 8px 4px -4px;
+      font-size: 11.5px;
+      font-weight: 650;
+      color: var(--text-3);
+      letter-spacing: 0.02em;
+    }
+
+    /* 纯单列纵向卡片流 */
+    .set-list-col {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .set-block {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--r-lg);
+      box-shadow: var(--shadow-xs), inset 0 1px 0 var(--inner-highlight);
+      overflow: hidden;
+      transition: border-color 0.16s, box-shadow 0.16s;
+    }
+    .set-block:hover { border-color: var(--line-2); }
+    .set-block.open { box-shadow: var(--shadow-sm), inset 0 1px 0 var(--inner-highlight); }
+
+    .set-block-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-right: 16px;
+      transition: background 0.14s;
+    }
+    .set-block-head:hover {
+      background: color-mix(in srgb, var(--surface-2) 55%, transparent);
+    }
+    .set-toggle {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 13px 0 13px 16px;
+      text-align: left;
+    }
+    .set-chevron {
+      width: 18px;
+      height: 18px;
+      display: inline-grid;
+      place-items: center;
+      color: var(--text-3);
+      flex: none;
+      transition: transform 0.18s var(--ease-out), color 0.14s;
+    }
+    .set-chevron svg { width: 14px; height: 14px; }
+    .set-block.open .set-chevron { transform: rotate(180deg); color: var(--text-2); }
+
+    .set-title {
+      font-size: 13.5px;
+      font-weight: 650;
+      letter-spacing: -0.01em;
+      white-space: nowrap;
+      color: var(--text);
+    }
+    .set-meta {
+      font-size: 12px;
+      color: var(--text-3);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+    }
+    .set-meta-pill {
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      border: 1px solid var(--line);
+      font-size: 11px;
+      color: var(--text-2);
+      white-space: nowrap;
+      flex: none;
+    }
+    .set-head-action { flex: none; display: inline-flex; align-items: center; gap: 8px; }
+
+    .set-block-body {
+      display: none;
+      padding: 14px 18px 16px;
+      border-top: 1px solid var(--line);
+      flex-direction: column;
+      gap: 12px;
+      background: color-mix(in srgb, var(--surface-2) 18%, var(--surface));
+    }
+    .set-block.open .set-block-body {
+      display: flex;
+      animation: body-in 0.15s var(--ease-out);
+    }
+    @keyframes body-in {
+      from { opacity: 0; transform: translateY(-3px); }
+      to { opacity: 1; transform: none; }
+    }
+
+    /* 单列行：左标题说明，右控件 */
+    .set-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+    }
+    .set-row + .set-row {
+      padding-top: 12px;
+      border-top: 1px solid var(--line);
+    }
+    .set-row-copy {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+      flex: 1;
+    }
+    .set-row-copy strong { font-size: 13px; font-weight: 600; color: var(--text); }
+    .set-row-copy span { font-size: 11.5px; color: var(--text-3); line-height: 1.5; }
+    .set-hint { margin: 0; font-size: 12px; line-height: 1.65; color: var(--text-2); }
+
+    /* 分段主题控件 */
+    .theme-seg {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: 9px;
+      background: var(--surface-2);
+      border: 1px solid var(--line);
+      gap: 2px;
+      flex: none;
+    }
+    .theme-seg-btn {
+      height: 26px;
+      padding: 0 11px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 550;
+      color: var(--text-2);
+      transition: background 0.14s, color 0.14s, box-shadow 0.14s;
+    }
+    .theme-seg-btn:hover { color: var(--text); }
+    .theme-seg-btn.active {
+      background: var(--surface);
+      color: var(--text);
+      font-weight: 650;
+      box-shadow: var(--shadow-xs);
+    }
+
+    /* 开关 */
+    .switch {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      cursor: pointer;
+      font-size: 11.5px;
+      color: var(--text-2);
+      user-select: none;
+      flex: none;
+    }
+    .switch input {
+      appearance: none;
+      width: 34px;
+      height: 19px;
+      border-radius: 999px;
+      background: var(--surface-3);
+      position: relative;
+      cursor: pointer;
+      transition: background 0.16s;
+      flex: none;
+      margin: 0;
+    }
+    .switch input::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      background: #fff;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+      transition: transform 0.16s var(--ease-out);
+    }
+    .switch input:checked { background: var(--green); }
+    .switch input:checked::after { transform: translateX(15px); }
+
+    /* 下拉 & 路径框 */
+    .set-select {
+      height: 30px;
+      padding: 0 10px;
+      border-radius: 8px;
+      border: 1px solid var(--line-2);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 12px;
+      min-width: 136px;
+      flex: none;
+    }
+    .set-path-box {
+      padding: 9px 12px;
+      border-radius: 9px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--text-2);
+      word-break: break-all;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    /* 关闭窗口：单列单选行 */
+    .radio-stack { display: flex; flex-direction: column; gap: 7px; }
+    .radio-card {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      padding: 10px 13px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: var(--surface);
+      cursor: pointer;
+      transition: border-color 0.14s, background 0.14s;
+    }
+    .radio-card:hover { border-color: var(--line-2); }
+    .radio-card.active { border-color: var(--blue); background: var(--blue-soft); }
+    .radio-dot {
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      border: 1.5px solid var(--line-2);
+      flex: none;
+      display: grid;
+      place-items: center;
+    }
+    .radio-card.active .radio-dot { border-color: var(--blue); }
+    .radio-card.active .radio-dot::after {
+      content: "";
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--blue);
+    }
+    .radio-copy { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; min-width: 0; }
+    .radio-card strong { font-size: 12.5px; font-weight: 650; color: var(--text); }
+    .radio-card span { font-size: 11.5px; color: var(--text-3); }
+
+    /* 单列紧凑平台表（每行一个平台，左名右控，清爽好扫） */
+    .set-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .set-table th, .set-table td {
+      padding: 8px 12px;
+      border-top: 1px solid var(--line);
+      text-align: left;
+      vertical-align: middle;
+    }
+    .set-table th {
+      border-top: none;
+      font-size: 11px;
+      color: var(--text-3);
+      font-weight: 600;
+      background: color-mix(in srgb, var(--surface-2) 50%, var(--surface));
+    }
+    .set-table .r { text-align: right; }
+    .set-table .c { text-align: center; }
+    .set-table tr.muted td { opacity: 0.5; }
+
+    .set-dot { display: inline-block; width: 8px; height: 8px; border-radius: 3px; margin-right: 8px; vertical-align: middle; }
+    .num-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 7px;
+      background: var(--surface-2);
+      border: 1px solid var(--line);
+      font-size: 11.5px;
+      color: var(--text-3);
+    }
+    .num-pill input {
+      width: 44px;
+      border: 0;
+      background: transparent;
+      text-align: right;
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text);
+      outline: none;
+    }
+    .time-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 9px;
+      border-radius: 7px;
+      background: var(--surface-2);
+      border: 1px solid var(--line);
+      font-family: var(--mono);
+      font-size: 11.5px;
+    }
+    .time-pill input {
+      width: 44px;
+      border: 0;
+      background: transparent;
+      text-align: center;
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text);
+      outline: none;
+    }
+    .time-pill span { color: var(--text-3); }
+    .plat-check {
+      appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 6px;
+      border: 1.5px solid var(--line-2);
+      background: var(--surface);
+      cursor: pointer;
+      position: relative;
+      vertical-align: middle;
+      margin: 0;
+    }
+    .plat-check:checked { background: var(--green); border-color: var(--green); }
+    .plat-check:checked::after {
+      content: "";
+      position: absolute;
+      left: 5px;
+      top: 2px;
+      width: 4px;
+      height: 8px;
+      border: solid #fff;
+      border-width: 0 2px 2px 0;
+      transform: rotate(42deg);
+    }
+
+    /* 说明块 */
+    .about-group { display: flex; flex-direction: column; gap: 10px; }
+    .about-group h4 { margin: 0 0 4px; font-size: 12.5px; font-weight: 700; color: var(--text); }
+    .about-group ul, .set-list {
+      margin: 0;
+      padding-left: 16px;
+      font-size: 12px;
+      color: var(--text-2);
+      line-height: 1.75;
+    }
+    .about-warn {
+      margin: 0;
+      padding: 10px 13px;
+      border-radius: 10px;
+      background: var(--warn-bg);
+      border: 1px solid var(--warn-line);
+      color: var(--warn-text);
+      font-size: 12px;
+      line-height: 1.65;
+    }
+
+    .link-btn { color: var(--blue); font-weight: 600; font-size: 12px; padding: 2px 6px; border-radius: 6px; }
+    .link-btn:hover { background: var(--blue-soft); }
+
+    .toast {
+      position: fixed;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%) translateY(10px);
+      background: #141519;
+      color: #f3f4f7;
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 550;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.16s, transform 0.16s var(--ease-out);
+      z-index: 60;
+      box-shadow: var(--shadow);
+    }
+    [data-theme="dark"] .toast { background: #2c303a; border: 1px solid var(--line-2); }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="mac-lights" aria-hidden="true"><i></i><i></i><i></i></div>
+      <button class="side-item" onclick="showToast('原型专注展示纯单列设置页')">
+        <span class="side-mark">首</span>
+        <span><span class="side-name">首页</span><span class="side-sub">总览 · 关键指标</span></span>
+      </button>
+      <button class="side-item" onclick="showToast('原型专注展示纯单列设置页')">
+        <span class="side-mark" style="color:#0070f3">W</span>
+        <span><span class="side-name">WorkBuddy</span><span class="side-sub">2 个账号 · 2,600</span></span>
+      </button>
+      <button class="side-item" onclick="showToast('原型专注展示纯单列设置页')">
+        <span class="side-mark" style="color:#e11d48">M</span>
+        <span><span class="side-name">MiniMax Code</span><span class="side-sub">1 个账号 · 3,800</span></span>
+      </button>
+      <div class="sidebar-spacer"></div>
+      <div class="proto-badge">
+        <strong>纯单列通栏布局（推荐）</strong>
+        • 全部卡片统一单列（居中 820px），每行一个设置项，左说明右控件。<br />
+        • 展开任何卡片都只自然向下伸展，零跳动、零侧边空洞、最贴合 macOS / Linear 设置页手感。
+      </div>
+      <button class="side-item active">
+        <span class="side-mark">⚙</span>
+        <span><span class="side-name">设置</span><span class="side-sub">同步 / 调度 / 数据</span></span>
+      </button>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-name">设置</span>
+          <span class="brand-sub">今日已签 <b>4</b> / 8 · <span style="color:var(--green);font-weight:650" class="mono">今日 +380</span></span>
+        </div>
+        <div class="topbar-right">
+          <button class="btn small" id="btn-expand-all" onclick="toggleAllBlocks()">全部展开</button>
+          <button class="icon-btn" id="btn-theme" title="切换浅色 / 深色主题" onclick="toggleTheme()">
+            <svg id="theme-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+            </svg>
+          </button>
+          <button class="btn primary" onclick="showToast('触发一键全部签到')">一键全部签到</button>
+        </div>
+      </header>
+
+      <div class="canvas">
+        <div class="settings-wrap">
+          <div class="set-header">
+            <div class="set-tabs" role="tablist">
+              <button class="set-tab active" id="tab-general" role="tab" aria-selected="true" onclick="switchTab('general')">常规</button>
+              <button class="set-tab" id="tab-backups" role="tab" aria-selected="false" onclick="switchTab('backups')">历史备份</button>
+            </div>
+            <div class="set-header-actions">
+              <button class="btn small" onclick="showToast('正在同步全部平台…')">立即同步</button>
+              <button class="btn small" onclick="showToast('已打开本地数据目录')">打开数据目录</button>
+            </div>
+          </div>
+
+          <!-- ==================== 常规设置（纯单列） ==================== -->
+          <div id="pane-general" class="set-list-col">
+            <div class="set-group-label">外观与系统</div>
+
+            <!-- 外观与动效（默认收起，仅说明默认展开） -->
+            <section class="set-block" data-block="appearance">
+              <div class="set-block-head">
+                <button class="set-toggle" onclick="toggleBlock(this)">
+                  <span class="set-chevron"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"/></svg></span>
+                  <span class="set-title">外观与动效</span>
+                  <span class="set-meta" id="meta-appearance">深色</span>
+                </button>
+              </div>
+              <div class="set-block-body">
+                <div class="set-row">
+                  <div class="set-row-copy">
+                    <strong>界面主题</strong>
+                    <span>所有卡片层级、描边、蛋托封面与弹窗自动适配深浅色。</span>
+                  </div>
+                  <div class="theme-seg" role="radiogroup">
+                    <button class="theme-seg-btn" data-theme-opt="light" onclick="setTheme('light')">浅色</button>
+                    <button class="theme-seg-btn active" data-theme-opt="dark" onclick="setTheme('dark')">深色</button>
+                    <button class="theme-seg-btn" data-theme-opt="system" onclick="setTheme('system')">跟随系统</button>
+                  </div>
+                </div>
+                <div class="set-row">
+                  <div class="set-row-copy">
+                    <strong>精致微交互</strong>
+                    <span>开启 270° 扫针自检、光斑呼吸、准星锁定与签到抬升反馈。</span>
+                  </div>
+                  <label class="switch">
+                    <input type="checkbox" checked onchange="syncAppearanceMeta(this)" />
+                    <span id="motion-txt">已开启</span>
+                  </label>
+                </div>
+              </div>
+            </section>
+
+            <!-- 关闭窗口 -->
+            <section class="set-block" data-block="close">
+              <div class="set-block-head">
+                <button class="set-toggle" onclick="toggleBlock(this)">
+                  <span class="set-chevron"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"/></svg></span>
+                  <span class="set-title">关闭窗口</span>
+                  <span class="set-meta-pill" id="meta-close">最小化到系统托盘</span>
+                </button>
+              </div>
+              <div class="set-block-body">
+                <p class="set-hint">点窗口关闭按钮时的行为。最小化到托盘后，自动签到与后台同步会继续运行。</p>
+                <div class="radio-stack">
+                  <div class="radio-card" onclick="selectClose(this, '每次询问')">
+                    <span class="radio-dot"></span>
+                    <div class="radio-copy"><strong>每次询问</strong><span>弹确认框，自己选择最小化还是退出</span></div>
+                  </div>
+                  <div class="radio-card active" onclick="selectClose(this, '最小化到系统托盘')">
+                    <span class="radio-dot"></span>
+                    <div class="radio-copy"><strong>最小化到系统托盘</strong><span>后台继续签到和同步，托盘右键可彻底退出</span></div>
+                  </div>
+                  <div class="radio-card" onclick="selectClose(this, '直接退出')">
+                    <span class="radio-dot"></span>
+                    <div class="radio-copy"><strong>直接退出</strong><span>关闭窗口即结束程序</span></div>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <!-- 开机启动 -->
+            <section class="set-block" data-block="autostart">
+              <div class="set-block-head">
+                <button class="set-toggle" onclick="toggleBlock(this)">
+                  <span class="set-chevron"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"/></svg></span>
+                  <span class="set-title">开机启动</span>
+                  <span class="set-meta">静默驻留托盘，不弹窗不抢焦点</span>
+                </button>
+                <div class="set-head-action" onclick="event.stopPropagation()">
+                  <label class="switch">
+                    <input type="checkbox" checked onchange="this.nextElementSibling.textContent=this.checked?'已开启':'已关闭'" />
+                    <span>已开启</span>
+                  </label>
+                </div>
+              </div>
+              <div class="set-block-body">
+                <p class="set-hint">开机后静默启动到系统托盘，自动签到无需手动打开；启动时不弹窗、不抢焦点。要彻底结束程序，用托盘右键「退出」。</p>
+              </div>
+            </section>
+
+            <!-- 应用内提醒 -->
+            <section class="set-block" data-block="notify">
+              <div class="set-block-head">
+                <button class="set-toggle" onclick="toggleBlock(this)">
+                  <span class="set-chevron"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"/></svg></span>
+                  <span class="set-title">应用内提醒</span>
+                  <span class="set-meta">签到失败 · 低额度 · 即将到期</span>
+                </button>
+                <div class="set-head-action" onclick="event.stopPropagation()">
+                  <label class="switch">
+                    <input type="checkbox" checked onchange="this.nextElementSibling.textContent=this.checked?'已开启':'已关闭'" />
+                    <span>已开启</span>
+                  </label>
+                </div>
+              </div>
+              <div class="set-block-body">
+                <p class="set-hint">自动签到失败、额度低于预警线、即将到期或可领取时会生成提醒。窗口隐藏时也会保存，可通过顶栏铃铛或托盘右键查看。</p>
+              </div>
+            </section>
+
+            <div class="set-group-label">同步与自动签到调度</div>
+
+            <!-- 自动同步 -->
+            <section class="set-block" data-block="sync">
+              <div class="set-block-head">
+                <button class="set-toggle" onclick="toggleBlock(this)">
+                  <span class="set-chevron"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"/></svg></span>
+                  <span class="set-title">自动同步</span>
+                  <span class="set-meta-pill">45 秒界面刷新</span>
+                  <span class="set-meta">8 个平台后台间隔</span>
+                </button>
+                <div class="set-head-action" onclick="event.stopPropagation()">
+                  <label class="switch">
+                    <input type="checkbox" checked onchange="this.nextElementSibling.textContent=this.checked?'已开启':'已关闭'" />
+                    <span>已开启</span>
+                  </label>
+                </div>
+              </div>
+              <div class="set-block-body">
+                <div class="set-row">
+                  <div class="set-row-copy">
+                    <strong>界面自动刷新</strong>
+                    <span>窗口打开时按此间隔拉取最新积分与签到状态；与各平台后台同步间隔相互独立。</span>
+                  </div>
+                  <select class="set-select">
+                    <option>45 秒（默认）</option>
+                    <option>30 秒</option>
+                    <option>1 分钟</option>
+                    <option>5 分钟</option>
+                    <option>关闭（仅手动）</option>
+                    <option>自定义…</option>
+                  </select>
+                </div>
+                <table class="set-table">
+                  <thead>
+                    <tr>
+                      <th>平台</th>
+                      <th class="r">后台间隔（分钟）</th>
+                      <th class="r">账号数</th>
+                    </tr>
+                  </thead>
+                  <tbody id="sync-tbody"></tbody>
+                </table>
+              </div>
+            </section>
+
+            <!-- 自动签到调度 -->
+            <section class="set-block" data-block="schedule">
+              <div class="set-block-head">
+                <button class="set-toggle" onclick="toggleBlock(this)">
+                  <span class="set-chevron"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"/></svg></span>
+                  <span class="set-title">自动签到调度</span>
+                  <span class="set-meta-pill">错峰执行</span>
+                  <span class="set-meta">6 / 8 平台启用 · 错过自动补签</span>
+                </button>
+                <div class="set-head-action" onclick="event.stopPropagation()">
+                  <label class="switch">
+                    <input type="checkbox" checked onchange="this.nextElementSibling.textContent=this.checked?'已开启':'已关闭'" />
+                    <span>已开启</span>
+                  </label>
+                </div>
+              </div>
+              <div class="set-block-body">
+                <div class="set-row">
+                  <div class="set-row-copy">
+                    <strong>错过时间窗自动补签</strong>
+                    <span>软件未在窗口内运行时，下次打开仍补跑一次（每天每账号最多一次）。</span>
+                  </div>
+                  <label class="switch">
+                    <input type="checkbox" checked onchange="this.nextElementSibling.textContent=this.checked?'已开启':'已关闭'" />
+                    <span>已开启</span>
+                  </label>
+                </div>
+                <table class="set-table">
+                  <thead>
+                    <tr>
+                      <th>平台</th>
+                      <th class="c">启用</th>
+                      <th class="r">执行时间窗</th>
+                    </tr>
+                  </thead>
+                  <tbody id="sched-tbody"></tbody>
+                </table>
+              </div>
+            </section>
+
+            <div class="set-group-label">更新、数据与换机迁移</div>
+
+            <!-- 软件更新 -->
+            <section class="set-block" data-block="update">
+              <div class="set-block-head">
+                <button class="set-toggle" onclick="toggleBlock(this)">
+                  <span class="set-chevron"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"/></svg></span>
+                  <span class="set-title">软件更新</span>
+                  <span class="set-meta-pill mono">v0.2.10</span>
+                  <span class="set-meta">自动源 · 上次检查 今天 10:08</span>
+                </button>
+              </div>
+              <div class="set-block-body">
+                <div class="set-row">
+                  <div class="set-row-copy">
+                    <strong>自动检查更新</strong>
+                    <span>启动 1 分钟后检查一次，之后每 6 小时自动检查。</span>
+                  </div>
+                  <label class="switch">
+                    <input type="checkbox" checked onchange="this.nextElementSibling.textContent=this.checked?'已开启':'已关闭'" />
+                    <span>已开启</span>
+                  </label>
+                </div>
+                <div class="set-row">
+                  <div class="set-row-copy">
+                    <strong>更新源</strong>
+                    <span>自动：国内镜像（Gitee）优先，失败回退 GitHub。</span>
+                  </div>
+                  <select class="set-select">
+                    <option>自动（推荐）</option>
+                    <option>国内镜像（Gitee）</option>
+                    <option>GitHub</option>
+                  </select>
+                </div>
+                <div class="set-row">
+                  <div class="set-row-copy">
+                    <strong>当前版本 v0.2.10</strong>
+                    <span>macOS dmg 分发版 · 下载新版覆盖安装即可，账号与配置不丢。</span>
+                  </div>
+                  <button class="btn small" onclick="showToast('当前已是最新版本')">检查更新</button>
+                </div>
+              </div>
+            </section>
+
+            <!-- 数据与加密存储 -->
+            <section class="set-block" data-block="data">
+              <div class="set-block-head">
+                <button class="set-toggle" onclick="toggleBlock(this)">
+                  <span class="set-chevron"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"/></svg></span>
+                  <span class="set-title">数据与加密存储</span>
+                  <span class="set-meta">本机钥匙串 / DPAPI 加密落盘</span>
+                </button>
+              </div>
+              <div class="set-block-body">
+                <p class="set-hint">账号池、配置、调度计划和签到流水都存在这里。凭据加密后落盘，明文仅驻留内存，绝不写进日志。</p>
+                <div class="set-path-box">
+                  <span>~/Library/Application Support/com.skyblueee.checkinbox</span>
+                  <button class="btn small" onclick="showToast('已打开数据目录')">打开目录</button>
+                </div>
+              </div>
+            </section>
+
+            <!-- 账号迁移 -->
+            <section class="set-block" data-block="transfer">
+              <div class="set-block-head">
+                <button class="set-toggle" onclick="toggleBlock(this)">
+                  <span class="set-chevron"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"/></svg></span>
+                  <span class="set-title">账号迁移</span>
+                  <span class="set-meta">换电脑导入 / 导出 · 支持 Cockpit Tools 兼容格式</span>
+                </button>
+              </div>
+              <div class="set-block-body">
+                <p class="set-hint">导出的迁移文件默认口令加密，导入前自动为当前账号池保留快照，可随时还原。<b>Trae CN 令牌按设备绑定</b>，换机导入后需重新授权一次；其余平台凭据可直接换机使用。</p>
+                <div style="display:flex;gap:8px;">
+                  <button class="btn small" onclick="showToast('打开导出迁移包弹窗')">导出账号…</button>
+                  <button class="btn small" onclick="showToast('打开导入迁移包弹窗')">导入账号…</button>
+                </div>
+              </div>
+            </section>
+
+            <div class="set-group-label">关于</div>
+
+            <!-- 说明（永远置底，符合 AGENTS.md） -->
+            <section class="set-block open" data-block="about">
+              <div class="set-block-head">
+                <button class="set-toggle" onclick="toggleBlock(this)">
+                  <span class="set-chevron"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"/></svg></span>
+                  <span class="set-title">说明</span>
+                  <span class="set-meta">使用边界 · 风险 · 分区口径</span>
+                </button>
+              </div>
+              <div class="set-block-body">
+                <div class="about-group">
+                  <div>
+                    <h4>这是什么</h4>
+                    <ul>
+                      <li>纯本地桌面工具：账号、凭据、聊天归档都只存在你自己的电脑上。</li>
+                      <li>只操作你自己已登录的账号，把每日领取、额度查询、多账号切换收进一个窗口。</li>
+                      <li>调用各客户端内部接口（非公开 OpenAPI），接口变更后功能可能失效。</li>
+                    </ul>
+                  </div>
+                  <div>
+                    <h4>这不是什么</h4>
+                    <ul>
+                      <li><b>不是反向代理</b>：不监听任何端口，不对外提供 API，不转发模型请求。</li>
+                      <li><b>不共享、不代领、不转售</b> 账号或积分；账号只属于你自己。</li>
+                      <li>不修改客户端程序本体（写入登录态前一律先备份）。</li>
+                    </ul>
+                  </div>
+                </div>
+
+                <p class="about-warn">
+                  <b>风险提示：</b>本工具使用非公开内部接口，可能违反各平台服务条款；多账号签到存在被限制或封号的风险。请只添加你自己真实持有的账号并自行承担使用后果。导出的迁移文件包含登录凭据，不要发给他人、用完及时删除。
+                </p>
+
+                <ul class="set-list">
+                  <li><b>自动签到</b>：WorkBuddy、MiniMax Code、Trae 免费用户每天可领；Qoder CN 限新注册或付费用户。</li>
+                  <li><b>需手动领取</b>：豆包受活动页风控限制需手动签；ZCode 额度活动需官方客户端领取。</li>
+                  <li><b>仅查看额度</b>：妙手无每日签到，仅汇总注册与月度自动发放额度。</li>
+                </ul>
+              </div>
+            </section>
+          </div>
+
+          <!-- ==================== 历史备份 Tab ==================== -->
+          <div id="pane-backups" style="display:none;">
+            <section class="set-block open">
+              <div class="set-block-head">
+                <div class="set-toggle" style="cursor:default;">
+                  <span class="set-title">换号聊天记录与登录态备份</span>
+                  <span class="set-meta-pill mono">3 份 · 14.2 MB</span>
+                </div>
+                <div class="set-head-action">
+                  <button class="btn small" onclick="showToast('已清理 30 天前旧备份')">清理 30 天前</button>
+                </div>
+              </div>
+              <div class="set-block-body">
+                <table class="set-table">
+                  <thead>
+                    <tr>
+                      <th>备份时间</th>
+                      <th>平台</th>
+                      <th>包含内容</th>
+                      <th class="r">操作</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td class="mono">2026-12-06 09:12</td>
+                      <td><span class="set-dot" style="background:#0052d9;"></span>WorkBuddy</td>
+                      <td style="color:var(--text-2)">登录态 + 18 条本地会话</td>
+                      <td class="r"><button class="link-btn" onclick="showToast('已触发还原确认')">还原</button></td>
+                    </tr>
+                    <tr>
+                      <td class="mono">2026-12-05 21:40</td>
+                      <td><span class="set-dot" style="background:#0ea5e9;"></span>Trae CN</td>
+                      <td style="color:var(--text-2)">登录态快照</td>
+                      <td class="r"><button class="link-btn" onclick="showToast('已触发还原确认')">还原</button></td>
+                    </tr>
+                    <tr>
+                      <td class="mono">2026-12-03 14:15</td>
+                      <td><span class="set-dot" style="background:#e11d48;"></span>MiniMax Code</td>
+                      <td style="color:var(--text-2)">账号池换机前快照</td>
+                      <td class="r"><button class="link-btn" onclick="showToast('已触发还原确认')">还原</button></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <div class="toast" id="toast" role="status"></div>
+
+  <script>
+    const PLATFORMS = [
+      { id: "workbuddy", name: "WorkBuddy", accent: "#0052d9", interval: 10, count: 2, enabled: true, start: "08:00", end: "09:00" },
+      { id: "minimax", name: "MiniMax Code", accent: "#e11d48", interval: 10, count: 1, enabled: true, start: "08:00", end: "09:00" },
+      { id: "trae", name: "Trae CN", accent: "#0ea5e9", interval: 15, count: 1, enabled: true, start: "08:30", end: "09:30" },
+      { id: "qoder", name: "Qoder CN", accent: "#10b981", interval: 15, count: 1, enabled: true, start: "10:05", end: "11:00" },
+      { id: "zcode", name: "ZCode", accent: "#7c3aed", interval: 15, count: 1, enabled: false, start: "09:00", end: "10:00" },
+      { id: "doubao", name: "豆包", accent: "#2563eb", interval: 30, count: 1, enabled: false, start: "09:00", end: "10:00" },
+      { id: "miaoshou", name: "妙手", accent: "#f59e0b", interval: 30, count: 1, enabled: true, start: "08:00", end: "09:00" },
+      { id: "codearts", name: "华为码道", accent: "#dc2626", interval: 30, count: 1, enabled: true, start: "08:00", end: "09:00" },
+    ];
+
+    document.getElementById("sync-tbody").innerHTML = PLATFORMS.map((p) => `
+      <tr>
+        <td><span class="set-dot" style="background:${p.accent}"></span>${p.name}</td>
+        <td class="r"><label class="num-pill"><input type="number" min="1" max="1440" value="${p.interval}" /><span>分钟</span></label></td>
+        <td class="r mono">${p.count}</td>
+      </tr>
+    `).join("");
+
+    document.getElementById("sched-tbody").innerHTML = PLATFORMS.map((p) => `
+      <tr class="${p.enabled ? "" : "muted"}">
+        <td><span class="set-dot" style="background:${p.accent}"></span>${p.name}</td>
+        <td class="c"><input type="checkbox" class="plat-check" ${p.enabled ? "checked" : ""} onchange="this.closest('tr').classList.toggle('muted', !this.checked)" /></td>
+        <td class="r">
+          <span class="time-pill">
+            <input type="text" value="${p.start}" aria-label="${p.name} 起" />
+            <span>→</span>
+            <input type="text" value="${p.end}" aria-label="${p.name} 止" />
+          </span>
+        </td>
+      </tr>
+    `).join("");
+
+    function toggleBlock(btn) {
+      btn.closest(".set-block").classList.toggle("open");
+      syncExpandAllBtn();
+    }
+
+    function syncExpandAllBtn() {
+      const blocks = Array.from(document.querySelectorAll("#pane-general .set-block"));
+      const allOpen = blocks.every((b) => b.classList.contains("open"));
+      document.getElementById("btn-expand-all").textContent = allOpen ? "全部收起" : "全部展开";
+    }
+
+    function toggleAllBlocks() {
+      const blocks = Array.from(document.querySelectorAll("#pane-general .set-block"));
+      const allOpen = blocks.every((b) => b.classList.contains("open"));
+      blocks.forEach((b) => b.classList.toggle("open", !allOpen));
+      syncExpandAllBtn();
+    }
+
+    function switchTab(tab) {
+      document.getElementById("pane-general").style.display = tab === "general" ? "flex" : "none";
+      document.getElementById("pane-backups").style.display = tab === "backups" ? "block" : "none";
+      document.getElementById("tab-general").classList.toggle("active", tab === "general");
+      document.getElementById("tab-backups").classList.toggle("active", tab === "backups");
+    }
+
+    function selectClose(el, label) {
+      el.parentElement.querySelectorAll(".radio-card").forEach((c) => c.classList.remove("active"));
+      el.classList.add("active");
+      document.getElementById("meta-close").textContent = label;
+    }
+
+    let currentPref = "dark";
+    function setTheme(pref) {
+      currentPref = pref;
+      const resolved = pref === "system"
+        ? (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")
+        : pref;
+      document.documentElement.dataset.theme = resolved;
+      document.querySelectorAll("[data-theme-opt]").forEach((b) => {
+        b.classList.toggle("active", b.dataset.themeOpt === pref);
+      });
+      const icon = document.getElementById("theme-icon");
+      icon.innerHTML = resolved === "dark"
+        ? '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>'
+        : '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>';
+      syncAppearanceMeta();
+    }
+
+    function toggleTheme() {
+      const cur = document.documentElement.dataset.theme;
+      setTheme(cur === "dark" ? "light" : "dark");
+    }
+
+    function syncAppearanceMeta(cb) {
+      if (cb) document.getElementById("motion-txt").textContent = cb.checked ? "已开启" : "已减弱";
+      const motionOff = document.getElementById("motion-txt").textContent === "已减弱";
+      const label = currentPref === "system" ? "跟随系统" : currentPref === "dark" ? "深色" : "浅色";
+      document.getElementById("meta-appearance").textContent = label + (motionOff ? " · 减弱动效" : "");
+    }
+
+    let toastTimer;
+    function showToast(msg) {
+      const t = document.getElementById("toast");
+      t.textContent = msg;
+      t.classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => t.classList.remove("show"), 2000);
+    }
+  </script>
+</body>
+</html>

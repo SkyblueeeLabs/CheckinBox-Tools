@@ -27,6 +27,7 @@ const UI_REFRESH_PRESETS: Array<{ value: number; label: string }> = [
 /** 设置页的可折叠卡片：默认收起，点标题展开。 */
 function SetBlock({
   title,
+  pill,
   meta,
   action,
   wide,
@@ -35,6 +36,7 @@ function SetBlock({
   children,
 }: {
   title: string;
+  pill?: string;
   meta?: string;
   action?: ReactNode;
   /** 占满整行（说明这类长文本块用） */
@@ -52,8 +54,6 @@ function SetBlock({
           aria-expanded={open}
           onClick={onToggle}
         >
-          <span className="set-title">{title}</span>
-          {meta && <span className="set-meta">{meta}</span>}
           <svg
             className="set-chevron"
             width="14"
@@ -68,8 +68,11 @@ function SetBlock({
           >
             <path d="m6 9 6 6 6-6" />
           </svg>
+          <span className="set-title">{title}</span>
+          {pill && <span className="set-meta-pill">{pill}</span>}
+          {meta && <span className="set-meta">{meta}</span>}
         </button>
-        {action}
+        {action && <div className="set-head-action">{action}</div>}
       </div>
       {open && <div className="set-block-body">{children}</div>}
     </div>
@@ -203,58 +206,207 @@ export default function SettingsPanel({
     () => Object.fromEntries(providers.map((p) => [p.id, p.accent])),
     [providers]
   );
+  const uiRefreshBadge =
+    uiSeconds <= 0
+      ? "手动刷新"
+      : uiSeconds >= 60 && uiSeconds % 60 === 0
+        ? `${uiSeconds / 60} 分钟刷新`
+        : `${uiSeconds} 秒界面刷新`;
+  const schedProviders = providers.filter((p) => !!agents[p.id]);
+  const schedEnabledCount = schedProviders.filter((p) => agents[p.id]?.enabled).length;
+  const updateSourceLabel =
+    updateSource === "gitee" ? "国内镜像" : updateSource === "github" ? "GitHub" : "自动源";
 
   return (
     <section className="panel settings">
-      <header className="panel-head">
-        <div className="panel-title">
-          <span className="panel-mark settings-panel-mark">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-              <circle cx="12" cy="12" r="3" />
-              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-            </svg>
-          </span>
-          <div>
-            <h2>设置</h2>
-            <p className="panel-sub">同步 / 调度 / 数据目录 / 历史备份</p>
+      <div className="settings-wrap">
+        <div className="set-header">
+          <div className="set-tabs" role="tablist">
+            <button
+              role="tab"
+              aria-selected={tab === "general"}
+              className={`set-tab ${tab === "general" ? "active" : ""}`}
+              onClick={() => setTab("general")}
+            >
+              常规
+            </button>
+            <button
+              role="tab"
+              aria-selected={tab === "backups"}
+              className={`set-tab ${tab === "backups" ? "active" : ""}`}
+              onClick={() => setTab("backups")}
+            >
+              历史备份
+            </button>
+          </div>
+          <div className="set-header-actions">
+            <button className="btn small" onClick={onSyncNow} disabled={busy || syncing}>
+              {syncing ? "同步中…" : "立即同步"}
+            </button>
+            <button className="btn small" onClick={onOpenDataDir} disabled={busy}>
+              打开数据目录
+            </button>
           </div>
         </div>
-        <div className="panel-actions">
-          <button className="btn small" onClick={onSyncNow} disabled={busy || syncing}>
-            {syncing ? "同步中…" : "立即同步"}
-          </button>
-          <button className="btn small" onClick={onOpenDataDir} disabled={busy}>
-            打开数据目录
-          </button>
-        </div>
-      </header>
-
-      <div className="set-tabs" role="tablist">
-        <button
-          role="tab"
-          aria-selected={tab === "general"}
-          className={`set-tab ${tab === "general" ? "active" : ""}`}
-          onClick={() => setTab("general")}
-        >
-          常规
-        </button>
-        <button
-          role="tab"
-          aria-selected={tab === "backups"}
-          className={`set-tab ${tab === "backups" ? "active" : ""}`}
-          onClick={() => setTab("backups")}
-        >
-          历史备份
-        </button>
-      </div>
 
       {tab === "backups" ? (
         <BackupPanel providerNames={providerNames} providerAccents={providerAccents} />
       ) : (
         <div className="set-grid">
+        <div className="set-group-label">外观与系统</div>
+
+        {/* ---------- 外观与动效（v0.3 语义化亮 / 暗双主题 + 精致微交互开关） ---------- */}
+        <SetBlock
+          title="外观与动效"
+          meta={`${themePref === "system" ? "跟随系统" : themePref === "dark" ? "深色" : "浅色"}${motionEnabled ? "" : " · 减弱动效"}`}
+          open={openBlocks.has("appearance")}
+          onToggle={() => toggleBlock("appearance")}
+        >
+          <div className="set-row">
+            <div className="set-row-label">
+              <span className="set-row-title">界面主题</span>
+              <span className="set-row-desc">所有卡片层级、描边、蛋托封面与弹窗自动适配深浅色。</span>
+            </div>
+            <div className="theme-seg" role="radiogroup" aria-label="界面主题">
+              {(
+                [
+                  { value: "light", label: "浅色" },
+                  { value: "dark", label: "深色" },
+                  { value: "system", label: "跟随系统" },
+                ] as Array<{ value: ThemePref; label: string }>
+              ).map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={themePref === opt.value}
+                  className={`theme-seg-btn ${themePref === opt.value ? "active" : ""}`}
+                  onClick={() => setThemePref(opt.value)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="set-row">
+            <div className="set-row-label">
+              <span className="set-row-title">精致微交互</span>
+              <span className="set-row-desc">开启 270° 扫针自检、光斑呼吸、准星锁定与签到成功抬升反馈。</span>
+            </div>
+            <label className="switch">
+              <input
+                type="checkbox"
+                checked={motionEnabled}
+                onChange={(e) => setMotionEnabled(e.target.checked)}
+              />
+              <span>{motionEnabled ? "已开启" : "已减弱"}</span>
+            </label>
+          </div>
+        </SetBlock>
+
+        {/* ---------- 关闭窗口 ---------- */}
+        <SetBlock
+          title="关闭窗口"
+          pill={closeLabel || undefined}
+          open={openBlocks.has("close")}
+          onToggle={() => toggleBlock("close")}
+        >
+          <p className="set-hint">
+            点右上角 × 时的行为。最小化到托盘后，自动签到和后台同步会继续运行；
+            要彻底结束程序，用托盘右键菜单里的「退出」。
+          </p>
+          <div className="close-choices">
+            {CLOSE_OPTIONS.map((opt) => (
+              <label
+                key={opt.value}
+                className={`close-choice ${config.closeAction === opt.value ? "active" : ""}`}
+              >
+                <input
+                  type="radio"
+                  name="close-action"
+                  value={opt.value}
+                  checked={config.closeAction === opt.value}
+                  onChange={() => onCloseAction(opt.value)}
+                />
+                <span className="close-choice-text">
+                  <span className="close-choice-label">{opt.label}</span>
+                  <span className="close-choice-desc">{opt.desc}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+        </SetBlock>
+
+        {/* ---------- 开机启动 ---------- */}
+        <SetBlock
+          title="开机启动"
+          meta={autostartEnabled === null ? "读取中" : "静默驻留托盘，不弹窗不抢焦点"}
+          open={openBlocks.has("autostart")}
+          onToggle={() => toggleBlock("autostart")}
+          action={
+            <label className="switch">
+              <input
+                type="checkbox"
+                checked={autostartEnabled === true}
+                disabled={autostartEnabled === null}
+                onChange={(e) => onAutostartChange(e.target.checked)}
+              />
+              <span>
+                {autostartEnabled === null
+                  ? "读取中"
+                  : autostartEnabled
+                    ? "已开启"
+                    : "已关闭"}
+              </span>
+            </label>
+          }
+        >
+          <p className="set-hint">
+            开机后静默启动到系统托盘，自动签到不用等你手动打开；
+            启动时不弹窗、不抢焦点。要彻底结束程序，用托盘右键「退出」。
+          </p>
+        </SetBlock>
+
+        {/* ---------- 应用内提醒 ---------- */}
+        <SetBlock
+          title="应用内提醒"
+          meta="签到失败 · 低额度 · 即将到期"
+          open={openBlocks.has("notify")}
+          onToggle={() => toggleBlock("notify")}
+          action={
+            <label className="switch">
+              <input
+                type="checkbox"
+                checked={config.notificationsEnabled}
+                onChange={(e) => onNotificationsEnabled(e.target.checked)}
+              />
+              <span>{config.notificationsEnabled ? "已开启" : "已关闭"}</span>
+            </label>
+          }
+        >
+          <p className="set-hint">
+            自动签到失败、额度低于预警线、即将到期或可领取时会生成提醒。
+            窗口隐藏时也会保存，可通过窗口顶部或托盘右键的「应用内提醒」查看。
+          </p>
+          {import.meta.env.DEV && (
+            <button
+              className="btn small"
+              style={{ alignSelf: "flex-start" }}
+              onClick={onTestNotification}
+              title="仅开发模式显示，正式发版自动隐藏"
+            >
+              发送测试提醒（仅开发模式）
+            </button>
+          )}
+        </SetBlock>
+
+        <div className="set-group-label">同步与自动签到调度</div>
+
         {/* ---------- 自动同步 ---------- */}
         <SetBlock
           title="自动同步"
+          pill={uiRefreshBadge}
+          meta={`${providers.length} 个平台后台间隔`}
           open={openBlocks.has("sync")}
           onToggle={() => toggleBlock("sync")}
           action={
@@ -378,6 +530,12 @@ export default function SettingsPanel({
         {/* ---------- 自动签到调度 ---------- */}
         <SetBlock
           title="自动签到调度"
+          pill="错峰执行"
+          meta={
+            schedProviders.length > 0
+              ? `${schedEnabledCount} / ${schedProviders.length} 平台启用`
+              : "按平台时间窗运行"
+          }
           open={openBlocks.has("schedule")}
           onToggle={() => toggleBlock("schedule")}
           action={
@@ -434,7 +592,7 @@ export default function SettingsPanel({
                 const view = agents[p.id];
                 if (!view) return null;
                 return (
-                  <tr key={p.id}>
+                  <tr key={p.id} className={view.enabled ? undefined : "is-disabled"}>
                     <td>
                       <span className="set-dot" style={{ background: p.accent }} />
                       {p.name}
@@ -470,10 +628,13 @@ export default function SettingsPanel({
           </table>
         </SetBlock>
 
+        <div className="set-group-label">更新、数据与换机迁移</div>
+
         {/* ---------- 软件更新 ---------- */}
         <SetBlock
           title="软件更新"
-          meta={currentVersion ? `v${currentVersion}` : undefined}
+          pill={currentVersion ? `v${currentVersion}` : undefined}
+          meta={`${updateSourceLabel}${lastCheckLabel ? ` · 上次检查 ${lastCheckLabel}` : ""}`}
           open={openBlocks.has("update")}
           onToggle={() => toggleBlock("update")}
         >
@@ -565,112 +726,23 @@ export default function SettingsPanel({
           )}
         </SetBlock>
 
-        {/* ---------- 关闭窗口 ---------- */}
-        <SetBlock
-          title="关闭窗口"
-          meta={closeLabel}
-          open={openBlocks.has("close")}
-          onToggle={() => toggleBlock("close")}
-        >
-          <p className="set-hint">
-            点右上角 × 时的行为。最小化到托盘后，自动签到和后台同步会继续运行；
-            要彻底结束程序，用托盘右键菜单里的「退出」。
-          </p>
-          <div className="close-choices">
-            {CLOSE_OPTIONS.map((opt) => (
-              <label
-                key={opt.value}
-                className={`close-choice ${config.closeAction === opt.value ? "active" : ""}`}
-              >
-                <input
-                  type="radio"
-                  name="close-action"
-                  value={opt.value}
-                  checked={config.closeAction === opt.value}
-                  onChange={() => onCloseAction(opt.value)}
-                />
-                <span className="close-choice-text">
-                  <span className="close-choice-label">{opt.label}</span>
-                  <span className="close-choice-desc">{opt.desc}</span>
-                </span>
-              </label>
-            ))}
-          </div>
-        </SetBlock>
-
-        {/* ---------- 开机启动 ---------- */}
-        <SetBlock
-          title="开机启动"
-          meta={autostartEnabled === null ? "读取中" : undefined}
-          open={openBlocks.has("autostart")}
-          onToggle={() => toggleBlock("autostart")}
-          action={
-            <label className="switch">
-              <input
-                type="checkbox"
-                checked={autostartEnabled === true}
-                disabled={autostartEnabled === null}
-                onChange={(e) => onAutostartChange(e.target.checked)}
-              />
-              <span>
-                {autostartEnabled === null
-                  ? "读取中"
-                  : autostartEnabled
-                    ? "已开启"
-                    : "已关闭"}
-              </span>
-            </label>
-          }
-        >
-          <p className="set-hint">
-            开机后静默启动到系统托盘，自动签到不用等你手动打开；
-            启动时不弹窗、不抢焦点。要彻底结束程序，用托盘右键「退出」。
-          </p>
-        </SetBlock>
-
-        {/* ---------- 应用内提醒 ---------- */}
-        <SetBlock
-          title="应用内提醒"
-          open={openBlocks.has("notify")}
-          onToggle={() => toggleBlock("notify")}
-          action={
-            <label className="switch">
-              <input
-                type="checkbox"
-                checked={config.notificationsEnabled}
-                onChange={(e) => onNotificationsEnabled(e.target.checked)}
-              />
-              <span>{config.notificationsEnabled ? "已开启" : "已关闭"}</span>
-            </label>
-          }
-        >
-          <p className="set-hint">
-            自动签到失败、额度低于预警线、即将到期或可领取时会生成提醒。
-            窗口隐藏时也会保存，可通过窗口顶部或托盘右键的「应用内提醒」查看。
-          </p>
-          {import.meta.env.DEV && (
-            <button
-              className="btn small"
-              style={{ alignSelf: "flex-start" }}
-              onClick={onTestNotification}
-              title="仅开发模式显示，正式发版自动隐藏"
-            >
-              发送测试提醒（仅开发模式）
-            </button>
-          )}
-        </SetBlock>
-
         {/* ---------- 数据 ---------- */}
         <SetBlock
-          title="数据"
+          title="数据与加密存储"
+          meta="本机钥匙串 / DPAPI 加密落盘"
           open={openBlocks.has("data")}
           onToggle={() => toggleBlock("data")}
         >
           <p className="set-hint">
-            账号池、配置、调度计划和签到流水都存在这里。凭据用 Windows DPAPI 加密后落盘，
+            账号池、配置、调度计划和签到流水都存在这里。凭据经系统加密（Windows DPAPI / macOS 钥匙串）后落盘，
             明文只存在于内存，不会写进日志。
           </p>
-          <p className="set-path">{overview.dataDir}</p>
+          <div className="set-path-box">
+            <p className="set-path">{overview.dataDir}</p>
+            <button className="btn small" onClick={onOpenDataDir} disabled={busy}>
+              打开目录
+            </button>
+          </div>
         </SetBlock>
 
         {/* ---------- 账号迁移 ---------- */}
@@ -700,56 +772,9 @@ export default function SettingsPanel({
           </div>
         </SetBlock>
 
-        {/* ---------- 外观与动效（v0.3 语义化亮 / 暗双主题 + 精致微交互开关） ---------- */}
-        <SetBlock
-          title="外观与动效"
-          meta={`${themePref === "system" ? "跟随系统" : themePref === "dark" ? "深色" : "浅色"}${motionEnabled ? "" : " · 减弱动效"}`}
-          open={openBlocks.has("appearance")}
-          onToggle={() => toggleBlock("appearance")}
-        >
-          <div className="set-row">
-            <div>
-              <strong>界面主题</strong>
-              <p className="set-hint">所有卡片层级、描边、蛋托封面与弹窗自动适配深浅色。</p>
-            </div>
-            <div className="theme-seg" role="radiogroup" aria-label="界面主题">
-              {(
-                [
-                  { value: "light", label: "浅色" },
-                  { value: "dark", label: "深色" },
-                  { value: "system", label: "跟随系统" },
-                ] as Array<{ value: ThemePref; label: string }>
-              ).map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  role="radio"
-                  aria-checked={themePref === opt.value}
-                  className={`theme-seg-btn ${themePref === opt.value ? "active" : ""}`}
-                  onClick={() => setThemePref(opt.value)}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="set-row">
-            <div>
-              <strong>精致微交互</strong>
-              <p className="set-hint">开启 270° 扫针自检、光斑呼吸、准星锁定与签到成功抬升反馈。</p>
-            </div>
-            <label className="switch">
-              <input
-                type="checkbox"
-                checked={motionEnabled}
-                onChange={(e) => setMotionEnabled(e.target.checked)}
-              />
-              <span>{motionEnabled ? "已开启" : "已减弱"}</span>
-            </label>
-          </div>
-        </SetBlock>
+        <div className="set-group-label">关于</div>
 
-        {/* ---------- 说明（占满整行：使用边界 / 风险 / 分区口径） ---------- */}
+        {/* ---------- 说明（永远通栏置底：使用边界 / 风险 / 分区口径） ---------- */}
         <SetBlock
           title="说明"
           meta="使用边界 · 风险 · 分区口径"
@@ -761,7 +786,7 @@ export default function SettingsPanel({
             <div className="about-col">
               <h4 className="about-title">这是什么</h4>
               <ul className="set-list">
-                <li>一个<b>本地</b> Windows 桌面工具：账号、凭据、聊天归档都只存在你自己的电脑上。</li>
+                <li>一个<b>本地</b>桌面工具：账号、凭据、聊天归档都只存在你自己的电脑上。</li>
                 <li>只操作<b>你自己已登录</b>的账号，把每日领取、额度查询、多账号切换收进一个窗口。</li>
                 <li>相当于替你在各平台的官方客户端上点「领取」，帮你把多个账号的进度对齐。</li>
                 <li>调用的是各客户端的内部接口（非公开 OpenAPI），因此接口变更后功能可能失效。</li>
@@ -806,6 +831,7 @@ export default function SettingsPanel({
         </SetBlock>
         </div>
       )}
+      </div>
       {transferMode && (
         <TransferDialog
           mode={transferMode}

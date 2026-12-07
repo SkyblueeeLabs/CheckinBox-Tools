@@ -1695,6 +1695,236 @@ html[data-platform="macos"] .launch-inner {
   box-shadow: inset 0 0 0 1px var(--line);
 }
 
+/* ==========================================================================
+   设置页 · 纯单列通栏布局（居中 820px，零跳动、零空洞）
+   ========================================================================== */
+.settings-wrap {
+  max-width: 820px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.set-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.set-header .set-tabs {
+  margin-top: 0;
+  padding: 3px;
+  border-radius: 11px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  gap: 2px;
+}
+
+.set-header .set-tab {
+  height: 28px;
+  padding: 0 14px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-2);
+  transition: background 0.14s, color 0.14s, box-shadow 0.14s;
+}
+
+.set-header .set-tab:hover {
+  color: var(--text);
+}
+
+.set-header .set-tab.active {
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 650;
+  box-shadow: var(--shadow-xs);
+}
+
+.set-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.set-group-label {
+  margin: 8px 4px -2px;
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--text-3);
+  letter-spacing: 0.02em;
+}
+
+.settings .set-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 0;
+}
+
+.settings .set-block {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 0;
+  gap: 0;
+  box-shadow: var(--shadow-xs), inset 0 1px 0 var(--inner-highlight);
+  overflow: hidden;
+  transition: border-color 0.16s, box-shadow 0.16s;
+}
+
+.settings .set-block:hover {
+  border-color: var(--line-2);
+}
+
+.settings .set-block.open {
+  box-shadow: var(--shadow-sm), inset 0 1px 0 var(--inner-highlight);
+}
+
+.settings .set-block-head {
+  padding: 0 16px 0 0;
+  gap: 12px;
+  transition: background 0.14s;
+}
+
+.settings .set-block-head:hover {
+  background: color-mix(in srgb, var(--surface-2) 55%, transparent);
+}
+
+.settings .set-toggle {
+  padding: 13px 0 13px 16px;
+  gap: 10px;
+}
+
+.settings .set-head-action {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+.set-meta-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  font-size: 11px;
+  font-weight: 550;
+  color: var(--text-2);
+  white-space: nowrap;
+  flex: none;
+}
+
+.settings .set-block-body {
+  padding: 14px 18px 16px;
+  border-top: 1px solid var(--line);
+  gap: 12px;
+  background: color-mix(in srgb, var(--surface-2) 18%, var(--surface));
+}
+
+.settings .set-row {
+  padding-bottom: 0;
+  border-bottom: none;
+  flex-wrap: nowrap;
+  gap: 18px;
+}
+
+.settings .set-row + .set-row {
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+@media (max-width: 640px) {
+  .settings .set-row {
+    flex-wrap: wrap;
+  }
+}
+
+.settings .set-table {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.settings .set-table th {
+  background: color-mix(in srgb, var(--surface-2) 50%, var(--surface));
+  padding: 8px 12px;
+}
+
+.settings .set-table td {
+  padding: 8px 12px;
+}
+
+.settings .set-table tr.is-disabled td {
+  opacity: 0.52;
+}
+
+.settings .set-win {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+
+.settings .set-win input {
+  width: 50px;
+  height: 24px;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.set-path-box {
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.settings .close-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.settings .close-choice {
+  padding: 10px 13px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  transition: border-color 0.14s, background 0.14s;
+}
+
+.settings .close-choice:hover {
+  border-color: var(--line-2);
+}
+
+.settings .close-choice.active {
+  border-color: var(--blue);
+  background: var(--blue-soft);
+}
+
+.settings .close-choice-text {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
 /* 设置页：外观分段主题切换控件 */
 .theme-seg {
   display: inline-flex;
