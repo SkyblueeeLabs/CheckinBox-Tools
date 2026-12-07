@@ -92,6 +92,11 @@ export default function DashboardPanel({ overview, groups, onOpenAgent, announce
     return "全部处理完毕";
   })();
 
+  const claimedPct =
+    dailyAccountCount > 0 ? Math.min(100, Math.round((claimedCount / dailyAccountCount) * 100)) : 100;
+  const remainingPct =
+    pointsGranted > 0 ? Math.min(100, Math.max(0, Math.round((pointsRemaining / pointsGranted) * 100))) : 0;
+
   // 通用积分与 Token 额度拆开展示，避免 3 亿 Token 把几千积分淹没成 300.0M
   const stats = [
     {
@@ -104,6 +109,12 @@ export default function DashboardPanel({ overview, groups, onOpenAgent, announce
           : "不含 Token 额度"
         : undefined,
       tone: undefined as "warn" | undefined,
+      gauge: {
+        pct: remainingPct,
+        offset: Math.round(120 - (120 * remainingPct) / 100),
+        color: "var(--blue)",
+        delay: "0ms",
+      },
     },
     {
       label: hasTokenQuota ? "累计发放积分" : "累计发放总积分",
@@ -111,6 +122,7 @@ export default function DashboardPanel({ overview, groups, onOpenAgent, announce
       full: fmtPoints(pointsGranted),
       sub: hasTokenQuota ? "不含 Token 额度" : undefined,
       tone: undefined as "warn" | undefined,
+      gauge: undefined,
     },
     {
       label: "账号总数",
@@ -118,6 +130,7 @@ export default function DashboardPanel({ overview, groups, onOpenAgent, announce
       full: undefined,
       sub: `${groups.length} 个平台`,
       tone: undefined as "warn" | undefined,
+      gauge: undefined,
     },
     {
       label: "今日已签",
@@ -125,6 +138,12 @@ export default function DashboardPanel({ overview, groups, onOpenAgent, announce
       full: undefined,
       sub: claimSub,
       tone: (autoClaimableCount > 0 || manualClaimableCount > 0 ? "warn" : undefined) as "warn" | undefined,
+      gauge: {
+        pct: claimedPct,
+        offset: Math.round(120 - (120 * claimedPct) / 100),
+        color: "var(--green)",
+        delay: "90ms",
+      },
     },
   ];
 
@@ -135,15 +154,41 @@ export default function DashboardPanel({ overview, groups, onOpenAgent, announce
 
       {announcement}
 
-      {/* ---------- 全局关键指标 ---------- */}
-      <div className="dash-stats">
-        {stats.map((s) => (
-          <div key={s.label} className="dash-stat">
-            <span className="dash-stat-label">{s.label}</span>
-            <span className="dash-stat-value" title={s.full}>{s.value}</span>
-            {s.sub && <span className={`dash-stat-sub ${s.tone ?? ""}`}>{s.sub}</span>}
-          </div>
-        ))}
+      {/* ---------- 全局关键指标（v0.3 磨砂光斑呼吸 Hero 容器） ---------- */}
+      <div className="dash-hero breathing">
+        <div className="orb-layer" aria-hidden="true">
+          <div className="orb orb-1" />
+          <div className="orb orb-2" />
+          <div className="orb orb-3" />
+        </div>
+        <div className="dash-stats">
+          {stats.map((s) => (
+            <div key={s.label} className={`dash-stat ${s.gauge ? "has-gauge" : ""}`}>
+              {s.gauge && (
+                <div
+                  className="gauge-wrap sweeping"
+                  style={{
+                    ["--target-offset" as string]: String(s.gauge.offset),
+                    ["--gauge-color" as string]: s.gauge.color,
+                    ["--delay" as string]: s.gauge.delay,
+                  }}
+                  aria-hidden="true"
+                >
+                  <svg className="gauge-svg" viewBox="0 0 56 56">
+                    <path className="gauge-track" d="M 13.8 42.2 A 20 20 0 1 1 42.2 42.2" />
+                    <path className="gauge-fill" d="M 13.8 42.2 A 20 20 0 1 1 42.2 42.2" />
+                  </svg>
+                  <span className="gauge-center">{s.gauge.pct}%</span>
+                </div>
+              )}
+              <div className="dash-stat-copy">
+                <span className="dash-stat-label">{s.label}</span>
+                <span className="dash-stat-value" title={s.full}>{s.value}</span>
+                {s.sub && <span className={`dash-stat-sub ${s.tone ?? ""}`}>{s.sub}</span>}
+              </div>
+            </div>
+          ))}
+        </div>
       </div>
 
       {/* ---------- 即将到期（按紧迫度排序） ---------- */}

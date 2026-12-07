@@ -313,6 +313,7 @@ export default function Sidebar({ groups, selected, onSelect, onOpenHome, onOpen
 
   return (
     <aside className="sidebar">
+      <div className="mac-drag-strip" data-tauri-drag-region aria-hidden="true" />
       <button
         className={`side-item side-home ${selected === HOME_ID ? "active" : ""}`}
         onClick={onOpenHome}

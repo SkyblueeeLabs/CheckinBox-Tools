@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import type { AppConfig, CloseAction, Overview, UpdateSource } from "../lib/types";
 import { updateInstallKindLabel } from "../lib/update";
+import { useMotion, useTheme, type ThemePref } from "../lib/theme";
 import TimeInput from "./TimeInput";
 import BackupPanel from "./BackupPanel";
 import TransferDialog from "./TransferDialog";
@@ -150,6 +151,8 @@ export default function SettingsPanel({
 }: Props) {
   const providers = overview.providers;
   const agents = overview.agents;
+  const { pref: themePref, setPref: setThemePref } = useTheme();
+  const { enabled: motionEnabled, setEnabled: setMotionEnabled } = useMotion();
 
   /** 设置页分 tab：「常规」放同步/调度/数据说明，「历史备份」放换号聊天记录的备份管理。 */
   const [tab, setTab] = useState<"general" | "backups">("general");
@@ -645,13 +648,16 @@ export default function SettingsPanel({
             自动签到失败、额度低于预警线、即将到期或可领取时会生成提醒。
             窗口隐藏时也会保存，可通过窗口顶部或托盘右键的「应用内提醒」查看。
           </p>
-          <button
-            className="btn small"
-            style={{ alignSelf: "flex-start" }}
-            onClick={onTestNotification}
-          >
-            发送测试提醒
-          </button>
+          {import.meta.env.DEV && (
+            <button
+              className="btn small"
+              style={{ alignSelf: "flex-start" }}
+              onClick={onTestNotification}
+              title="仅开发模式显示，正式发版自动隐藏"
+            >
+              发送测试提醒（仅开发模式）
+            </button>
+          )}
         </SetBlock>
 
         {/* ---------- 数据 ---------- */}
@@ -694,6 +700,55 @@ export default function SettingsPanel({
           </div>
         </SetBlock>
 
+        {/* ---------- 外观与动效（v0.3 语义化亮 / 暗双主题 + 精致微交互开关） ---------- */}
+        <SetBlock
+          title="外观与动效"
+          meta={`${themePref === "system" ? "跟随系统" : themePref === "dark" ? "深色" : "浅色"}${motionEnabled ? "" : " · 减弱动效"}`}
+          open={openBlocks.has("appearance")}
+          onToggle={() => toggleBlock("appearance")}
+        >
+          <div className="set-row">
+            <div>
+              <strong>界面主题</strong>
+              <p className="set-hint">所有卡片层级、描边、蛋托封面与弹窗自动适配深浅色。</p>
+            </div>
+            <div className="theme-seg" role="radiogroup" aria-label="界面主题">
+              {(
+                [
+                  { value: "light", label: "浅色" },
+                  { value: "dark", label: "深色" },
+                  { value: "system", label: "跟随系统" },
+                ] as Array<{ value: ThemePref; label: string }>
+              ).map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={themePref === opt.value}
+                  className={`theme-seg-btn ${themePref === opt.value ? "active" : ""}`}
+                  onClick={() => setThemePref(opt.value)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="set-row">
+            <div>
+              <strong>精致微交互</strong>
+              <p className="set-hint">开启 270° 扫针自检、光斑呼吸、准星锁定与签到成功抬升反馈。</p>
+            </div>
+            <label className="switch">
+              <input
+                type="checkbox"
+                checked={motionEnabled}
+                onChange={(e) => setMotionEnabled(e.target.checked)}
+              />
+              <span>{motionEnabled ? "已开启" : "已减弱"}</span>
+            </label>
+          </div>
+        </SetBlock>
+
         {/* ---------- 说明（占满整行：使用边界 / 风险 / 分区口径） ---------- */}
         <SetBlock
           title="说明"
@@ -718,7 +773,7 @@ export default function SettingsPanel({
                 <li>
                   <b>不是反向代理</b>：不监听任何端口，不对外提供 API，不转发模型请求。
                 </li>
-                <li><b>不共享、不代领、不转售</b>账号或积分；账号只属于你自己。</li>
+                <li><b>不共享、不代领、不转售</b> 账号或积分；账号只属于你自己。</li>
                 <li>不修改客户端程序本体（只写登录态、清理多余设备键，且写入前一律备份）。</li>
                 <li>不是官方产品，与各平台没有合作关系。</li>
               </ul>

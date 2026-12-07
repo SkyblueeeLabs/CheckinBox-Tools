@@ -232,7 +232,8 @@ describe("AccountCard（方块卡片与快捷操作）", () => {
     expect(checkinBtn.classList.contains("is-checkin")).toBe(true);
     fireEvent.click(checkinBtn);
     fireEvent.click(screen.getByRole("button", { name: "切换并打开客户端" }));
-    fireEvent.click(screen.getByRole("button", { name: "设为当前" }));
+    fireEvent.click(screen.getByRole("button", { name: "更多操作" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "设为当前" }));
     expect(onCheckin).toHaveBeenCalledOnce();
     expect(onSwitchClient).toHaveBeenCalledOnce();
     expect(onSetActive).toHaveBeenCalledOnce();
@@ -288,15 +289,16 @@ describe("AccountCard（方块卡片与快捷操作）", () => {
   it("移除账号须确认，取消时保留账号", () => {
     const onRemove = vi.fn();
     renderCard({}, true, { onRemove });
-    const remove = screen.getByRole("button", { name: "移除账号" });
-    fireEvent.click(remove);
+    fireEvent.click(screen.getByRole("button", { name: "更多操作" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "移除账号" }));
     const dialog = within(screen.getByRole("dialog", { name: "移除账号？" }));
     expect(dialog.getByText(/MiniMax Code.*测试账号/)).toBeVisible();
     fireEvent.click(dialog.getByRole("button", { name: "取消" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(onRemove).not.toHaveBeenCalled();
 
-    fireEvent.click(remove);
+    fireEvent.click(screen.getByRole("button", { name: "更多操作" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "移除账号" }));
     fireEvent.click(dialog.getByRole("button", { name: "确认移除" }));
     expect(onRemove).toHaveBeenCalledOnce();
   });

@@ -1,8 +1,10 @@
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { AccountView } from "../lib/types";
 import { fmtPoints, fmtQuotaAmount, quotaLabels } from "../lib/api";
 import { accountExpiryBadge } from "../lib/expiry";
 import { maskId, useMasked } from "../lib/mask";
+import { prefersReducedMotionNow } from "../lib/theme";
+import { useCountUp } from "../lib/useCountUp";
 import CreditsDialog from "./CreditsDialog";
 
 interface Props {
@@ -89,12 +91,47 @@ export default function AccountCard({
 }: Props) {
   const [open, setOpen] = useState(false);
   const [creditsOpen, setCreditsOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [lifting, setLifting] = useState(false);
   const infoId = useId();
   const removeTitleId = useId();
   const removeDialog = useRef<HTMLDialogElement>(null);
+  const moreWrapRef = useRef<HTMLDivElement>(null);
   const { status, error, quotaError, account } = view;
   const state = status?.state ?? "unknown";
   const remaining = view.quota?.totalRemaining;
+  const { display: animatedRemaining, charging: balanceCharging } = useCountUp(remaining);
+  const prevStateRef = useRef(state);
+
+  // 监测单张账号卡从可签到翻转到已签到，触发阴影抬升 + 绿色完成印章
+  useEffect(() => {
+    const prev = prevStateRef.current;
+    prevStateRef.current = state;
+    if (prev === "claimable" && state === "claimed" && !prefersReducedMotionNow()) {
+      setLifting(true);
+      const t = window.setTimeout(() => setLifting(false), 950);
+      return () => window.clearTimeout(t);
+    }
+  }, [state]);
+
+  // 点击卡片外部或 Esc 收起底部「更多操作」菜单
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (moreWrapRef.current && !moreWrapRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenuOpen(false);
+    };
+    window.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [menuOpen]);
   // ZCode 的额度是 Token，其它平台是积分 —— 标签和数字格式都跟着单位走
   const unit = quotaLabels(account.provider);
   const detailsLabel = unit.unit === "Token" ? "额度明细" : "积分明细";
@@ -133,7 +170,18 @@ export default function AccountCard({
     : undefined;
 
   return (
-    <article className={`acct-card ${state} ${view.isClientLogin ? "client-current" : ""} ${hasError ? "error" : ""} ${open ? "open" : ""}`}>
+    <article className={`acct-card ${state} ${view.isClientLogin ? "client-current" : ""} ${hasError ? "error" : ""} ${open ? "open" : ""} ${lifting ? "lifting" : ""}`}>
+      <div className="reticle" aria-hidden="true">
+        <i className="tl-c" />
+        <i className="tr-c" />
+        <i className="bl-c" />
+        <i className="br-c" />
+      </div>
+      <div className="check-burst" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+          <polyline points="20 6 9 17 4 12" />
+        </svg>
+      </div>
       <button
         className="acct-mini"
         onClick={() => setOpen((v) => !v)}
@@ -179,10 +227,10 @@ export default function AccountCard({
         <div className="acct-mini-remaining">
           {remaining !== undefined && remaining !== null ? (
             <b
-              className={`num ${view.isLow ? "low" : ""}`}
+              className={`num ${view.isLow ? "low" : ""} ${balanceCharging ? "charge-text charging" : ""}`}
               title={`剩余 ${unit.unit === "Token" ? fmtPoints(remaining) : fmtQuotaAmount(remaining, account.provider)} ${unit.unit}`}
             >
-              {fmtQuotaAmount(remaining, account.provider)}
+              {fmtQuotaAmount(animatedRemaining ?? remaining, account.provider)}
             </b>
           ) : (
             <b className="num dim" title={quotaError ? "额度读取失败，可在明细中重试" : "暂无额度数据"}>—</b>
@@ -281,24 +329,74 @@ export default function AccountCard({
               </svg>
             </button>
           )}
-            <button className={`acct-tool ${view.isActive ? "is-selected" : ""}`} onClick={onSetActive} disabled={busy || view.isActive} aria-label={view.isActive ? "当前账号" : "设为当前"} title={view.isActive ? "当前账号" : "设为当前"}>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <circle cx="12" cy="12" r="8" />
-                <circle cx="12" cy="12" r="3" />
+          <div className="acct-more-wrap" ref={moreWrapRef}>
+            <button
+              type="button"
+              className={`acct-tool ${menuOpen ? "is-open" : ""}`}
+              aria-label="更多操作"
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              title="更多操作"
+              onClick={() => setMenuOpen((v) => !v)}
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="1" />
+                <circle cx="19" cy="12" r="1" />
+                <circle cx="5" cy="12" r="1" />
               </svg>
             </button>
-          <button
-            className="acct-tool acct-remove"
-            aria-label="移除账号"
-            title="移除账号"
-            aria-haspopup="dialog"
-            onClick={() => removeDialog.current?.showModal()}
-            disabled={busy}
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M4 7h16m-2 0-1 13H7L6 7m3 0V4h6v3m-5 4v5m4-5v5" />
-            </svg>
-          </button>
+            {menuOpen && (
+              <div className="acct-more-menu" role="menu" aria-label="账号更多操作">
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="acct-menu-item"
+                  disabled={busy || view.isActive}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onSetActive();
+                  }}
+                >
+                  {view.isActive ? "已是当前账号" : "设为当前"}
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="acct-menu-item"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setCreditsOpen(true);
+                  }}
+                >
+                  查看{detailsLabel}
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="acct-menu-item"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setOpen((v) => !v);
+                  }}
+                >
+                  {open ? "收起诊断信息" : "展开诊断信息"}
+                </button>
+                <div className="acct-menu-sep" role="separator" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="acct-menu-item danger"
+                  disabled={busy}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    removeDialog.current?.showModal();
+                  }}
+                >
+                  移除账号
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 

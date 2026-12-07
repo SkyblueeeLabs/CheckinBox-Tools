@@ -27,6 +27,8 @@ import UpdateDialog from "./components/UpdateDialog";
 import UpdateMigrationNotice from "./components/UpdateMigrationNotice";
 import VersionJumpNotice from "./components/VersionJumpNotice";
 import { useUpdater } from "./hooks/useUpdater";
+import { prefersReducedMotionNow, useTheme } from "./lib/theme";
+import { useCountUp } from "./lib/useCountUp";
 import { agentVisibilityOf, HOME_ID } from "./lib/types";
 
 interface Toast {
@@ -70,6 +72,7 @@ function needsClientPath(error: unknown): boolean {
 }
 
 export default function App() {
+  const { resolved: theme, setPref: setThemePref } = useTheme();
   const [overview, setOverview] = useState<Overview | null>(null);
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [config, setConfig] = useState<AppConfig | null>(null);
@@ -88,6 +91,7 @@ export default function App() {
   const [now, setNow] = useState(() => Date.now());
   const [logsOpen, setLogsOpen] = useState(false);
   const [logsRequested, setLogsRequested] = useState(false);
+  const [schedOpen, setSchedOpen] = useState(false);
   const [closePrompt, setClosePrompt] = useState(false);
   /** 启动页（赛博鸡蛋孵化舱）：每次进程启动展示一次，进入主界面后不再出现 */
   const [launchDone, setLaunchDone] = useState(false);
@@ -105,7 +109,54 @@ export default function App() {
   const noticesSeq = useRef(0);
   const loaded = useRef(false);
   const storeWarningShown = useRef<string | null>(null);
-  const logsSection = useRef<HTMLDivElement>(null);
+  const logsSection = useRef<HTMLElement>(null);
+  const schedWrapRef = useRef<HTMLDivElement>(null);
+  const noticeWrapRef = useRef<HTMLDivElement>(null);
+
+  const schedTargetLabel = !config
+    ? "SCHED · AUTO"
+    : config.scheduler.enabled && config.scheduler.syncEnabled
+      ? "SCHED · AUTO"
+      : config.scheduler.enabled
+        ? "SCHED · SIGN"
+        : config.scheduler.syncEnabled
+          ? "SCHED · SYNC"
+          : "SCHED · OFF";
+  const [schedDisplayLabel, setSchedDisplayLabel] = useState(schedTargetLabel);
+  const prevSchedLabelRef = useRef(schedTargetLabel);
+
+  useEffect(() => {
+    const prev = prevSchedLabelRef.current;
+    prevSchedLabelRef.current = schedTargetLabel;
+    if (prev === schedTargetLabel || prefersReducedMotionNow()) {
+      setSchedDisplayLabel(schedTargetLabel);
+      return;
+    }
+    const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789·";
+    const totalFrames = 6;
+    let frame = 0;
+    const id = window.setInterval(() => {
+      frame += 1;
+      if (frame >= totalFrames) {
+        window.clearInterval(id);
+        setSchedDisplayLabel(schedTargetLabel);
+        return;
+      }
+      const reveal = Math.floor((frame / totalFrames) * schedTargetLabel.length);
+      let out = "";
+      for (let i = 0; i < schedTargetLabel.length; i++) {
+        const ch = schedTargetLabel[i];
+        if (i < reveal || ch === " " || ch === "·") out += ch;
+        else out += chars[(i * 7 + frame * 11) % chars.length];
+      }
+      setSchedDisplayLabel(out);
+    }, 30);
+    return () => window.clearInterval(id);
+  }, [schedTargetLabel]);
+
+  const { display: animatedTopPoints, charging: topPointsCharging } = useCountUp(
+    overview?.todayPoints ?? 0
+  );
 
   const pushToast = useCallback((kind: Toast["kind"], text: string) => {
     const id = ++toastSeq.current;
@@ -239,10 +290,36 @@ export default function App() {
   }, [openNotices, refresh, refreshNotices, pushToast]);
 
   useEffect(() => {
-    if (!logsRequested || !logsSection.current) return;
-    logsSection.current.scrollIntoView({ block: "start" });
+    if (!logsRequested) return;
+    setLogsOpen(true);
     setLogsRequested(false);
   }, [logsRequested, overview, config]);
+
+  useEffect(() => {
+    if (!schedOpen && !logsOpen && !noticesOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (schedOpen && schedWrapRef.current && !schedWrapRef.current.contains(e.target as Node)) {
+        setSchedOpen(false);
+      }
+      if (noticesOpen && noticeWrapRef.current && !noticeWrapRef.current.contains(e.target as Node)) {
+        setNoticesOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (schedOpen) {
+        setSchedOpen(false);
+      } else if (logsOpen && !coverOpen && !noticesOpen) {
+        setLogsOpen(false);
+      }
+    };
+    window.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [schedOpen, logsOpen, coverOpen, noticesOpen]);
 
   // 前台轮询（积分和签到状态都会变）；间隔在设置里可调，0 = 关闭。
   // config.json 可手改，非零值钳制到 10–3600 秒，避免 1 秒级轮询打爆上游接口。
@@ -905,19 +982,41 @@ export default function App() {
 
   const unread = notices?.filter((notice) => !notice.read).length ?? 0;
   const noticesButton = (
-    <button
-      className="icon-button notices-button"
-      onClick={openNotices}
-      aria-haspopup="dialog"
-      aria-label={unread ? `应用内提醒，${unread} 条未读` : "应用内提醒"}
-      title={unread ? `应用内提醒（${unread} 条未读）` : "应用内提醒"}
-    >
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
-        <path d="M13.73 21a2 2 0 0 1-3.46 0" />
-      </svg>
-      {unread > 0 && <span className="notices-dot" aria-hidden="true" />}
-    </button>
+    <div className="notice-popover-wrap" ref={noticeWrapRef}>
+      <button
+        type="button"
+        className={`icon-button notices-button ${noticesOpen ? "active" : ""}`}
+        onClick={() => {
+          if (noticesOpen) setNoticesOpen(false);
+          else {
+            setSchedOpen(false);
+            openNotices();
+          }
+        }}
+        aria-haspopup="dialog"
+        aria-expanded={noticesOpen}
+        aria-label={unread ? `应用内提醒，${unread} 条未读` : "应用内提醒"}
+        title={unread ? `应用内提醒（${unread} 条未读）` : "应用内提醒"}
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+          <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+        </svg>
+        {unread > 0 && <span className="notices-dot" aria-hidden="true" />}
+      </button>
+      {noticesOpen && launchDone && (
+        <NotificationsDialog
+          anchored
+          notices={notices}
+          error={noticeError}
+          marking={markingNotices}
+          onMarkRead={() => void markNoticesRead()}
+          onRetry={() => void refreshNotices()}
+          onClose={() => setNoticesOpen(false)}
+          onOpenSettings={() => setSelected(SETTINGS_ID)}
+        />
+      )}
+    </div>
   );
   const overlays = (
     <>
@@ -932,7 +1031,7 @@ export default function App() {
           onResolve={(action, remember) => void resolveClose(action, remember)}
         />
       )}
-      {noticesOpen && (
+      {noticesOpen && !launchDone && (
         <NotificationsDialog
           notices={notices}
           error={noticeError}
@@ -1016,6 +1115,7 @@ export default function App() {
     return (
       <div className="shell">
         <aside className="sidebar">
+          <div className="mac-drag-strip" data-tauri-drag-region aria-hidden="true" />
           <div className="side-item side-home active">
             <span className="side-mark home-mark">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -1227,12 +1327,19 @@ export default function App() {
           </div>
         )}
 
-        <header className="topbar">
-          <div className="brand">
+        <header className="topbar" data-tauri-drag-region>
+          <div className="brand" data-tauri-drag-region>
             <span className="brand-name">{inHome ? "总览" : inSettings ? "设置" : "CheckinBox"}</span>
             <span className="brand-sub">
-              今日已签 <b>{overview.claimedCount}</b> / {overview.totalCount} 个账号
-              {overview.todayPoints > 0 ? ` · 今日 +${overview.todayPoints}` : ""}
+              今日已签 <b>{overview.claimedCount}</b> / {overview.totalCount}
+              {overview.todayPoints > 0 && (
+                <>
+                  {" · "}
+                  <span className={`topbar-today-pts charge-text num ${topPointsCharging ? "charging" : ""}`}>
+                    今日 +{animatedTopPoints ?? overview.todayPoints}
+                  </span>
+                </>
+              )}
             </span>
           </div>
 
@@ -1245,35 +1352,129 @@ export default function App() {
                 重启更新
               </button>
             )}
-            <div className="topbar-switches">
-              <label className="switch" title="总闸：关掉后所有 agent 都不跑">
-                <input
-                  type="checkbox"
-                  checked={config.scheduler.enabled}
-                  onChange={(e) => toggleMaster(e.target.checked)}
+            <div className="sched-popover-wrap" ref={schedWrapRef}>
+              <button
+                type="button"
+                className={`status-pill ${schedOpen ? "open" : ""}`}
+                onClick={() => setSchedOpen((v) => !v)}
+                aria-expanded={schedOpen}
+                aria-haspopup="dialog"
+                title="自动签到与同步开关"
+              >
+                <span
+                  className={`status-dot ${config.scheduler.enabled || config.scheduler.syncEnabled ? "" : "off"}`}
+                  aria-hidden="true"
                 />
-                <span>总闸</span>
-              </label>
-              <span className="topbar-switch-sep" aria-hidden="true" />
-              <label className="switch" title="后台自动同步积分 / 签到状态 / 账号资料">
-                <input
-                  type="checkbox"
-                  checked={config.scheduler.syncEnabled}
-                  onChange={(e) => toggleSync(e.target.checked)}
-                />
-                <span>自动同步</span>
-              </label>
+                <span className="status-pill-text">{schedDisplayLabel}</span>
+                <svg className={`status-pill-caret ${schedOpen ? "open" : ""}`} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="m4.5 6.5 3.5 3.5 3.5-3.5" />
+                </svg>
+              </button>
+              {schedOpen && (
+                <div className="sched-popover" role="dialog" aria-label="调度与同步开关">
+                  <div className="sched-pop-head">
+                    <strong>后台调度</strong>
+                    <span>
+                      {config.scheduler.enabled && config.scheduler.syncEnabled
+                        ? "自动签到与同步运行中"
+                        : config.scheduler.enabled
+                          ? "仅自动签到运行中"
+                          : config.scheduler.syncEnabled
+                            ? "仅自动同步运行中"
+                            : "后台调度已暂停"}
+                    </span>
+                  </div>
+                  <label className="sched-pop-row" title="总闸：关掉后所有 agent 都不跑">
+                    <span className="sched-pop-copy">
+                      <strong>总闸</strong>
+                      <span>按各平台时间窗自动签到</span>
+                    </span>
+                    <span className="switch">
+                      <input
+                        type="checkbox"
+                        checked={config.scheduler.enabled}
+                        onChange={(e) => toggleMaster(e.target.checked)}
+                      />
+                    </span>
+                  </label>
+                  <label className="sched-pop-row" title="后台自动同步积分 / 签到状态 / 账号资料">
+                    <span className="sched-pop-copy">
+                      <strong>自动同步</strong>
+                      <span>定时刷新积分与签到状态</span>
+                    </span>
+                    <span className="switch">
+                      <input
+                        type="checkbox"
+                        checked={config.scheduler.syncEnabled}
+                        onChange={(e) => toggleSync(e.target.checked)}
+                      />
+                    </span>
+                  </label>
+                  <div className="sched-pop-foot">
+                    <span className="mono">
+                      {uiRefreshSeconds > 0 ? `${uiRefreshSeconds}s 界面刷新` : "手动刷新"}
+                    </span>
+                    <button
+                      type="button"
+                      className="pop-link"
+                      onClick={() => {
+                        setSchedOpen(false);
+                        setSelected(SETTINGS_ID);
+                      }}
+                    >
+                      调度设置 ›
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
+            <button
+              type="button"
+              className={`logs-drawer-btn ${logsOpen ? "active" : ""}`}
+              onClick={() => setLogsOpen((v) => !v)}
+              aria-label="签到记录"
+              aria-expanded={logsOpen}
+              title="签到记录（近 7 天）"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2" />
+                <rect x="9" y="3" width="6" height="4" rx="1" />
+                <path d="M9 12h6M9 16h4" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              className="theme-toggle-btn"
+              onClick={() => setThemePref(theme === "dark" ? "light" : "dark")}
+              aria-label={theme === "dark" ? "切换为浅色主题" : "切换为深色主题"}
+              title={theme === "dark" ? "切换为浅色主题" : "切换为深色主题"}
+            >
+              {theme === "dark" ? (
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="4" />
+                  <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+                </svg>
+              ) : (
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+                </svg>
+              )}
+            </button>
             {noticesButton}
             <button
               className="cover-button"
               onClick={() => setCoverOpen(true)}
               aria-label="看一眼赛博鸡蛋"
-              title="看一眼赛博鸡蛋（启动页封面）"
+              title={
+                autoClaimableCount > 0
+                  ? `看一眼赛博鸡蛋（${autoClaimableCount} 枚待领）`
+                  : "看一眼赛博鸡蛋（启动页封面）"
+              }
             >
               <svg viewBox="0 0 120 150" fill="none" stroke="currentColor" strokeWidth="10" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M60 8 C88 8 108 44 108 82 C108 116 86 142 60 142 C34 142 12 116 12 82 C12 44 32 8 60 8 Z" />
               </svg>
+              {autoClaimableCount > 0 && <span className="cover-amber-dot" aria-hidden="true" />}
             </button>
             <button className="btn primary topbar-claim-btn" onClick={runAll} disabled={busy}>
               <span>{busy ? "签到中…" : "一键全部签到"}</span>
@@ -1371,8 +1572,19 @@ export default function App() {
           </div>
         )}
 
-        <div ref={logsSection}>
+        <div
+          className={`drawer-backdrop ${logsOpen ? "open" : ""}`}
+          onClick={() => setLogsOpen(false)}
+          aria-hidden="true"
+        />
+        <aside
+          ref={logsSection}
+          className={`log-drawer ${logsOpen ? "open" : ""}`}
+          aria-label="签到记录抽屉"
+          aria-hidden={!logsOpen}
+        >
           <LogPanel
+            drawer
             logs={logs}
             providerId={current?.provider.id ?? null}
             providerName={current?.provider.name ?? "全部"}
@@ -1380,8 +1592,13 @@ export default function App() {
             accountNames={accountNames}
             visible={logsOpen}
             onToggle={() => setLogsOpen((v) => !v)}
+            todayPoints={overview.todayPoints}
+            onOpenDataDir={() => {
+              setLogsOpen(false);
+              void openDataDir();
+            }}
           />
-        </div>
+        </aside>
       </div>
       {coverOpen && (
         <div className="cover-overlay" role="dialog" aria-label="赛博鸡蛋封面">

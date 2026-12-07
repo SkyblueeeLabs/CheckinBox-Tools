@@ -424,4 +424,47 @@ describe("桌面窗口", () => {
     );
     expect(screen.getByRole("button", { name: "一键全部签到" })).toBeEnabled();
   });
+
+  it("顶栏调度胶囊弹出总闸/同步开关，右侧签到记录抽屉可展开与 Esc 关闭", async () => {
+    let cfg: AppConfig = { ...config };
+    vi.mocked(invoke).mockImplementation(async (command, args) => {
+      switch (command) {
+        case "overview": return overview;
+        case "get_config": return cfg;
+        case "set_scheduler_enabled":
+          cfg = { ...cfg, scheduler: { ...cfg.scheduler, enabled: (args as { enabled: boolean }).enabled } };
+          return cfg;
+        case "get_logs":
+          return [{
+            id: "log-1", timestamp: "2026-12-06 08:30:00", date: "2026-12-06",
+            provider: "workbuddy", accountId: "wb-1", label: "主账号",
+            status: "success", points: 120, message: "签到成功 +120",
+          }];
+        case "autostart_enabled": return false;
+        default: return [];
+      }
+    });
+
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: /进入 CheckinBox/ }));
+    expect(await screen.findByRole("button", { name: "一键全部签到" })).toBeEnabled();
+
+    // 点击 SCHED · AUTO 胶囊打开弹窗并切换总闸
+    fireEvent.click(screen.getByRole("button", { name: /SCHED · AUTO/ }));
+    const pop = screen.getByRole("dialog", { name: "调度与同步开关" });
+    fireEvent.click(within(pop).getByText("总闸"));
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith("set_scheduler_enabled", { enabled: false })
+    );
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "调度与同步开关" })).not.toBeInTheDocument();
+
+    // 点击顶栏签到记录图标打开右侧抽屉，再按 Esc 关闭
+    const drawerBtn = screen.getByRole("button", { name: "签到记录" });
+    fireEvent.click(drawerBtn);
+    expect(drawerBtn).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("签到成功 +120")).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(drawerBtn).toHaveAttribute("aria-expanded", "false");
+  });
 });
