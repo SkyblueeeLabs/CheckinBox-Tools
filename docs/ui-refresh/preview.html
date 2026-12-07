@@ -1,0 +1,2912 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CheckinBox v0.3 · 完整界面交互示例</title>
+  <style>
+    /* ==========================================================================
+       CheckinBox v0.3 · 统一语义令牌系统（Light / Dark）
+       ========================================================================== */
+    :root {
+      --bg: #f4f5f7;
+      --sidebar-bg: #fbfbfc;
+      --surface: #ffffff;
+      --surface-2: #f1f2f5;
+      --surface-3: #e7e8ee;
+      --surface-glass: rgba(255, 255, 255, 0.78);
+      --surface-elevated: #ffffff;
+
+      --line: rgba(15, 17, 23, 0.08);
+      --line-2: rgba(15, 17, 23, 0.14);
+      --inner-highlight: rgba(255, 255, 255, 0.85);
+
+      --text: #0d0e12;
+      --text-2: #5c5f6a;
+      --text-3: #8c909c;
+      --text-4: #b8bcc7;
+
+      --accent: #111216;
+      --accent-hover: #25272e;
+      --accent-fg: #ffffff;
+      --green: #169c53;
+      --green-soft: rgba(22, 156, 83, 0.11);
+      --amber: #b86b04;
+      --amber-soft: rgba(245, 158, 11, 0.13);
+      --amber-line: rgba(217, 119, 6, 0.24);
+      --red: #d93829;
+      --red-soft: rgba(217, 56, 41, 0.10);
+      --blue: #0070f3;
+      --blue-soft: rgba(0, 112, 243, 0.09);
+      --blue-line: rgba(0, 112, 243, 0.22);
+
+      --r-xl: 18px;
+      --r-lg: 14px;
+      --r: 10px;
+      --r-sm: 8px;
+      --r-xs: 6px;
+      --ctrl-h: 34px;
+
+      --shadow-xs: 0 1px 2px rgba(13, 14, 18, 0.04);
+      --shadow-sm: 0 1px 2px rgba(13, 14, 18, 0.04), 0 4px 12px rgba(13, 14, 18, 0.04);
+      --shadow-md: 0 2px 6px rgba(13, 14, 18, 0.05), 0 12px 28px rgba(13, 14, 18, 0.08);
+      --shadow-lift: 0 8px 20px rgba(13, 14, 18, 0.06), 0 22px 48px rgba(13, 14, 18, 0.11);
+
+      --orb-opacity: 0.15;
+      --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+      --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+      --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+      --mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+    }
+
+    [data-theme="dark"] {
+      --bg: #101114;
+      --sidebar-bg: #141519;
+      --surface: #18191e;
+      --surface-2: #202229;
+      --surface-3: #292c35;
+      --surface-glass: rgba(24, 25, 30, 0.74);
+      --surface-elevated: #20222a;
+
+      --line: rgba(255, 255, 255, 0.075);
+      --line-2: rgba(255, 255, 255, 0.14);
+      --inner-highlight: rgba(255, 255, 255, 0.055);
+
+      --text: #f3f4f7;
+      --text-2: #9ca0ae;
+      --text-3: #6c707e;
+      --text-4: #474a56;
+
+      --accent: #f3f4f7;
+      --accent-hover: #ffffff;
+      --accent-fg: #101114;
+      --green: #32c973;
+      --green-soft: rgba(50, 201, 115, 0.14);
+      --amber: #f5b041;
+      --amber-soft: rgba(245, 176, 65, 0.13);
+      --amber-line: rgba(245, 176, 65, 0.25);
+      --red: #f16154;
+      --red-soft: rgba(241, 97, 84, 0.14);
+      --blue: #52a4ff;
+      --blue-soft: rgba(82, 164, 255, 0.12);
+      --blue-line: rgba(82, 164, 255, 0.26);
+
+      --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.25);
+      --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.35), 0 6px 18px rgba(0, 0, 0, 0.24);
+      --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.4), 0 16px 36px rgba(0, 0, 0, 0.36);
+      --shadow-lift: 0 10px 26px rgba(0, 0, 0, 0.45), 0 26px 56px rgba(0, 0, 0, 0.5);
+
+      --orb-opacity: 0.20;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100vh;
+      font-family: var(--sans);
+      font-size: 14px;
+      line-height: 1.5;
+      color: var(--text);
+      background: #dfe2e8;
+      -webkit-font-smoothing: antialiased;
+      transition: background 0.25s var(--ease-out), color 0.25s var(--ease-out);
+    }
+    [data-theme="dark"] body, [data-theme="dark"] { background: #07080a; }
+    button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; padding: 0; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .num { font-variant-numeric: tabular-nums; }
+    .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+    /* ==========================================================================
+       演示舞台与底部控制台
+       ========================================================================== */
+    .stage {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 18px 22px 82px;
+    }
+    .app-window {
+      width: min(1240px, 100%);
+      height: min(780px, calc(100vh - 102px));
+      min-height: 640px;
+      border-radius: 16px;
+      overflow: hidden;
+      background: var(--bg);
+      border: 1px solid var(--line-2);
+      box-shadow: 0 24px 70px rgba(0, 0, 0, 0.18), 0 4px 16px rgba(0, 0, 0, 0.08);
+      display: flex;
+      position: relative;
+      transition: background 0.25s var(--ease-out), border-color 0.25s var(--ease-out);
+    }
+    [data-theme="dark"] .app-window {
+      box-shadow: 0 30px 90px rgba(0, 0, 0, 0.65), inset 0 1px 0 var(--inner-highlight);
+    }
+
+    .demo-dock {
+      position: fixed;
+      bottom: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 95;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      padding: 6px 8px;
+      border-radius: 999px;
+      background: rgba(17, 18, 22, 0.90);
+      backdrop-filter: blur(16px);
+      color: #f3f4f7;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.30);
+      font-size: 12px;
+      white-space: nowrap;
+      max-width: calc(100vw - 24px);
+      overflow-x: auto;
+    }
+    .demo-dock-label { padding: 0 8px 0 6px; color: #9ca0ae; font-size: 11px; font-weight: 600; }
+    .demo-dock-sep { width: 1px; height: 15px; background: rgba(255, 255, 255, 0.14); margin: 0 2px; flex: none; }
+    .dock-btn {
+      height: 27px;
+      padding: 0 10px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 550;
+      color: #e4e6ed;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      transition: background 0.14s, color 0.14s, transform 0.1s;
+    }
+    .dock-btn:hover { background: rgba(255, 255, 255, 0.13); color: #fff; }
+    .dock-btn:active { transform: scale(0.96); }
+    .dock-btn.active { background: #fff; color: #101114; }
+
+    /* ==========================================================================
+       左侧栏（沉浸式红绿灯 + 更新提示卡）
+       ========================================================================== */
+    .sidebar {
+      width: 254px;
+      flex: none;
+      background: var(--sidebar-bg);
+      border-right: 1px solid var(--line);
+      display: flex;
+      flex-direction: column;
+      user-select: none;
+    }
+    .window-controls {
+      height: 44px;
+      padding: 0 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex: none;
+    }
+    .traffic-lights { display: flex; gap: 8px; }
+    .tl { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 0.5px rgba(0,0,0,0.16); }
+    .tl.close { background: #ff5f57; }
+    .tl.min { background: #febc2e; }
+    .tl.max { background: #28c840; }
+    .sidebar-brand-tag { font-family: var(--mono); font-size: 10.5px; font-weight: 600; color: var(--text-3); }
+
+    .side-pad { padding: 0 10px; }
+    .side-item {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 10px;
+      border-radius: var(--r);
+      text-align: left;
+      transition: background 0.14s;
+    }
+    .side-item:hover { background: var(--surface-2); }
+    .side-item.active { background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); }
+
+    .side-mark {
+      width: 32px;
+      height: 32px;
+      flex: none;
+      border-radius: 9px;
+      display: grid;
+      place-items: center;
+      font-size: 13px;
+      font-weight: 700;
+      color: #fff;
+      background: var(--agent-accent, var(--surface-3));
+      box-shadow: var(--shadow-xs);
+    }
+    .side-mark.neutral { background: var(--surface-2); color: var(--text-2); box-shadow: none; }
+    .side-item.active .side-mark.neutral { background: var(--accent); color: var(--accent-fg); }
+
+    .side-body {
+      flex: 1;
+      min-width: 0;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      column-gap: 6px;
+      align-items: center;
+    }
+    .side-name { font-size: 13.5px; font-weight: 600; letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .side-sub { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text-3); }
+    .side-amt { font-family: var(--mono); font-size: 12.5px; font-weight: 550; color: var(--text); }
+    .side-pill { font-size: 10px; font-weight: 650; padding: 0 5px; border-radius: 999px; line-height: 16px; }
+    .side-pill.warn { color: var(--amber); background: var(--amber-soft); }
+    .side-pill.ok { color: var(--green); background: var(--green-soft); }
+
+    .sidebar-head { padding: 14px 18px 6px; display: flex; align-items: center; justify-content: space-between; }
+    .sidebar-head span { font-size: 11px; font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-3); }
+
+    .sidebar-list { flex: 1; overflow-y: auto; padding: 0 10px 8px; display: flex; flex-direction: column; gap: 2px; }
+    .side-section { padding: 10px 10px 3px; font-size: 10.5px; font-weight: 600; color: var(--text-3); }
+    .side-section:first-child { padding-top: 2px; }
+
+    /* 侧栏底部升级提示卡（更干净的呼吸层次） */
+    .sidebar-update-slot { padding: 0 10px 8px; }
+    .sidebar-update-card {
+      width: 100%;
+      padding: 9px 11px;
+      border-radius: var(--r);
+      border: 1px solid var(--blue-line);
+      background: var(--blue-soft);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      text-align: left;
+      transition: border-color 0.14s, background 0.14s, transform 0.12s;
+    }
+    .sidebar-update-card:hover {
+      border-color: color-mix(in srgb, var(--blue) 45%, var(--line));
+      transform: translateY(-1px);
+    }
+    .sidebar-update-card.ready {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-fg);
+    }
+    .suc-title { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 650; }
+    .suc-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--blue); flex: none; }
+    .sidebar-update-card.ready .suc-dot { background: var(--green); }
+    .suc-sub { display: block; padding-left: 12px; font-size: 10.5px; color: var(--text-2); margin-top: 1px; }
+    .sidebar-update-card.ready .suc-sub { color: color-mix(in srgb, var(--accent-fg) 72%, transparent); }
+    .suc-act { font-size: 11px; font-weight: 650; color: var(--blue); flex: none; }
+    .sidebar-update-card.ready .suc-act { color: var(--accent-fg); }
+
+    .sidebar-foot { padding: 8px 10px 10px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+    .sidebar-meta { display: flex; align-items: center; justify-content: space-between; padding: 2px 8px 0; font-size: 11px; color: var(--text-3); }
+    .sidebar-meta-btn {
+      font-size: 10.5px;
+      padding: 1px 6px;
+      border-radius: 5px;
+      border: 1px solid var(--line);
+      color: var(--text-2);
+    }
+    .sidebar-meta-btn:hover { border-color: var(--blue-line); color: var(--blue); background: var(--blue-soft); }
+
+    /* ==========================================================================
+       主内容区 & 统一 34px 顶栏
+       ========================================================================== */
+    .main { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; position: relative; }
+    .topbar {
+      height: 58px;
+      flex: none;
+      padding: 0 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      border-bottom: 1px solid var(--line);
+      background: color-mix(in srgb, var(--bg) 82%, transparent);
+      backdrop-filter: blur(14px);
+      z-index: 10;
+    }
+    .topbar-left { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
+    .page-title { font-size: 17px; font-weight: 700; letter-spacing: -0.02em; white-space: nowrap; }
+    .page-sub { font-size: 12.5px; color: var(--text-2); white-space: nowrap; display: flex; align-items: center; gap: 6px; }
+    .page-sub b { color: var(--text); font-weight: 650; }
+
+    .charge-text { display: inline-block; color: var(--green); font-weight: 650; }
+    .charge-text.charging {
+      background: linear-gradient(100deg, var(--green) 0%, var(--green) 35%, #86efac 50%, var(--green) 65%, var(--green) 100%);
+      background-size: 240% 100%;
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      animation: text-charge-sweep 0.65s var(--ease-out) forwards;
+    }
+    @keyframes text-charge-sweep {
+      0% { background-position: 120% 0; filter: brightness(1.1); }
+      55% { filter: brightness(1.3); }
+      100% { background-position: -40% 0; filter: brightness(1); }
+    }
+
+    .topbar-right { display: flex; align-items: center; gap: 8px; flex: none; }
+    .status-pill {
+      height: var(--ctrl-h);
+      padding: 0 11px;
+      border-radius: var(--r);
+      background: var(--surface);
+      border: 1px solid var(--line);
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 12px;
+      color: var(--text-2);
+      box-shadow: var(--shadow-xs);
+      transition: border-color 0.14s, color 0.14s;
+    }
+    .status-pill:hover { border-color: var(--line-2); color: var(--text); }
+    .status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 3px var(--green-soft); flex: none; }
+    .status-dot.off { background: var(--text-3); box-shadow: none; }
+    .scramble-slot { font-family: var(--mono); font-size: 11.5px; width: 112px; text-align: left; color: var(--text); }
+
+    .popover-wrap { position: relative; }
+    .popover {
+      position: absolute;
+      top: calc(100% + 6px);
+      right: 0;
+      width: 226px;
+      padding: 10px;
+      border-radius: var(--r-lg);
+      background: var(--surface-elevated);
+      border: 1px solid var(--line-2);
+      box-shadow: var(--shadow-md);
+      display: none;
+      flex-direction: column;
+      gap: 6px;
+      z-index: 40;
+      animation: pop-in 0.15s var(--ease-out);
+    }
+    .popover.open { display: flex; }
+    @keyframes pop-in { from { opacity: 0; transform: translateY(-4px) scale(0.98); } to { opacity: 1; transform: none; } }
+    .pop-row { display: flex; align-items: center; justify-content: space-between; padding: 6px; border-radius: var(--r-sm); }
+    .pop-row:hover { background: var(--surface-2); }
+    .pop-row-text { display: flex; flex-direction: column; }
+    .pop-row-text strong { font-size: 12.5px; font-weight: 600; }
+    .pop-row-text span { font-size: 11px; color: var(--text-3); }
+
+    .switch-mini {
+      appearance: none;
+      width: 34px;
+      height: 19px;
+      border-radius: 999px;
+      background: var(--surface-3);
+      position: relative;
+      cursor: pointer;
+      transition: background 0.16s;
+      flex: none;
+    }
+    .switch-mini::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      background: #fff;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.25);
+      transition: transform 0.16s var(--ease-out);
+    }
+    .switch-mini:checked { background: var(--green); }
+    .switch-mini:checked::after { transform: translateX(15px); }
+
+    .icon-btn {
+      width: var(--ctrl-h);
+      height: var(--ctrl-h);
+      border-radius: var(--r);
+      background: var(--surface);
+      border: 1px solid var(--line);
+      color: var(--text-2);
+      display: inline-grid;
+      place-items: center;
+      position: relative;
+      box-shadow: var(--shadow-xs);
+      transition: background 0.14s, color 0.14s, border-color 0.14s;
+    }
+    .icon-btn:hover { background: var(--surface-2); color: var(--text); border-color: var(--line-2); }
+    .icon-btn svg { width: 16px; height: 16px; }
+    .badge-dot { position: absolute; top: 7px; right: 7px; width: 6px; height: 6px; border-radius: 50%; background: var(--red); box-shadow: 0 0 0 2px var(--surface); }
+
+    .btn-primary {
+      height: var(--ctrl-h);
+      padding: 0 14px;
+      border-radius: var(--r);
+      background: var(--accent);
+      color: var(--accent-fg);
+      font-size: 13px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      box-shadow: var(--shadow-xs);
+      transition: background 0.14s, transform 0.12s var(--ease-out);
+    }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-primary:active { transform: scale(0.975); }
+    .btn-ghost {
+      height: 32px;
+      padding: 0 12px;
+      border-radius: var(--r-sm);
+      background: var(--surface);
+      border: 1px solid var(--line);
+      font-size: 12.5px;
+      font-weight: 550;
+      color: var(--text);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      box-shadow: var(--shadow-xs);
+      transition: background 0.14s, border-color 0.14s;
+    }
+    .btn-ghost:hover { background: var(--surface-2); border-color: var(--line-2); }
+    .btn-badge {
+      min-width: 18px;
+      height: 18px;
+      padding: 0 5px;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--accent-fg) 20%, transparent);
+      font-size: 11px;
+      font-weight: 700;
+      display: inline-grid;
+      place-items: center;
+    }
+
+    /* ==========================================================================
+       主画布
+       ========================================================================== */
+    .canvas {
+      flex: 1;
+      overflow-y: auto;
+      padding: 18px 24px 36px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .view { display: none; flex-direction: column; gap: 18px; }
+    .view.active { display: flex; }
+
+    /* ==========================================================================
+       首页公告条（精致信息条，不抢主视觉）
+       ========================================================================== */
+    .announcement-bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 10px 9px 14px;
+      border-radius: var(--r);
+      background: var(--surface);
+      border: 1px solid var(--blue-line);
+      border-left: 3px solid var(--blue);
+      box-shadow: var(--shadow-xs);
+      font-size: 12.5px;
+    }
+    .announcement-bar.hidden { display: none; }
+    .ann-tag {
+      flex: none;
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: var(--blue-soft);
+      color: var(--blue);
+      font-size: 10.5px;
+      font-weight: 700;
+    }
+    .ann-text { flex: 1; min-width: 0; color: var(--text); font-weight: 500; }
+    .ann-link { flex: none; font-size: 12px; font-weight: 600; color: var(--blue); padding: 2px 6px; border-radius: 6px; }
+    .ann-link:hover { background: var(--blue-soft); }
+    .ann-close { width: 24px; height: 24px; border-radius: 6px; color: var(--text-3); display: grid; place-items: center; flex: none; }
+    .ann-close:hover { background: var(--surface-2); color: var(--text); }
+
+    /* ==========================================================================
+       磨砂光斑呼吸 + 270° 扫针自检概览卡
+       ========================================================================== */
+    .hero-glass-card {
+      position: relative;
+      border-radius: var(--r-xl);
+      border: 1px solid var(--line);
+      background: var(--surface-glass);
+      backdrop-filter: blur(22px);
+      box-shadow: var(--shadow-sm), inset 0 1px 0 var(--inner-highlight);
+      overflow: hidden;
+      padding: 18px 20px;
+    }
+    .orb-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 0; }
+    .orb { position: absolute; border-radius: 50%; filter: blur(46px); opacity: var(--orb-opacity); will-change: transform, opacity; }
+    .orb-1 { width: 240px; height: 240px; left: -40px; top: -110px; background: #3b82f6; }
+    .orb-2 { width: 220px; height: 220px; left: 38%; bottom: -130px; background: #10b981; }
+    .orb-3 { width: 230px; height: 230px; right: -30px; top: -90px; background: #8b5cf6; }
+    .hero-glass-card.breathing .orb-1 { animation: orb-1 3.6s var(--ease-out) forwards; }
+    .hero-glass-card.breathing .orb-2 { animation: orb-2 4.0s var(--ease-out) forwards; }
+    .hero-glass-card.breathing .orb-3 { animation: orb-3 3.8s var(--ease-out) forwards; }
+    @keyframes orb-1 {
+      0% { transform: translate3d(-30px, 20px, 0) scale(0.92); opacity: calc(var(--orb-opacity) * 0.5); }
+      45% { transform: translate3d(40px, -12px, 0) scale(1.08); opacity: calc(var(--orb-opacity) * 1.25); }
+      100% { transform: translate3d(16px, 0, 0) scale(1); opacity: var(--orb-opacity); }
+    }
+    @keyframes orb-2 {
+      0% { transform: translate3d(26px, 24px, 0) scale(0.9); opacity: calc(var(--orb-opacity) * 0.5); }
+      50% { transform: translate3d(-26px, -16px, 0) scale(1.1); opacity: calc(var(--orb-opacity) * 1.2); }
+      100% { transform: translate3d(0, 0, 0) scale(1); opacity: var(--orb-opacity); }
+    }
+    @keyframes orb-3 {
+      0% { transform: translate3d(30px, -16px, 0) scale(0.95); opacity: calc(var(--orb-opacity) * 0.5); }
+      55% { transform: translate3d(-34px, 20px, 0) scale(1.08); opacity: calc(var(--orb-opacity) * 1.2); }
+      100% { transform: translate3d(-10px, 6px, 0) scale(1); opacity: var(--orb-opacity); }
+    }
+
+    .kpi-grid { position: relative; z-index: 1; display: grid; grid-template-columns: 1.15fr 1fr 1fr 1fr; gap: 16px; align-items: center; }
+    .kpi-item { display: flex; align-items: center; gap: 14px; padding: 4px 12px 4px 0; border-right: 1px solid var(--line); }
+    .kpi-item:last-child { border-right: none; padding-right: 0; }
+    .kpi-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .kpi-label { font-size: 11.5px; font-weight: 550; color: var(--text-2); }
+    .kpi-val { font-family: var(--sans); font-size: 25px; font-weight: 700; letter-spacing: -0.03em; line-height: 1.15; }
+    .kpi-sub { font-size: 11px; color: var(--text-3); }
+    .kpi-sub.warn { color: var(--amber); font-weight: 550; }
+
+    .gauge-wrap { width: 54px; height: 54px; flex: none; position: relative; display: grid; place-items: center; }
+    .gauge-svg { width: 54px; height: 54px; overflow: visible; }
+    .gauge-track { fill: none; stroke: var(--surface-3); stroke-width: 4.5; stroke-linecap: round; }
+    .gauge-fill { fill: none; stroke: var(--gauge-color, var(--green)); stroke-width: 4.5; stroke-linecap: round; stroke-dasharray: 120; stroke-dashoffset: var(--target-offset, 30); }
+    .gauge-wrap.sweeping .gauge-fill { animation: gauge-sweep 0.9s var(--ease-out) var(--delay, 0ms) both; }
+    @keyframes gauge-sweep {
+      0% { stroke-dashoffset: 120; }
+      42% { stroke-dashoffset: 4; }
+      74% { stroke-dashoffset: calc(var(--target-offset) - 8); }
+      100% { stroke-dashoffset: var(--target-offset); }
+    }
+    .gauge-center { position: absolute; font-family: var(--mono); font-size: 11px; font-weight: 700; margin-top: 2px; }
+    .gauge-wrap.sweeping .gauge-center { animation: num-pop 0.35s var(--ease-spring) calc(var(--delay, 0ms) + 480ms) both; }
+    @keyframes num-pop { from { opacity: 0.3; transform: scale(0.85); } to { opacity: 1; transform: scale(1); } }
+
+    /* ==========================================================================
+       7 天内即将到期条
+       ========================================================================== */
+    .expiring-strip {
+      padding: 12px 14px;
+      border-radius: var(--r-lg);
+      background: var(--amber-soft);
+      border: 1px solid var(--amber-line);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .expiring-head { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
+    .expiring-head strong { color: var(--amber); font-weight: 700; }
+    .expiring-head span { color: var(--text-2); font-size: 12px; }
+    .expiring-pills { display: flex; gap: 8px; flex-wrap: wrap; }
+    .exp-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 10px;
+      border-radius: var(--r-sm);
+      background: var(--surface);
+      border: 1px solid var(--line);
+      font-size: 12px;
+      transition: border-color 0.14s, transform 0.14s;
+    }
+    .exp-pill:hover { border-color: var(--amber); transform: translateY(-1px); }
+    .exp-pill b { font-family: var(--mono); font-weight: 650; }
+    .exp-pill em { font-style: normal; font-size: 11px; color: var(--red); font-weight: 700; }
+
+    /* ==========================================================================
+       首页平台卡片网格
+       ========================================================================== */
+    .section-title { font-size: 12px; font-weight: 650; color: var(--text-2); margin: 0 0 10px; }
+    .dash-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+    .platform-card {
+      position: relative;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--r-lg);
+      padding: 15px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      text-align: left;
+      box-shadow: var(--shadow-xs), inset 0 1px 0 var(--inner-highlight);
+      transition: transform 0.24s var(--ease-out), box-shadow 0.24s var(--ease-out), border-color 0.2s;
+      cursor: pointer;
+    }
+    .platform-card:hover {
+      transform: translateY(-3px);
+      box-shadow: var(--shadow-lift);
+      border-color: color-mix(in srgb, var(--agent-accent, var(--blue)) 40%, var(--line-2));
+    }
+    .pc-head { display: flex; align-items: center; gap: 10px; }
+    .pc-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+    .pc-title strong { font-size: 14px; font-weight: 650; }
+    .pc-state { font-size: 11.5px; font-weight: 550; }
+    .pc-state.ok { color: var(--green); }
+    .pc-state.warn { color: var(--amber); }
+    .pc-state.dim { color: var(--text-3); }
+    .pc-count { font-size: 11px; font-weight: 600; color: var(--text-2); background: var(--surface-2); padding: 2px 8px; border-radius: 999px; transition: opacity 0.15s; }
+    .pc-site {
+      position: absolute; top: 14px; right: 14px;
+      font-size: 11px; font-weight: 600; color: var(--blue);
+      background: var(--surface-elevated); border: 1px solid var(--blue-line);
+      padding: 2px 9px; border-radius: 999px;
+      opacity: 0; transform: translateY(2px); pointer-events: none;
+      transition: opacity 0.15s var(--ease-out), transform 0.15s var(--ease-out);
+    }
+    .platform-card:hover .pc-count { opacity: 0; }
+    .platform-card:hover .pc-site { opacity: 1; transform: none; pointer-events: auto; }
+    .pc-metrics { display: flex; align-items: baseline; gap: 22px; }
+    .pc-metric { display: flex; align-items: baseline; gap: 6px; }
+    .pc-metric span { font-size: 11.5px; color: var(--text-3); }
+    .pc-metric b { font-size: 19px; font-weight: 700; letter-spacing: -0.025em; }
+    .pc-foot { padding-top: 10px; border-top: 1px solid var(--line); display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text-3); white-space: nowrap; overflow: hidden; }
+    .pc-foot-val { color: var(--text); font-weight: 600; }
+    .pc-tag { padding: 1px 6px; border-radius: 999px; font-size: 10px; font-weight: 650; }
+    .pc-tag.auto { color: var(--green); background: var(--green-soft); }
+    .pc-tag.manual { color: var(--amber); background: var(--amber-soft); }
+
+    /* ==========================================================================
+       平台详情页：头部 + 福利说明折叠条 + 3 列汇总 + 账号卡
+       ========================================================================== */
+    .agent-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+    .agent-head-left { display: flex; align-items: center; gap: 12px; }
+    .agent-head-left .side-mark { width: 40px; height: 40px; border-radius: 11px; font-size: 16px; }
+    .agent-head h2 { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -0.02em; }
+    .agent-head p { margin: 2px 0 0; font-size: 12px; color: var(--text-2); }
+    .agent-actions { display: flex; align-items: center; gap: 8px; }
+
+    /* 福利说明折叠条（升级后的清爽版） */
+    .welfare-card {
+      border-radius: var(--r);
+      border: 1px solid var(--line);
+      background: var(--surface);
+      box-shadow: var(--shadow-xs);
+      overflow: hidden;
+    }
+    .welfare-bar {
+      width: 100%;
+      padding: 9px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      text-align: left;
+      font-size: 12px;
+      transition: background 0.14s;
+    }
+    .welfare-bar:hover { background: var(--surface-2); }
+    .welfare-bar-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .welfare-badge {
+      flex: none;
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: var(--blue-soft);
+      color: var(--blue);
+      font-size: 11px;
+      font-weight: 650;
+    }
+    .welfare-summary { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .welfare-summary b { color: var(--text); font-weight: 600; }
+    .welfare-toggle { flex: none; font-size: 11.5px; font-weight: 600; color: var(--blue); }
+
+    .welfare-body {
+      display: none;
+      padding: 12px 14px;
+      border-top: 1px solid var(--line);
+      background: color-mix(in srgb, var(--surface-2) 55%, var(--surface));
+      flex-direction: column;
+      gap: 10px;
+      font-size: 12px;
+      animation: pop-in 0.16s var(--ease-out);
+    }
+    .welfare-card.open .welfare-body { display: flex; }
+    .wb-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+    .wb-label { width: 64px; flex: none; font-size: 11.5px; font-weight: 650; color: var(--text-3); }
+    .wb-pill {
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      color: var(--text);
+    }
+    .wb-pill.green { background: var(--green-soft); border-color: transparent; color: var(--green); }
+    .wb-live { font-family: var(--mono); font-size: 11px; color: var(--green); }
+    .wb-refresh {
+      width: 24px; height: 24px; border-radius: 6px;
+      border: 1px solid var(--line); background: var(--surface); color: var(--text-2);
+      display: inline-grid; place-items: center;
+    }
+    .wb-refresh:hover { border-color: var(--line-2); color: var(--text); }
+    .wb-refresh.spinning svg { animation: spin 0.7s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .agent-summary-bar {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      padding: 12px 16px;
+      border-radius: var(--r);
+      background: var(--surface);
+      border: 1px solid var(--line);
+      box-shadow: var(--shadow-xs);
+    }
+    .asb-col { padding: 0 18px; border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 2px; }
+    .asb-col:first-child { padding-left: 2px; }
+    .asb-col:last-child { border-right: none; }
+    .asb-col span { font-size: 11.5px; color: var(--text-2); }
+    .asb-col b { font-size: 21px; font-weight: 700; letter-spacing: -0.025em; }
+
+    /* 账号卡 */
+    .acct-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+    .acct-card {
+      position: relative;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--r-lg);
+      box-shadow: var(--shadow-xs), inset 0 1px 0 var(--inner-highlight);
+      display: flex;
+      flex-direction: column;
+      transition: transform 0.24s var(--ease-out), box-shadow 0.24s var(--ease-out), border-color 0.2s;
+    }
+    .acct-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); border-color: var(--line-2); }
+    .acct-card.lifting { animation: card-lift-confirm 0.9s var(--ease-out) forwards; }
+    @keyframes card-lift-confirm {
+      0% { transform: translateY(0) scale(1); box-shadow: var(--shadow-xs); }
+      38% { transform: translateY(-10px) scale(1.015); box-shadow: var(--shadow-lift); }
+      75% { transform: translateY(-2px) scale(1); box-shadow: var(--shadow-md); }
+      100% { transform: translateY(0) scale(1); box-shadow: var(--shadow-sm); }
+    }
+    .check-burst {
+      position: absolute; top: 14px; right: 14px; width: 24px; height: 24px; border-radius: 50%;
+      background: var(--green); color: #fff; display: grid; place-items: center;
+      opacity: 0; transform: scale(0.5); pointer-events: none;
+    }
+    .check-burst.show { animation: check-pop 0.45s var(--ease-spring) 0.28s forwards; }
+    @keyframes check-pop { 0% { opacity: 0; transform: scale(0.45); } 70% { opacity: 1; transform: scale(1.12); } 100% { opacity: 1; transform: scale(1); } }
+
+    .reticle { position: absolute; inset: -4px; pointer-events: none; z-index: 2; }
+    .reticle i { position: absolute; width: 11px; height: 11px; border-color: var(--blue); border-style: solid; border-width: 0; opacity: 0.72; }
+    .reticle .tl-c { top: 0; left: 0; border-top-width: 2px; border-left-width: 2px; border-top-left-radius: 5px; }
+    .reticle .tr-c { top: 0; right: 0; border-top-width: 2px; border-right-width: 2px; border-top-right-radius: 5px; }
+    .reticle .bl-c { bottom: 0; left: 0; border-bottom-width: 2px; border-left-width: 2px; border-bottom-left-radius: 5px; }
+    .reticle .br-c { bottom: 0; right: 0; border-bottom-width: 2px; border-right-width: 2px; border-bottom-right-radius: 5px; }
+    .acct-card.locking .reticle .tl-c { animation: lock-tl 0.56s var(--ease-spring) forwards; }
+    .acct-card.locking .reticle .tr-c { animation: lock-tr 0.56s var(--ease-spring) forwards; }
+    .acct-card.locking .reticle .bl-c { animation: lock-bl 0.56s var(--ease-spring) forwards; }
+    .acct-card.locking .reticle .br-c { animation: lock-br 0.56s var(--ease-spring) forwards; }
+    @keyframes lock-tl { 0% { transform: translate(-14px, -14px); opacity: 0; } 65% { transform: translate(3px, 3px); opacity: 1; } 100% { transform: none; opacity: 0.82; } }
+    @keyframes lock-tr { 0% { transform: translate(14px, -14px); opacity: 0; } 65% { transform: translate(-3px, 3px); opacity: 1; } 100% { transform: none; opacity: 0.82; } }
+    @keyframes lock-bl { 0% { transform: translate(-14px, 14px); opacity: 0; } 65% { transform: translate(3px, -3px); opacity: 1; } 100% { transform: none; opacity: 0.82; } }
+    @keyframes lock-br { 0% { transform: translate(14px, 14px); opacity: 0; } 65% { transform: translate(-3px, -3px); opacity: 1; } 100% { transform: none; opacity: 0.82; } }
+
+    .acct-top { padding: 15px 16px 0; display: flex; flex-direction: column; gap: 10px; }
+    .acct-user { display: flex; align-items: center; gap: 10px; }
+    .acct-avatar { width: 32px; height: 32px; border-radius: 9px; background: var(--surface-2); color: var(--text-2); display: grid; place-items: center; font-weight: 700; font-size: 13px; }
+    .acct-avatar.live { background: var(--blue-soft); color: var(--blue); }
+    .acct-name { min-width: 0; display: flex; flex-direction: column; }
+    .acct-name strong { font-size: 13.5px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .acct-name span { font-size: 11px; color: var(--text-3); }
+    .acct-chips { display: flex; align-items: center; gap: 6px; min-height: 20px; }
+    .chip { padding: 1px 7px; border-radius: 5px; font-size: 10.5px; font-weight: 600; line-height: 18px; }
+    .chip.live { color: var(--blue); background: var(--blue-soft); }
+    .chip.warn { color: var(--amber); background: var(--amber-soft); }
+    .chip.dim { color: var(--text-3); background: var(--surface-2); }
+
+    .acct-body { padding: 13px 16px; flex: 1; display: flex; flex-direction: column; }
+    .acct-bal-label { display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; color: var(--text-2); }
+    .acct-bal-link { color: var(--blue); font-size: 11.5px; font-weight: 550; }
+    .acct-bal-link:hover { text-decoration: underline; }
+    .acct-bal-num { font-size: 29px; font-weight: 700; letter-spacing: -0.035em; line-height: 1.2; margin: 2px 0 12px; }
+    .acct-bars { display: flex; flex-direction: column; gap: 8px; }
+    .bar-row { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; font-size: 11px; }
+    .bar-row span:first-child { color: var(--text-2); }
+    .bar-row b { font-weight: 600; }
+    .bar-track { grid-column: 1 / -1; height: 4px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: inherit; background: var(--blue); width: var(--w, 60%); transition: width 0.55s var(--ease-out); }
+    .acct-status { margin-top: 14px; display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; }
+    .dot-label { display: inline-flex; align-items: center; gap: 6px; font-weight: 550; }
+    .dot-label::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+    .dot-label.ok { color: var(--green); }
+    .dot-label.warn { color: var(--amber); }
+
+    .acct-foot {
+      padding: 10px 12px; border-top: 1px solid var(--line);
+      background: color-mix(in srgb, var(--surface-2) 60%, var(--surface));
+      border-radius: 0 0 var(--r-lg) var(--r-lg);
+      display: flex; align-items: center; gap: 6px;
+    }
+    .acct-cta {
+      flex: 1; height: 32px; border-radius: var(--r-sm);
+      background: var(--surface); border: 1px solid var(--line);
+      font-size: 12px; font-weight: 600;
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      transition: background 0.14s, border-color 0.14s;
+    }
+    .acct-cta:hover { background: var(--surface-3); border-color: var(--line-2); }
+    .acct-cta.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+    .acct-cta.primary:hover { background: var(--accent-hover); }
+    .acct-tool { width: 32px; height: 32px; border-radius: var(--r-sm); color: var(--text-2); display: inline-grid; place-items: center; }
+    .acct-tool:hover { background: var(--surface-3); color: var(--text); }
+    .acct-tool svg { width: 15px; height: 15px; }
+    .menu-item { width: 100%; padding: 7px 9px; border-radius: var(--r-xs); font-size: 12.5px; text-align: left; }
+    .menu-item:hover { background: var(--surface-2); }
+    .menu-item.danger { color: var(--red); }
+    .menu-item.danger:hover { background: var(--red-soft); }
+
+    /* ==========================================================================
+       设置页面（完整卡片体系 + 外观主题 + 历史备份 + 底部全宽说明块）
+       ========================================================================== */
+    .set-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+    .set-tabs {
+      display: inline-flex;
+      gap: 4px;
+      padding: 3px;
+      border-radius: var(--r);
+      background: var(--surface-2);
+      border: 1px solid var(--line);
+    }
+    .set-tab {
+      padding: 5px 14px;
+      border-radius: var(--r-sm);
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-2);
+      transition: background 0.14s, color 0.14s;
+    }
+    .set-tab.active { background: var(--surface); color: var(--text); box-shadow: var(--shadow-xs); }
+
+    .set-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    .set-card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--r-lg);
+      box-shadow: var(--shadow-xs), inset 0 1px 0 var(--inner-highlight);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .set-card.wide { grid-column: 1 / -1; }
+    .set-card-head {
+      padding: 13px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      cursor: pointer;
+    }
+    .set-card-head:hover { background: color-mix(in srgb, var(--surface-2) 50%, transparent); }
+    .set-card-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .set-card-title strong { font-size: 13.5px; font-weight: 650; }
+    .set-card-meta { font-size: 11.5px; color: var(--text-3); }
+    .set-card-body {
+      padding: 0 16px 15px;
+      border-top: 1px solid var(--line);
+      padding-top: 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .set-card.collapsed .set-card-body { display: none; }
+    .set-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .set-row-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .set-row-copy strong { font-size: 12.5px; font-weight: 600; }
+    .set-row-copy span { font-size: 11.5px; color: var(--text-3); line-height: 1.45; }
+
+    .seg-control {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: var(--r-sm);
+      background: var(--surface-2);
+      border: 1px solid var(--line);
+      gap: 2px;
+    }
+    .seg-btn {
+      padding: 4px 11px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 550;
+      color: var(--text-2);
+    }
+    .seg-btn.active { background: var(--surface); color: var(--text); font-weight: 650; box-shadow: var(--shadow-xs); }
+
+    .set-select {
+      height: 30px;
+      padding: 0 10px;
+      border-radius: var(--r-xs);
+      border: 1px solid var(--line-2);
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 12.5px;
+    }
+    .set-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    .set-table th, .set-table td { padding: 7px 6px; border-top: 1px solid var(--line); text-align: left; }
+    .set-table th { border-top: none; font-size: 11px; color: var(--text-3); font-weight: 600; }
+    .set-table .r { text-align: right; }
+    .set-dot { display: inline-block; width: 8px; height: 8px; border-radius: 3px; margin-right: 7px; }
+    .time-pill {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 2px 8px; border-radius: 6px;
+      background: var(--surface-2); border: 1px solid var(--line);
+      font-family: var(--mono); font-size: 11.5px;
+    }
+
+    .radio-stack { display: flex; flex-direction: column; gap: 7px; }
+    .radio-card {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 9px 12px; border-radius: var(--r-sm);
+      border: 1px solid var(--line); background: var(--surface-2);
+      cursor: pointer; transition: border-color 0.14s, background 0.14s;
+    }
+    .radio-card.active { border-color: var(--blue); background: var(--blue-soft); }
+    .radio-card strong { display: block; font-size: 12.5px; font-weight: 600; }
+    .radio-card span { display: block; font-size: 11px; color: var(--text-3); }
+
+    .about-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+    .about-cols h4 { margin: 0 0 6px; font-size: 12.5px; font-weight: 700; }
+    .about-cols ul { margin: 0; padding-left: 16px; font-size: 12px; color: var(--text-2); line-height: 1.7; }
+    .about-warn {
+      margin: 0;
+      padding: 10px 12px;
+      border-radius: var(--r-sm);
+      background: var(--amber-soft);
+      border: 1px solid var(--amber-line);
+      color: var(--text);
+      font-size: 12px;
+      line-height: 1.6;
+    }
+
+    /* ==========================================================================
+       统一规范弹窗体系（升级弹窗 + 积分明细弹窗）
+       ========================================================================== */
+    .modal-backdrop {
+      position: absolute;
+      inset: 0;
+      background: rgba(10, 11, 15, 0.42);
+      backdrop-filter: blur(4px);
+      display: none;
+      place-items: center;
+      padding: 24px;
+      z-index: 60;
+      animation: fade-in 0.16s var(--ease-out);
+    }
+    .modal-backdrop.open { display: grid; }
+    @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+
+    .u-modal {
+      width: min(560px, 100%);
+      max-height: 86%;
+      display: flex;
+      flex-direction: column;
+      border-radius: var(--r-xl);
+      background: var(--surface-elevated);
+      border: 1px solid var(--line-2);
+      box-shadow: var(--shadow-lift), inset 0 1px 0 var(--inner-highlight);
+      overflow: hidden;
+      animation: modal-in 0.2s var(--ease-out);
+    }
+    @keyframes modal-in { from { opacity: 0; transform: translateY(8px) scale(0.98); } to { opacity: 1; transform: none; } }
+
+    .u-modal-head {
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .u-modal-head h3 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -0.015em; }
+    .u-modal-sub { font-size: 11.5px; color: var(--text-3); margin-top: 2px; display: block; }
+    .u-modal-body { padding: 18px 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
+    .u-modal-foot {
+      padding: 13px 20px;
+      border-top: 1px solid var(--line);
+      background: color-mix(in srgb, var(--surface-2) 50%, var(--surface-elevated));
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+
+    .upd-hero {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      padding: 12px 14px;
+      border-radius: var(--r);
+      background: var(--surface-2);
+      border: 1px solid var(--line);
+    }
+    .upd-ver { font-size: 22px; font-weight: 750; letter-spacing: -0.03em; }
+    .upd-meta { font-size: 12px; color: var(--text-2); }
+    .upd-notes h4 { margin: 0 0 6px; font-size: 12.5px; font-weight: 700; }
+    .upd-notes ul { margin: 0; padding-left: 18px; font-size: 12.5px; color: var(--text-2); line-height: 1.75; }
+    .upd-progress { display: none; flex-direction: column; gap: 6px; }
+    .upd-progress.show { display: flex; }
+    .upd-track { height: 7px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
+    .upd-fill { height: 100%; width: 0%; border-radius: inherit; background: var(--blue); transition: width 0.2s linear; }
+    .upd-progress-text { font-size: 12px; color: var(--text-2); display: flex; justify-content: space-between; }
+
+    /* 右侧日志抽屉 */
+    .drawer-backdrop { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.22); opacity: 0; pointer-events: none; transition: opacity 0.2s; z-index: 30; }
+    .drawer-backdrop.open { opacity: 1; pointer-events: auto; }
+    .log-drawer {
+      position: absolute; top: 10px; right: 10px; bottom: 10px; width: 370px;
+      border-radius: var(--r-lg); background: var(--surface-elevated); border: 1px solid var(--line-2);
+      box-shadow: var(--shadow-lift); z-index: 35; display: flex; flex-direction: column;
+      transform: translateX(calc(100% + 20px)); transition: transform 0.26s var(--ease-out);
+    }
+    .log-drawer.open { transform: translateX(0); }
+    .drawer-head { padding: 15px 18px; border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; }
+    .drawer-head h3 { margin: 0; font-size: 14.5px; font-weight: 700; }
+    .drawer-body { flex: 1; overflow-y: auto; padding: 10px 18px; }
+    .log-item { padding: 10px 0; border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12.5px; }
+    .log-item:last-child { border-bottom: none; }
+    .log-left { display: flex; flex-direction: column; gap: 2px; }
+    .log-left span { font-size: 11px; color: var(--text-3); }
+    .log-pts { font-family: var(--mono); font-weight: 650; color: var(--green); }
+
+    /* ==========================================================================
+       v0.3 赛博鸡蛋孵化舱封面 · 升级版（3D 陶瓷蛋壳 + 4 拍物理破壳剧场）
+       ========================================================================== */
+    :root {
+      --egg-hi: #fffcf5;
+      --egg-mid: #f7e9d0;
+      --egg-lo: #e5cea6;
+      --egg-stroke: rgba(120, 92, 52, 0.18);
+      --egg-inner: #d8be94;
+      --egg-pedestal: rgba(15, 17, 23, 0.06);
+    }
+    [data-theme="dark"] {
+      --egg-hi: #3f4352;
+      --egg-mid: #2a2d38;
+      --egg-lo: #1b1d25;
+      --egg-stroke: rgba(255, 255, 255, 0.16);
+      --egg-inner: #14161d;
+      --egg-pedestal: rgba(255, 255, 255, 0.07);
+    }
+
+    .cover-overlay {
+      position: absolute;
+      inset: 0;
+      z-index: 55;
+      display: none;
+      flex-direction: column;
+      background: var(--bg);
+      overflow: hidden;
+      animation: cover-fade-in 0.28s var(--ease-out);
+    }
+    .cover-overlay.open { display: flex; }
+    @keyframes cover-fade-in {
+      from { opacity: 0; transform: scale(1.015); }
+      to { opacity: 1; transform: none; }
+    }
+
+    .cover-topbar {
+      position: relative;
+      z-index: 3;
+      height: 46px;
+      padding: 0 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex: none;
+    }
+    .cover-esc-hint {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-3);
+      padding: 3px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: var(--surface-glass);
+      backdrop-filter: blur(10px);
+    }
+
+    /* 孵化舱景深背景：细密点阵 + 三团减速停稳柔光 */
+    .cover-bg {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+      z-index: 0;
+      background-image: radial-gradient(color-mix(in srgb, var(--text) 7%, transparent) 1px, transparent 1px);
+      background-size: 24px 24px;
+      mask-image: radial-gradient(ellipse 75% 70% at 50% 48%, #000 35%, transparent 100%);
+      -webkit-mask-image: radial-gradient(ellipse 75% 70% at 50% 48%, #000 35%, transparent 100%);
+    }
+    .cover-orb {
+      position: absolute;
+      border-radius: 50%;
+      filter: blur(76px);
+      opacity: calc(var(--orb-opacity) * 1.2);
+      will-change: transform, opacity;
+    }
+    .cover-orb.o1 { width: 440px; height: 440px; left: -100px; top: -140px; background: #3b82f6; }
+    .cover-orb.o2 { width: 400px; height: 400px; right: -80px; top: 4%; background: #f59e0b; }
+    .cover-orb.o3 { width: 460px; height: 460px; left: 32%; bottom: -220px; background: #10b981; }
+    .cover-overlay.breathing .cover-orb.o1 { animation: orb-1 4.2s var(--ease-out) forwards; }
+    .cover-overlay.breathing .cover-orb.o2 { animation: orb-3 4.5s var(--ease-out) forwards; }
+    .cover-overlay.breathing .cover-orb.o3 { animation: orb-2 4.8s var(--ease-out) forwards; }
+
+    .cover-wire { position: absolute; fill: none; stroke: var(--line); stroke-width: 1.4; opacity: 0.7; }
+    .cover-wire.w1 { width: 320px; height: 400px; left: -90px; bottom: -120px; transform: rotate(-14deg); }
+    .cover-wire.w2 { width: 260px; height: 325px; right: -60px; top: 10%; transform: rotate(12deg); }
+
+    .cover-inner {
+      position: relative;
+      z-index: 2;
+      flex: 1;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 20px;
+      padding: 6px 28px 26px;
+    }
+
+    .cover-head { text-align: center; max-width: 620px; }
+    .cover-eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      margin: 0;
+      padding: 4px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: var(--surface-glass);
+      backdrop-filter: blur(12px);
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.16em;
+      color: var(--text-2);
+    }
+    .cover-eyebrow-dot {
+      width: 6px; height: 6px; border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 0 3px var(--green-soft);
+    }
+    .cover-title {
+      margin: 12px 0 6px;
+      font-size: clamp(28px, 3.6vw, 42px);
+      font-weight: 800;
+      line-height: 1.15;
+      letter-spacing: -0.03em;
+      color: var(--text);
+    }
+    .cover-hl { color: var(--amber); }
+    .cover-answer { margin: 0; font-size: 14px; color: var(--text-2); min-height: 22px; }
+
+    /* 6 枚独立孵化舱位 */
+    .egg-grid {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(136px, 156px));
+      gap: 14px;
+      max-width: 1010px;
+    }
+    .egg-pod {
+      position: relative;
+      padding: 16px 10px 13px;
+      border-radius: var(--r-xl);
+      border: 1px solid var(--line);
+      background: var(--surface-glass);
+      backdrop-filter: blur(18px);
+      box-shadow: var(--shadow-xs), inset 0 1px 0 var(--inner-highlight);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 5px;
+      transition: transform 0.28s var(--ease-out), box-shadow 0.28s var(--ease-out), border-color 0.24s, background 0.28s;
+      animation: egg-rise 0.5s var(--ease-out) calc(var(--i, 0) * 55ms) backwards;
+    }
+    @keyframes egg-rise {
+      from { opacity: 0; transform: translateY(12px) scale(0.95); }
+      to { opacity: 1; transform: none; }
+    }
+    /* 顶部孵化舱微弱聚光 */
+    .egg-pod::before {
+      content: "";
+      position: absolute;
+      top: 0; left: 18%; right: 18%; height: 2px;
+      border-radius: 999px;
+      background: transparent;
+      transition: background 0.25s, box-shadow 0.25s;
+    }
+    .egg-pod.is-ready::before {
+      background: color-mix(in srgb, var(--blue) 75%, #fff);
+      box-shadow: 0 2px 14px color-mix(in srgb, var(--blue) 50%, transparent);
+    }
+    .egg-pod.is-done::before {
+      background: color-mix(in srgb, var(--amber) 75%, #fff);
+      box-shadow: 0 2px 12px color-mix(in srgb, var(--amber) 38%, transparent);
+    }
+    .egg-pod:hover {
+      transform: translateY(-4px);
+      box-shadow: var(--shadow-lift);
+      border-color: color-mix(in srgb, var(--egg-accent, var(--blue)) 45%, var(--line-2));
+    }
+    .egg-pod.is-ready {
+      border-color: color-mix(in srgb, var(--blue) 32%, var(--line));
+      background: color-mix(in srgb, var(--blue-soft) 42%, var(--surface-glass));
+    }
+    .egg-pod.is-done {
+      border-color: color-mix(in srgb, var(--amber) 34%, var(--line));
+      background: color-mix(in srgb, var(--amber-soft) 36%, var(--surface-glass));
+    }
+    .egg-pod.is-none { opacity: 0.6; }
+
+    /* 待领蛋准星锁定：悬停或蓄力时收紧 */
+    .egg-pod .reticle { inset: -4px; opacity: 0; transition: opacity 0.2s, transform 0.25s var(--ease-spring); transform: scale(1.06); }
+    .egg-pod.is-ready:hover .reticle,
+    .egg-pod.phase-charge .reticle { opacity: 1; transform: scale(1); }
+
+    /* 破壳时的卡片阴影抬升 */
+    .egg-pod.phase-crack {
+      animation: egg-pod-lift 0.78s var(--ease-out) forwards;
+    }
+    @keyframes egg-pod-lift {
+      0% { transform: translateY(0) scale(1); }
+      30% { transform: translateY(-10px) scale(1.03); box-shadow: var(--shadow-lift); }
+      100% { transform: translateY(0) scale(1); }
+    }
+
+    /* 飘出的 +120 积分胶囊 */
+    .egg-float-pts {
+      position: absolute;
+      top: 26px;
+      left: 50%;
+      transform: translate(-50%, 8px) scale(0.75);
+      padding: 2px 9px;
+      border-radius: 999px;
+      background: var(--amber);
+      color: #fff;
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 750;
+      box-shadow: 0 4px 14px rgba(245, 158, 11, 0.4);
+      opacity: 0;
+      pointer-events: none;
+      z-index: 6;
+    }
+    .egg-pod.phase-crack .egg-float-pts {
+      animation: pts-float-up 0.95s var(--ease-out) 0.14s forwards;
+    }
+    @keyframes pts-float-up {
+      0% { opacity: 0; transform: translate(-50%, 14px) scale(0.7); }
+      22% { opacity: 1; transform: translate(-50%, -10px) scale(1.08); }
+      65% { opacity: 1; transform: translate(-50%, -26px) scale(1); }
+      100% { opacity: 0; transform: translate(-50%, -44px) scale(0.92); }
+    }
+
+    /* ==================== 3D 蛋体与 4 拍物理破壳动画 ==================== */
+    .egg-stage {
+      position: relative;
+      width: 96px;
+      height: 114px;
+      display: grid;
+      place-items: center;
+    }
+    .egg-svg { width: 96px; height: 114px; overflow: visible; }
+
+    /* 底座孵化光环 */
+    .egg-pedestal-ring {
+      fill: none;
+      stroke: var(--egg-pedestal);
+      stroke-width: 2;
+      transition: stroke 0.25s, transform 0.25s;
+      transform-box: fill-box; transform-origin: center;
+    }
+    .egg-pod.is-ready .egg-pedestal-ring {
+      stroke: color-mix(in srgb, var(--blue) 45%, transparent);
+      animation: pedestal-breathe 2.6s ease-in-out infinite;
+    }
+    @keyframes pedestal-breathe {
+      0%, 100% { opacity: 0.45; transform: scale(0.96); }
+      50% { opacity: 1; transform: scale(1.04); }
+    }
+    .egg-pod.phase-charge .egg-pedestal-ring {
+      stroke: var(--amber);
+      animation: none;
+      opacity: 1;
+      transform: scale(1.1);
+    }
+    .egg-pod.is-done .egg-pedestal-ring {
+      stroke: color-mix(in srgb, var(--amber) 42%, transparent);
+      animation: none;
+    }
+    .egg-shadow-ellipse { fill: color-mix(in srgb, var(--text) 12%, transparent); transform-box: fill-box; transform-origin: center; transition: transform 0.25s; }
+
+    /* 蛋体容器：待领态有生命感“微颤-停顿-微颤” */
+    .egg-body-group { transform-box: fill-box; transform-origin: 50% 92%; }
+    .egg-pod.is-ready .egg-body-group {
+      animation: egg-alive-wiggle 3.4s ease-in-out calc(var(--i, 0) * 0.45s) infinite;
+    }
+    @keyframes egg-alive-wiggle {
+      0%, 72%, 100% { transform: rotate(0deg) scale(1, 1); }
+      76% { transform: rotate(-5.5deg) scale(0.98, 1.02); }
+      81% { transform: rotate(5deg) scale(1.02, 0.98); }
+      86% { transform: rotate(-3deg) scale(0.99, 1.01); }
+      91% { transform: rotate(1.5deg) scale(1, 1); }
+    }
+
+    /* 第 1 拍：蓄力下压 + 高频震颤 */
+    .egg-pod.phase-charge .egg-body-group {
+      animation: egg-charge-squash 0.28s ease-in-out forwards;
+    }
+    @keyframes egg-charge-squash {
+      0% { transform: scale(1, 1) rotate(0); }
+      30% { transform: scale(1.07, 0.90) rotate(-3deg); }
+      55% { transform: scale(1.05, 0.92) rotate(4deg); }
+      80% { transform: scale(1.08, 0.89) rotate(-4deg); }
+      100% { transform: scale(0.96, 1.05) rotate(0); }
+    }
+
+    /* 蛋壳下半截 + 内壁阴影 */
+    .egg-shell-bottom { stroke: var(--egg-stroke); stroke-width: 1.4; stroke-linejoin: round; }
+    .egg-shell-inner { fill: var(--egg-inner); opacity: 0; transition: opacity 0.2s; }
+    .egg-pod.is-done .egg-shell-inner,
+    .egg-pod.phase-crack .egg-shell-inner { opacity: 1; }
+
+    /* 第 3 拍：3D 金色蛋黄弹性顶出 */
+    .egg-yolk-group {
+      transform-box: fill-box;
+      transform-origin: 50% 80%;
+      opacity: 0;
+      transform: translateY(20px) scale(0.5);
+    }
+    .egg-pod.is-done:not(.phase-crack) .egg-yolk-group {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+    .egg-pod.phase-crack .egg-yolk-group {
+      animation: yolk-boing-out 0.62s var(--ease-out) 0.08s forwards;
+    }
+    @keyframes yolk-boing-out {
+      0% { opacity: 0; transform: translateY(22px) scale(0.45); }
+      40% { opacity: 1; transform: translateY(-7px) scale(1.12, 0.90); }
+      66% { opacity: 1; transform: translateY(2px) scale(0.94, 1.07); }
+      84% { opacity: 1; transform: translateY(-1px) scale(1.03, 0.98); }
+      100% { opacity: 1; transform: translateY(0) scale(1, 1); }
+    }
+
+    /* 第 2 拍：上半截蛋壳物理弹飞并旋转掀开 */
+    .egg-shell-top {
+      transform-box: fill-box;
+      transform-origin: 76% 88%;
+      transition: opacity 0.2s;
+    }
+    .egg-pod.is-done:not(.phase-crack) .egg-shell-top {
+      opacity: 0;
+      pointer-events: none;
+    }
+    .egg-pod.phase-crack .egg-shell-top {
+      animation: cap-pop-fly 0.56s var(--ease-out) forwards;
+    }
+    @keyframes cap-pop-fly {
+      0% { transform: translate(0, 0) rotate(0deg) scale(1); opacity: 1; }
+      38% { transform: translate(14px, -28px) rotate(24deg) scale(1.02); opacity: 1; }
+      100% { transform: translate(32px, -46px) rotate(48deg) scale(0.84); opacity: 0; }
+    }
+
+    /* 第 1 拍：金色锯齿裂纹瞬间撕开 */
+    .egg-crack-seam {
+      fill: none;
+      stroke: #fbbf24;
+      stroke-width: 2.6;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      stroke-dasharray: 120;
+      stroke-dashoffset: 120;
+      opacity: 0;
+    }
+    .egg-pod.phase-charge .egg-crack-seam {
+      opacity: 1;
+      animation: seam-zip 0.26s var(--ease-out) forwards;
+    }
+    @keyframes seam-zip {
+      0% { stroke-dashoffset: 120; filter: drop-shadow(0 0 2px #f59e0b); }
+      100% { stroke-dashoffset: 0; filter: drop-shadow(0 0 6px #fbbf24); }
+    }
+
+    /* 破壳冲击环 + 8 颗金色星尘 */
+    .egg-burst-ring {
+      fill: none;
+      stroke: #fbbf24;
+      stroke-width: 2;
+      opacity: 0;
+      transform-box: fill-box; transform-origin: center;
+    }
+    .egg-pod.phase-crack .egg-burst-ring {
+      animation: burst-ring 0.52s var(--ease-out) forwards;
+    }
+    @keyframes burst-ring {
+      0% { opacity: 0.9; transform: scale(0.45); stroke-width: 3; }
+      100% { opacity: 0; transform: scale(1.55); stroke-width: 0.5; }
+    }
+    .egg-spark {
+      fill: #fbbf24;
+      opacity: 0;
+      transform-box: fill-box; transform-origin: center;
+    }
+    .egg-pod.phase-crack .egg-spark {
+      animation: spark-fly 0.58s var(--ease-out) forwards;
+    }
+    @keyframes spark-fly {
+      0% { opacity: 1; transform: translate(0, 0) scale(1.1); }
+      70% { opacity: 0.9; }
+      100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(0.2); }
+    }
+
+    /* 右上角完成绿勾印章 */
+    .egg-badge { opacity: 0; transform-box: fill-box; transform-origin: center; }
+    .egg-badge circle { fill: var(--green); }
+    .egg-badge path { fill: none; stroke: #fff; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+    .egg-pod.is-done:not(.phase-crack) .egg-badge { opacity: 1; }
+    .egg-pod.phase-crack .egg-badge { animation: check-pop 0.44s var(--ease-spring) 0.24s forwards; }
+
+    .egg-mark-circle { fill: var(--egg-accent, var(--blue)); }
+    .egg-mark-txt { fill: #fff; font-size: 15px; font-weight: 700; font-family: var(--sans); text-anchor: middle; dominant-baseline: central; }
+    .egg-name { font-size: 13px; font-weight: 650; color: var(--text); margin-top: 2px; }
+    .egg-status { font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+
+    .egg-btn {
+      margin-top: 4px;
+      height: 27px;
+      padding: 0 16px;
+      border-radius: 999px;
+      background: var(--accent);
+      color: var(--accent-fg);
+      font-size: 11.5px;
+      font-weight: 650;
+      transition: transform 0.12s, background 0.14s;
+    }
+    .egg-btn:hover { background: var(--accent-hover); transform: translateY(-1px); }
+    .egg-btn:active { transform: scale(0.94); }
+    .egg-btn.manual { background: var(--blue-soft); color: var(--blue); }
+    .egg-btn.manual:hover { background: color-mix(in srgb, var(--blue) 18%, transparent); }
+    .egg-chip {
+      margin-top: 4px;
+      height: 27px;
+      padding: 0 11px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      font-size: 11px;
+      font-weight: 650;
+    }
+    .egg-chip.ok { color: var(--green); background: var(--green-soft); }
+    .egg-chip.dim { color: var(--text-3); background: var(--surface-2); }
+
+    /* 底部磨砂统计胶囊 */
+    .cover-stats {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      padding: 12px 24px;
+      border-radius: var(--r-xl);
+      border: 1px solid var(--line);
+      background: var(--surface-glass);
+      backdrop-filter: blur(18px);
+      box-shadow: var(--shadow-sm), inset 0 1px 0 var(--inner-highlight);
+    }
+    .cover-stat-item {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-width: 82px;
+      padding-left: 20px;
+      border-left: 1px solid var(--line);
+    }
+    .cover-stat-item:first-child { padding-left: 0; border-left: none; flex-direction: row; gap: 12px; }
+    .cover-stat-item b { font-size: 22px; font-weight: 750; letter-spacing: -0.03em; line-height: 1.15; }
+    .cover-stat-item span { font-size: 11px; color: var(--text-3); margin-top: 2px; }
+
+    .cover-actions { display: flex; align-items: center; gap: 10px; }
+    .cover-cta {
+      height: 40px; padding: 0 24px; border-radius: var(--r);
+      background: var(--accent); color: var(--accent-fg);
+      font-size: 13.5px; font-weight: 650;
+      box-shadow: var(--shadow-sm);
+      transition: transform 0.14s, background 0.14s, box-shadow 0.14s;
+    }
+    .cover-cta:hover:not(:disabled) { transform: translateY(-1px); background: var(--accent-hover); box-shadow: var(--shadow-md); }
+    .cover-enter {
+      height: 40px; padding: 0 20px; border-radius: var(--r);
+      border: 1px solid var(--line-2); background: var(--surface);
+      color: var(--text); font-size: 13.5px; font-weight: 600;
+      box-shadow: var(--shadow-xs);
+      transition: transform 0.14s, background 0.14s;
+    }
+    .cover-enter:hover { background: var(--surface-2); transform: translateY(-1px); }
+    .cover-foot { margin: 0; font-size: 11.5px; color: var(--text-3); }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation: none !important; transition: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="stage">
+    <div class="app-window">
+      <!-- ==================== 侧边栏 ==================== -->
+      <aside class="sidebar">
+        <div class="window-controls">
+          <div class="traffic-lights" aria-hidden="true">
+            <span class="tl close"></span><span class="tl min"></span><span class="tl max"></span>
+          </div>
+          <span class="sidebar-brand-tag">CheckinBox</span>
+        </div>
+
+        <div class="side-pad">
+          <button class="side-item active" id="nav-home" onclick="switchView('home')">
+            <span class="side-mark neutral">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+            </span>
+            <span class="side-body">
+              <span class="side-name">首页</span>
+              <span class="side-amt">6</span>
+              <span class="side-sub">总览 · 公告 · 到期</span>
+            </span>
+          </button>
+        </div>
+
+        <div class="sidebar-head"><span>Agents</span><span>6/6</span></div>
+
+        <nav class="sidebar-list">
+          <div class="side-section">自动签到</div>
+          <button class="side-item" id="nav-agent" style="--agent-accent:#0070f3" onclick="switchView('agent')">
+            <span class="side-mark">W</span>
+            <span class="side-body">
+              <span class="side-name">WorkBuddy</span>
+              <span class="side-amt">4,820</span>
+              <span class="side-sub">3 个账号 <em class="side-pill warn">1 待签</em></span>
+            </span>
+          </button>
+          <button class="side-item" style="--agent-accent:#e11d48" onclick="switchView('agent')">
+            <span class="side-mark">M</span>
+            <span class="side-body">
+              <span class="side-name">MiniMax Code</span>
+              <span class="side-amt">3,150</span>
+              <span class="side-sub">2 个账号 <em class="side-pill ok">2 已签</em></span>
+            </span>
+          </button>
+          <button class="side-item" style="--agent-accent:#10b981" onclick="switchView('agent')">
+            <span class="side-mark">T</span>
+            <span class="side-body">
+              <span class="side-name">Trae CN</span>
+              <span class="side-amt">2,410</span>
+              <span class="side-sub">2 个账号 <em class="side-pill ok">2 已签</em></span>
+            </span>
+          </button>
+          <button class="side-item" style="--agent-accent:#6366f1" onclick="switchView('agent')">
+            <span class="side-mark">Q</span>
+            <span class="side-body">
+              <span class="side-name">Qoder CN</span>
+              <span class="side-amt">1,100</span>
+              <span class="side-sub">1 个账号 <em class="side-pill warn">1 待签</em></span>
+            </span>
+          </button>
+
+          <div class="side-section">需手动领取</div>
+          <button class="side-item" style="--agent-accent:#8b5cf6" onclick="switchView('home')">
+            <span class="side-mark">Z</span>
+            <span class="side-body">
+              <span class="side-name">ZCode</span>
+              <span class="side-amt">2.8亿</span>
+              <span class="side-sub">1 个账号</span>
+            </span>
+          </button>
+
+          <div class="side-section">仅查看额度</div>
+          <button class="side-item" style="--agent-accent:#f59e0b" onclick="switchView('home')">
+            <span class="side-mark">妙</span>
+            <span class="side-body">
+              <span class="side-name">妙手</span>
+              <span class="side-amt">1,000</span>
+              <span class="side-sub">1 个账号</span>
+            </span>
+          </button>
+        </nav>
+
+        <!-- 侧栏更新提示卡：点击直接唤起升级弹窗 -->
+        <div class="sidebar-update-slot">
+          <button class="sidebar-update-card" id="side-upd-card" onclick="openModal('update-modal')">
+            <div>
+              <span class="suc-title"><span class="suc-dot"></span><span id="side-upd-title">发现新版本 v0.3.0</span></span>
+              <span class="suc-sub" id="side-upd-sub">点击查看更新内容</span>
+            </div>
+            <span class="suc-act" id="side-upd-act">更新 ›</span>
+          </button>
+        </div>
+
+        <div class="sidebar-foot">
+          <button class="side-item" id="nav-settings" onclick="switchView('settings')">
+            <span class="side-mark neutral">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
+            </span>
+            <span class="side-body">
+              <span class="side-name">设置</span>
+              <span></span>
+              <span class="side-sub">主题 / 调度 / 备份</span>
+            </span>
+          </button>
+          <div class="sidebar-meta">
+            <span class="mono">v0.2.10</span>
+            <button class="sidebar-meta-btn" onclick="openModal('update-modal')">检查更新</button>
+          </div>
+        </div>
+      </aside>
+
+      <!-- ==================== 主区域 ==================== -->
+      <main class="main">
+        <header class="topbar">
+          <div class="topbar-left">
+            <span class="page-title" id="topbar-title">总览</span>
+            <span class="page-sub">
+              <span>今日已签 <b class="num" id="top-claimed">6</b> / 8</span>
+              <span>·</span>
+              <span class="charge-text num" id="today-pts">今日 +480</span>
+            </span>
+          </div>
+
+          <div class="topbar-right">
+            <div class="popover-wrap">
+              <button class="status-pill" onclick="togglePopover('sched-pop')">
+                <span class="status-dot" id="sched-dot"></span>
+                <span class="scramble-slot" id="scramble-slot">SCHED · AUTO</span>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+              </button>
+              <div class="popover" id="sched-pop">
+                <div class="pop-row">
+                  <div class="pop-row-text"><strong>自动签到总闸</strong><span>关闭后所有平台暂停</span></div>
+                  <input type="checkbox" class="switch-mini" checked onchange="onSchedToggle(this)" />
+                </div>
+                <div class="pop-row">
+                  <div class="pop-row-text"><strong>后台自动同步</strong><span>定时刷新积分与状态</span></div>
+                  <input type="checkbox" class="switch-mini" checked />
+                </div>
+              </div>
+            </div>
+
+            <button class="icon-btn" title="签到记录抽屉" onclick="toggleLogDrawer(true)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+            </button>
+            <button class="icon-btn" title="应用内提醒（1 条未读）">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+              <span class="badge-dot"></span>
+            </button>
+            <button class="icon-btn" title="看一眼赛博鸡蛋封面" onclick="openCover(true)">
+              <svg viewBox="0 0 120 150" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"><path d="M60 8 C88 8 108 44 108 82 C108 116 86 142 60 142 C34 142 12 116 12 82 C12 44 32 8 60 8 Z"/></svg>
+            </button>
+            <button class="btn-primary" onclick="triggerCheckinAll()">
+              <span>一键全部签到</span>
+              <span class="btn-badge num" id="claimable-badge">2</span>
+            </button>
+          </div>
+        </header>
+
+        <div class="canvas">
+          <!-- ==================== 视图 1：首页总览 ==================== -->
+          <section class="view active" id="view-home">
+            <!-- 首页公告条 -->
+            <div class="announcement-bar" id="home-ann" role="region" aria-label="公告">
+              <span class="ann-tag">公告</span>
+              <span class="ann-text">v0.3.0 视觉升级版已发布：新增深色模式、沉浸式窗口、账号卡交互精修与签到记录抽屉。</span>
+              <button class="ann-link" onclick="openModal('update-modal')">查看详情 ↗</button>
+              <button class="ann-close" title="关闭这条公告" onclick="document.getElementById('home-ann').classList.add('hidden')">✕</button>
+            </div>
+
+            <!-- 磨砂光斑呼吸 + 270° 扫针自检概览卡 -->
+            <div class="hero-glass-card breathing" id="hero-card">
+              <div class="orb-layer" aria-hidden="true">
+                <div class="orb orb-1"></div><div class="orb orb-2"></div><div class="orb orb-3"></div>
+              </div>
+              <div class="kpi-grid">
+                <div class="kpi-item">
+                  <div class="gauge-wrap sweeping" style="--target-offset:30; --gauge-color:var(--green); --delay:0ms">
+                    <svg class="gauge-svg" viewBox="0 0 56 56">
+                      <path class="gauge-track" d="M 13.8 42.2 A 20 20 0 1 1 42.2 42.2" />
+                      <path class="gauge-fill" d="M 13.8 42.2 A 20 20 0 1 1 42.2 42.2" />
+                    </svg>
+                    <span class="gauge-center">75%</span>
+                  </div>
+                  <div class="kpi-copy">
+                    <span class="kpi-label">今日已签</span>
+                    <span class="kpi-val num">6 / 8</span>
+                    <span class="kpi-sub warn">2 个可签</span>
+                  </div>
+                </div>
+                <div class="kpi-item">
+                  <div class="gauge-wrap sweeping" style="--target-offset:44; --gauge-color:var(--blue); --delay:90ms">
+                    <svg class="gauge-svg" viewBox="0 0 56 56">
+                      <path class="gauge-track" d="M 13.8 42.2 A 20 20 0 1 1 42.2 42.2" />
+                      <path class="gauge-fill" d="M 13.8 42.2 A 20 20 0 1 1 42.2 42.2" />
+                    </svg>
+                    <span class="gauge-center">63%</span>
+                  </div>
+                  <div class="kpi-copy">
+                    <span class="kpi-label">剩余通用积分</span>
+                    <span class="kpi-val num">12,480</span>
+                    <span class="kpi-sub">另 ZCode 2.8亿 Token</span>
+                  </div>
+                </div>
+                <div class="kpi-item">
+                  <div class="kpi-copy">
+                    <span class="kpi-label">累计发放积分</span>
+                    <span class="kpi-val num">19,800</span>
+                    <span class="kpi-sub">不含 Token 额度</span>
+                  </div>
+                </div>
+                <div class="kpi-item">
+                  <div class="kpi-copy">
+                    <span class="kpi-label">账号总数</span>
+                    <span class="kpi-val num">10</span>
+                    <span class="kpi-sub">6 个活跃平台</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 7 天内即将到期条 -->
+            <div class="expiring-strip">
+              <div class="expiring-head">
+                <strong>7 天内到期</strong>
+                <span>2 个账号 · 共 520 积分</span>
+              </div>
+              <div class="expiring-pills">
+                <button class="exp-pill" onclick="switchView('agent')">
+                  <span>WorkBuddy · skyblueee@work</span>
+                  <b>320</b>
+                  <em>3 天</em>
+                </button>
+                <button class="exp-pill" onclick="switchView('agent')">
+                  <span>Qoder CN · main</span>
+                  <b>200</b>
+                  <em>5 天</em>
+                </button>
+              </div>
+            </div>
+
+            <!-- 平台分组：自动签到 -->
+            <div>
+              <h3 class="section-title">自动签到</h3>
+              <div class="dash-grid">
+                <div class="platform-card" style="--agent-accent:#0070f3" onclick="switchView('agent')">
+                  <div class="pc-head">
+                    <span class="side-mark">W</span>
+                    <div class="pc-title"><strong>WorkBuddy</strong><span class="pc-state warn">1 个待签</span></div>
+                    <span class="pc-count num">3 个账号</span>
+                    <span class="pc-site" onclick="event.stopPropagation()">官网 ↗</span>
+                  </div>
+                  <div class="pc-metrics">
+                    <div class="pc-metric"><span>剩余</span><b class="num">4,820</b></div>
+                    <div class="pc-metric"><span>发放</span><b class="num">7,200</b></div>
+                  </div>
+                  <div class="pc-foot"><span class="pc-foot-val">每日 +120</span><span class="pc-tag auto">自动签</span><span>含 2 个免费模型</span></div>
+                </div>
+
+                <div class="platform-card" style="--agent-accent:#e11d48" onclick="switchView('agent')">
+                  <div class="pc-head">
+                    <span class="side-mark">M</span>
+                    <div class="pc-title"><strong>MiniMax Code</strong><span class="pc-state ok">今日全部已签</span></div>
+                    <span class="pc-count num">2 个账号</span>
+                    <span class="pc-site" onclick="event.stopPropagation()">官网 ↗</span>
+                  </div>
+                  <div class="pc-metrics">
+                    <div class="pc-metric"><span>剩余</span><b class="num">3,150</b></div>
+                    <div class="pc-metric"><span>发放</span><b class="num">4,500</b></div>
+                  </div>
+                  <div class="pc-foot"><span class="pc-foot-val">7天循环领</span><span class="pc-tag auto">自动签</span><span>连签额外奖励</span></div>
+                </div>
+
+                <div class="platform-card" style="--agent-accent:#10b981" onclick="switchView('agent')">
+                  <div class="pc-head">
+                    <span class="side-mark">T</span>
+                    <div class="pc-title"><strong>Trae CN</strong><span class="pc-state ok">今日全部已签</span></div>
+                    <span class="pc-count num">2 个账号</span>
+                    <span class="pc-site" onclick="event.stopPropagation()">官网 ↗</span>
+                  </div>
+                  <div class="pc-metrics">
+                    <div class="pc-metric"><span>剩余</span><b class="num">2,410</b></div>
+                    <div class="pc-metric"><span>发放</span><b class="num">3,600</b></div>
+                  </div>
+                  <div class="pc-foot"><span class="pc-foot-val">每日 +100</span><span class="pc-tag auto">自动签</span><span>免费用户每日可领</span></div>
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <h3 class="section-title">需手动领取 / 仅查看额度</h3>
+              <div class="dash-grid">
+                <div class="platform-card" style="--agent-accent:#6366f1" onclick="switchView('agent')">
+                  <div class="pc-head">
+                    <span class="side-mark">Q</span>
+                    <div class="pc-title"><strong>Qoder CN</strong><span class="pc-state warn">1 个待签</span></div>
+                    <span class="pc-count num">1 个账号</span>
+                    <span class="pc-site" onclick="event.stopPropagation()">官网 ↗</span>
+                  </div>
+                  <div class="pc-metrics">
+                    <div class="pc-metric"><span>剩余</span><b class="num">1,100</b></div>
+                    <div class="pc-metric"><span>发放</span><b class="num">2,500</b></div>
+                  </div>
+                  <div class="pc-foot"><span class="pc-foot-val">10:00 刷新</span><span class="pc-tag auto">自动签</span><span>含免费模型</span></div>
+                </div>
+
+                <div class="platform-card" style="--agent-accent:#8b5cf6">
+                  <div class="pc-head">
+                    <span class="side-mark">Z</span>
+                    <div class="pc-title"><strong>ZCode</strong><span class="pc-state dim">今日未处理</span></div>
+                    <span class="pc-count num">1 个账号</span>
+                    <span class="pc-site" onclick="event.stopPropagation()">官网 ↗</span>
+                  </div>
+                  <div class="pc-metrics">
+                    <div class="pc-metric"><span>剩余</span><b class="num">2.8亿</b></div>
+                    <div class="pc-metric"><span>发放</span><b class="num">3.0亿</b></div>
+                  </div>
+                  <div class="pc-foot"><span class="pc-foot-val">Token 额度</span><span class="pc-tag manual">手动领</span><span>官方客户端领取</span></div>
+                </div>
+
+                <div class="platform-card" style="--agent-accent:#f59e0b">
+                  <div class="pc-head">
+                    <span class="side-mark">妙</span>
+                    <div class="pc-title"><strong>妙手</strong><span class="pc-state dim">仅查看额度</span></div>
+                    <span class="pc-count num">1 个账号</span>
+                    <span class="pc-site" onclick="event.stopPropagation()">官网 ↗</span>
+                  </div>
+                  <div class="pc-metrics">
+                    <div class="pc-metric"><span>剩余</span><b class="num">1,000</b></div>
+                    <div class="pc-metric"><span>发放</span><b class="num">1,200</b></div>
+                  </div>
+                  <div class="pc-foot"><span class="pc-foot-val">每月 +200</span><span>自动发放，无需签到</span></div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== 视图 2：平台详情（含福利说明） ==================== -->
+          <section class="view" id="view-agent">
+            <div class="agent-head">
+              <div class="agent-head-left">
+                <span class="side-mark" style="--agent-accent:#0070f3">W</span>
+                <div>
+                  <h2>WorkBuddy</h2>
+                  <p>3 个账号 · 今日已签 2 个 · 客户端当前登录 <b>skyblueee@work</b></p>
+                </div>
+              </div>
+              <div class="agent-actions">
+                <button class="btn-ghost">打开 WorkBuddy</button>
+                <button class="btn-ghost">从本机导入</button>
+                <button class="btn-ghost">设置 · 09:00–10:30</button>
+              </div>
+            </div>
+
+            <!-- 福利说明（可折叠 + 实时免费模型刷新） -->
+            <div class="welfare-card open" id="welfare-card">
+              <button class="welfare-bar" onclick="toggleWelfare()">
+                <span class="welfare-bar-left">
+                  <span class="welfare-badge">福利说明</span>
+                  <span class="welfare-summary"><b>每日签到 +120（自动签）</b> · 含 2 个实时免费模型 · 活动进行中</span>
+                </span>
+                <span class="welfare-toggle" id="welfare-toggle-txt">收起详情 ▴</span>
+              </button>
+              <div class="welfare-body">
+                <div class="wb-row">
+                  <span class="wb-label">积分/额度</span>
+                  <span class="wb-pill">每日签到</span>
+                  <span class="wb-pill green">+120 积分 · 自动签</span>
+                  <span class="wb-pill">有效期 30 天</span>
+                  <button class="ann-link" style="margin-left:auto">活动规则 ↗</button>
+                </div>
+                <div class="wb-row">
+                  <span class="wb-label">免费模型</span>
+                  <span class="wb-pill green">GLM-4.7-Free</span>
+                  <span class="wb-pill green">DeepSeek-V3.2</span>
+                  <span class="wb-live" id="wb-live-time">实时 09:56</span>
+                  <button class="wb-refresh" id="wb-refresh-btn" title="核对最新免费模型" onclick="refreshFreeModels()">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 3 列汇总统计 -->
+            <div class="agent-summary-bar">
+              <div class="asb-col"><span>累计发放</span><b class="num">7,200</b></div>
+              <div class="asb-col"><span>当前剩余</span><b class="num">4,820</b></div>
+              <div class="asb-col"><span>今日已签</span><b class="num">2 / 3</b></div>
+            </div>
+
+            <!-- 账号卡网格 -->
+            <div class="acct-grid">
+              <article class="acct-card locking" id="card-live">
+                <div class="reticle" aria-hidden="true"><i class="tl-c"></i><i class="tr-c"></i><i class="bl-c"></i><i class="br-c"></i></div>
+                <div class="acct-top">
+                  <div class="acct-user">
+                    <span class="acct-avatar live">S</span>
+                    <div class="acct-name"><strong>skyblueee@work</strong><span class="mono">wb_89a2••••4f1c</span></div>
+                  </div>
+                  <div class="acct-chips">
+                    <span class="chip live">客户端登录</span>
+                    <span class="chip warn">3 天后到期 320</span>
+                  </div>
+                </div>
+                <div class="acct-body">
+                  <div class="acct-bal-label">
+                    <span>剩余积分</span>
+                    <button class="acct-bal-link" onclick="openModal('credits-modal')">积分明细 ›</button>
+                  </div>
+                  <div class="acct-bal-num num">2,460</div>
+                  <div class="acct-bars">
+                    <div class="bar-row"><span>每日签到积分</span><b class="num">1,860</b><div class="bar-track"><div class="bar-fill" style="--w:78%"></div></div></div>
+                    <div class="bar-row"><span>活动赠送积分</span><b class="num">600</b><div class="bar-track"><div class="bar-fill" style="--w:42%"></div></div></div>
+                  </div>
+                  <div class="acct-status"><span class="dot-label ok">今日已签</span><span class="mono" style="color:var(--text-2)">+120</span></div>
+                </div>
+                <div class="acct-foot">
+                  <button class="acct-cta">打开客户端</button>
+                  <button class="acct-tool" title="刷新积分"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg></button>
+                  <div class="popover-wrap">
+                    <button class="acct-tool" onclick="togglePopover('menu-1')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg></button>
+                    <div class="popover" id="menu-1" style="width:152px; bottom:calc(100% + 6px); top:auto;">
+                      <button class="menu-item" onclick="openModal('credits-modal');closeAllPopovers()">查看积分明细</button>
+                      <button class="menu-item">展开诊断信息</button>
+                      <button class="menu-item danger">移除此账号</button>
+                    </div>
+                  </div>
+                </div>
+              </article>
+
+              <article class="acct-card" id="card-claimable">
+                <div class="check-burst" id="card-check-burst"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></div>
+                <div class="acct-top">
+                  <div class="acct-user">
+                    <span class="acct-avatar">D</span>
+                    <div class="acct-name"><strong>dev-backup-02</strong><span class="mono">wb_31c8••••90be</span></div>
+                  </div>
+                  <div class="acct-chips"><span class="chip dim">已保存账号</span></div>
+                </div>
+                <div class="acct-body">
+                  <div class="acct-bal-label">
+                    <span>剩余积分</span>
+                    <button class="acct-bal-link" onclick="openModal('credits-modal')">积分明细 ›</button>
+                  </div>
+                  <div class="acct-bal-num num" id="claim-bal">1,540</div>
+                  <div class="acct-bars">
+                    <div class="bar-row"><span>每日签到积分</span><b class="num" id="claim-sub-bal">1,540</b><div class="bar-track"><div class="bar-fill" id="claim-bar" style="--w:64%"></div></div></div>
+                    <div class="bar-row"><span>活动赠送积分</span><b class="num">0</b><div class="bar-track"><div class="bar-fill" style="--w:0%"></div></div></div>
+                  </div>
+                  <div class="acct-status"><span class="dot-label warn" id="claim-status-dot">可签到</span><span class="mono" id="claim-status-pts" style="color:var(--text-2)">可领 +120</span></div>
+                </div>
+                <div class="acct-foot">
+                  <button class="acct-cta primary" id="claim-btn" onclick="triggerCardLiftCheckin()">立即签到 +120</button>
+                  <button class="acct-tool" title="刷新积分"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg></button>
+                  <button class="acct-tool" title="更多操作"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg></button>
+                </div>
+              </article>
+
+              <article class="acct-card">
+                <div class="acct-top">
+                  <div class="acct-user">
+                    <span class="acct-avatar">P</span>
+                    <div class="acct-name"><strong>personal-main</strong><span class="mono">wb_52f0••••77a1</span></div>
+                  </div>
+                  <div class="acct-chips"><span class="chip dim">已保存账号</span></div>
+                </div>
+                <div class="acct-body">
+                  <div class="acct-bal-label">
+                    <span>剩余积分</span>
+                    <button class="acct-bal-link" onclick="openModal('credits-modal')">积分明细 ›</button>
+                  </div>
+                  <div class="acct-bal-num num">820</div>
+                  <div class="acct-bars">
+                    <div class="bar-row"><span>每日签到积分</span><b class="num">820</b><div class="bar-track"><div class="bar-fill" style="--w:38%"></div></div></div>
+                    <div class="bar-row"><span>活动赠送积分</span><b class="num">0</b><div class="bar-track"><div class="bar-fill" style="--w:0%"></div></div></div>
+                  </div>
+                  <div class="acct-status"><span class="dot-label ok">今日已签</span><span class="mono" style="color:var(--text-2)">+120</span></div>
+                </div>
+                <div class="acct-foot">
+                  <button class="acct-cta">切换并打开</button>
+                  <button class="acct-tool" title="刷新积分"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg></button>
+                  <button class="acct-tool" title="更多操作"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg></button>
+                </div>
+              </article>
+            </div>
+          </section>
+
+          <!-- ==================== 视图 3：设置页面 ==================== -->
+          <section class="view" id="view-settings">
+            <div class="set-header">
+              <div class="set-tabs">
+                <button class="set-tab active" id="tab-general" onclick="switchSettingsTab('general')">常规</button>
+                <button class="set-tab" id="tab-backup" onclick="switchSettingsTab('backup')">历史备份</button>
+              </div>
+              <div class="agent-actions">
+                <button class="btn-ghost">立即同步</button>
+                <button class="btn-ghost">打开数据目录</button>
+              </div>
+            </div>
+
+            <!-- 常规设置 Tab -->
+            <div class="set-grid" id="settings-general">
+              <!-- 外观与主题（v0.3 新增） -->
+              <div class="set-card">
+                <div class="set-card-head" onclick="this.parentElement.classList.toggle('collapsed')">
+                  <div class="set-card-title"><strong>外观与动效</strong><span class="set-card-meta">浅色 / 深色 / 跟随系统</span></div>
+                  <span style="color:var(--text-3)">▾</span>
+                </div>
+                <div class="set-card-body">
+                  <div class="set-row">
+                    <div class="set-row-copy">
+                      <strong>界面主题</strong>
+                      <span>切换后所有卡片层级与语义色即时适配</span>
+                    </div>
+                    <div class="seg-control">
+                      <button class="seg-btn active" id="set-theme-light" onclick="setTheme('light')">浅色</button>
+                      <button class="seg-btn" id="set-theme-dark" onclick="setTheme('dark')">深色</button>
+                    </div>
+                  </div>
+                  <div class="set-row">
+                    <div class="set-row-copy">
+                      <strong>精致微交互</strong>
+                      <span>开启扫针自检、阴影抬升与准星锁定反馈</span>
+                    </div>
+                    <input type="checkbox" class="switch-mini" checked />
+                  </div>
+                </div>
+              </div>
+
+              <!-- 软件更新 -->
+              <div class="set-card">
+                <div class="set-card-head" onclick="this.parentElement.classList.toggle('collapsed')">
+                  <div class="set-card-title"><strong>软件更新</strong><span class="set-card-meta mono">v0.2.10 → v0.3.0</span></div>
+                  <span style="color:var(--text-3)">▾</span>
+                </div>
+                <div class="set-card-body">
+                  <div class="set-row">
+                    <div class="set-row-copy">
+                      <strong>自动检查更新</strong>
+                      <span>启动 1 分钟后检查一次，之后每 6 小时检查</span>
+                    </div>
+                    <input type="checkbox" class="switch-mini" checked />
+                  </div>
+                  <div class="set-row">
+                    <div class="set-row-copy">
+                      <strong>更新源</strong>
+                      <span>国内镜像（Gitee）优先，失败回退 GitHub</span>
+                    </div>
+                    <select class="set-select">
+                      <option>自动（推荐）</option>
+                      <option>国内镜像（Gitee）</option>
+                      <option>GitHub</option>
+                    </select>
+                  </div>
+                  <div class="set-row">
+                    <div class="set-row-copy">
+                      <strong>发现新版本 v0.3.0</strong>
+                      <span>上次检查 今天 09:18</span>
+                    </div>
+                    <button class="btn-primary" style="height:30px;font-size:12px" onclick="openModal('update-modal')">查看更新</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 自动同步 -->
+              <div class="set-card">
+                <div class="set-card-head" onclick="this.parentElement.classList.toggle('collapsed')">
+                  <div class="set-card-title"><strong>自动同步</strong><span class="set-card-meta">45 秒刷新</span></div>
+                  <input type="checkbox" class="switch-mini" checked onclick="event.stopPropagation()" />
+                </div>
+                <div class="set-card-body">
+                  <div class="set-row">
+                    <div class="set-row-copy">
+                      <strong>界面自动刷新</strong>
+                      <span>窗口打开时按此间隔拉取最新积分与状态</span>
+                    </div>
+                    <select class="set-select">
+                      <option>45 秒（默认）</option>
+                      <option>30 秒</option>
+                      <option>1 分钟</option>
+                      <option>关闭（仅手动）</option>
+                    </select>
+                  </div>
+                  <table class="set-table">
+                    <thead><tr><th>平台</th><th class="r">后台间隔（分钟）</th><th class="r">账号</th></tr></thead>
+                    <tbody>
+                      <tr><td><span class="set-dot" style="background:#0070f3"></span>WorkBuddy</td><td class="r mono">10</td><td class="r mono">3</td></tr>
+                      <tr><td><span class="set-dot" style="background:#e11d48"></span>MiniMax Code</td><td class="r mono">15</td><td class="r mono">2</td></tr>
+                      <tr><td><span class="set-dot" style="background:#10b981"></span>Trae CN</td><td class="r mono">15</td><td class="r mono">2</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <!-- 自动签到调度 -->
+              <div class="set-card">
+                <div class="set-card-head" onclick="this.parentElement.classList.toggle('collapsed')">
+                  <div class="set-card-title"><strong>自动签到调度</strong><span class="set-card-meta">错峰执行</span></div>
+                  <input type="checkbox" class="switch-mini" checked onclick="event.stopPropagation()" />
+                </div>
+                <div class="set-card-body">
+                  <div class="set-row">
+                    <div class="set-row-copy">
+                      <strong>错过时间窗自动补签</strong>
+                      <span>未在窗口内运行时，下次打开仍补跑一次</span>
+                    </div>
+                    <input type="checkbox" class="switch-mini" checked />
+                  </div>
+                  <table class="set-table">
+                    <thead><tr><th>平台</th><th class="r">时间窗</th></tr></thead>
+                    <tbody>
+                      <tr><td><span class="set-dot" style="background:#0070f3"></span>WorkBuddy</td><td class="r"><span class="time-pill">09:00 → 10:30</span></td></tr>
+                      <tr><td><span class="set-dot" style="background:#6366f1"></span>Qoder CN</td><td class="r"><span class="time-pill">10:05 → 11:00</span></td></tr>
+                      <tr><td><span class="set-dot" style="background:#10b981"></span>Trae CN</td><td class="r"><span class="time-pill">09:00 → 10:00</span></td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <!-- 关闭窗口行为 -->
+              <div class="set-card">
+                <div class="set-card-head" onclick="this.parentElement.classList.toggle('collapsed')">
+                  <div class="set-card-title"><strong>关闭窗口</strong><span class="set-card-meta">最小化到托盘</span></div>
+                  <span style="color:var(--text-3)">▾</span>
+                </div>
+                <div class="set-card-body">
+                  <div class="radio-stack">
+                    <div class="radio-card" onclick="selectRadio(this)">
+                      <div><strong>每次询问</strong><span>弹确认框，自己选最小化还是退出</span></div>
+                    </div>
+                    <div class="radio-card active" onclick="selectRadio(this)">
+                      <div><strong>最小化到系统托盘</strong><span>后台继续签到和同步</span></div>
+                    </div>
+                    <div class="radio-card" onclick="selectRadio(this)">
+                      <div><strong>直接退出</strong><span>关闭窗口即结束程序</span></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 账号迁移与系统 -->
+              <div class="set-card">
+                <div class="set-card-head" onclick="this.parentElement.classList.toggle('collapsed')">
+                  <div class="set-card-title"><strong>系统与账号迁移</strong><span class="set-card-meta">换机加密包</span></div>
+                  <span style="color:var(--text-3)">▾</span>
+                </div>
+                <div class="set-card-body">
+                  <div class="set-row">
+                    <div class="set-row-copy"><strong>开机静默启动</strong><span>启动后直接驻留系统托盘，不抢焦点</span></div>
+                    <input type="checkbox" class="switch-mini" checked />
+                  </div>
+                  <div class="set-row">
+                    <div class="set-row-copy"><strong>应用内提醒</strong><span>签到失败、低额度或即将到期时提醒</span></div>
+                    <input type="checkbox" class="switch-mini" checked />
+                  </div>
+                  <div class="set-row">
+                    <div class="set-row-copy"><strong>账号迁移包</strong><span>口令加密导出，导入前自动保留快照</span></div>
+                    <div style="display:flex;gap:6px">
+                      <button class="btn-ghost" style="height:28px;font-size:12px">导出…</button>
+                      <button class="btn-ghost" style="height:28px;font-size:12px">导入…</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 说明块：严格保持在设置页最后一行、占满整行（AGENTS.md 约定） -->
+              <div class="set-card wide">
+                <div class="set-card-head" onclick="this.parentElement.classList.toggle('collapsed')">
+                  <div class="set-card-title"><strong>说明</strong><span class="set-card-meta">使用边界 · 风险 · 分区口径</span></div>
+                  <span style="color:var(--text-3)">▾</span>
+                </div>
+                <div class="set-card-body">
+                  <div class="about-cols">
+                    <div>
+                      <h4>这是什么</h4>
+                      <ul>
+                        <li>纯本地桌面工具：账号、凭据、聊天归档均只保存在本机加密存储中。</li>
+                        <li>只操作你自己已登录的账号，把每日领取、额度查询与多账号切换收进一个窗口。</li>
+                      </ul>
+                    </div>
+                    <div>
+                      <h4>这不是什么</h4>
+                      <ul>
+                        <li>不是反向代理：不监听端口，不转发模型请求，不共享或转售账号。</li>
+                        <li>不修改客户端本体，写入登录态前自动做完整备份。</li>
+                      </ul>
+                    </div>
+                  </div>
+                  <p class="about-warn">
+                    <strong>风险提示：</strong>本工具调用各客户端内部接口，可能受平台接口变更或服务条款限制。请仅添加你自己真实持有的账号，导出的迁移包用完请及时删除。
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <!-- 历史备份 Tab -->
+            <div class="set-card wide" id="settings-backup" style="display:none">
+              <div class="set-card-head">
+                <div class="set-card-title"><strong>换号前自动快照</strong><span class="set-card-meta">共 3 份 · 占用 14.2 MB</span></div>
+                <button class="btn-ghost" style="height:28px;font-size:12px">清理 30 天前</button>
+              </div>
+              <div class="set-card-body">
+                <table class="set-table">
+                  <thead><tr><th>时间</th><th>平台</th><th>包含内容</th><th class="r">操作</th></tr></thead>
+                  <tbody>
+                    <tr><td class="mono">12-05 09:12</td><td>WorkBuddy</td><td style="color:var(--text-2)">登录态 + 18 条会话</td><td class="r"><button class="ann-link">还原</button></td></tr>
+                    <tr><td class="mono">12-04 21:40</td><td>Trae CN</td><td style="color:var(--text-2)">登录态快照</td><td class="r"><button class="ann-link">还原</button></td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- ==================== 统一规范弹窗 1：软件升级弹窗 ==================== -->
+        <div class="modal-backdrop" id="update-modal" onclick="closeModal('update-modal')">
+          <div class="u-modal" onclick="event.stopPropagation()" role="dialog" aria-label="软件更新">
+            <div class="u-modal-head">
+              <div>
+                <h3>软件更新</h3>
+                <span class="u-modal-sub">CheckinBox 新版本已就绪</span>
+              </div>
+              <button class="acct-tool" onclick="closeModal('update-modal')">✕</button>
+            </div>
+            <div class="u-modal-body">
+              <div class="upd-hero">
+                <div>
+                  <span class="upd-ver mono">v0.3.0</span>
+                  <span class="upd-meta" style="margin-left:10px">当前 v0.2.10</span>
+                </div>
+                <span class="upd-meta mono">2026-12-05</span>
+              </div>
+
+              <div class="upd-progress" id="upd-progress">
+                <div class="upd-progress-text">
+                  <span id="upd-stage">正在从国内镜像下载…</span>
+                  <span class="mono" id="upd-pct">0%</span>
+                </div>
+                <div class="upd-track"><div class="upd-fill" id="upd-fill"></div></div>
+              </div>
+
+              <div class="upd-notes">
+                <h4>更新内容</h4>
+                <ul>
+                  <li><strong>深色模式与语义令牌</strong>：支持浅色 / 深色 / 跟随系统，暗色界面采用分层灰与 1px 内高光。</li>
+                  <li><strong>界面一致性收口</strong>：顶栏控件统一 34px 高度，首页去除多余卡片嵌套，5 套弹窗统一视觉规范。</li>
+                  <li><strong>克制微交互</strong>：新增 270° 扫针自检、客户端当前账号准星锁定与签到成功阴影抬升反馈。</li>
+                  <li><strong>交互减噪</strong>：签到记录升级为右侧按需抽屉，账号卡低频操作收纳进更多菜单。</li>
+                </ul>
+              </div>
+            </div>
+            <div class="u-modal-foot">
+              <button class="btn-ghost" onclick="closeModal('update-modal')">稍后</button>
+              <button class="btn-ghost" onclick="closeModal('update-modal')">跳过此版本</button>
+              <button class="btn-primary" id="upd-action-btn" onclick="simulateUpdate()">立即更新</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- ==================== 统一规范弹窗 2：积分明细弹窗 ==================== -->
+        <div class="modal-backdrop" id="credits-modal" onclick="closeModal('credits-modal')">
+          <div class="u-modal" onclick="event.stopPropagation()" role="dialog" aria-label="积分明细">
+            <div class="u-modal-head">
+              <div>
+                <h3>积分明细 · skyblueee@work</h3>
+                <span class="u-modal-sub">WorkBuddy · wb_89a2••••4f1c</span>
+              </div>
+              <button class="acct-tool" onclick="closeModal('credits-modal')">✕</button>
+            </div>
+            <div class="u-modal-body">
+              <div class="upd-hero">
+                <div>
+                  <span style="display:block;font-size:11.5px;color:var(--text-2)">当前剩余积分</span>
+                  <span class="upd-ver num">2,460</span>
+                </div>
+                <div style="text-align:right">
+                  <span style="display:block;font-size:11.5px;color:var(--text-2)">近 7 天净增</span>
+                  <span class="mono" style="font-size:15px;font-weight:700;color:var(--green)">+640</span>
+                </div>
+              </div>
+              <table class="set-table">
+                <thead><tr><th>来源 / 券包</th><th>有效期</th><th class="r">剩余 / 总额</th></tr></thead>
+                <tbody>
+                  <tr><td>每日签到奖励（近 30 日）</td><td class="mono" style="color:var(--amber)">3 天后到期 320</td><td class="r mono">1,860 / 2,400</td></tr>
+                  <tr><td>活动赠送积分</td><td class="mono" style="color:var(--text-3)">2027-01-15</td><td class="r mono">600 / 1,000</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="u-modal-foot">
+              <button class="btn-ghost" onclick="closeModal('credits-modal')">关闭</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- ==================== 右侧日志抽屉 ==================== -->
+        <div class="drawer-backdrop" id="drawer-bg" onclick="toggleLogDrawer(false)"></div>
+        <aside class="log-drawer" id="log-drawer" aria-label="签到记录">
+          <div class="drawer-head">
+            <h3>最近 7 天签到记录</h3>
+            <button class="acct-tool" onclick="toggleLogDrawer(false)">✕</button>
+          </div>
+          <div class="drawer-body">
+            <div class="log-item"><div class="log-left"><strong>WorkBuddy · skyblueee@work</strong><span class="mono">今天 09:14 · 自动错峰签到</span></div><span class="log-pts">+120</span></div>
+            <div class="log-item"><div class="log-left"><strong>MiniMax Code · main-dev</strong><span class="mono">今天 09:08 · 第 5/7 天奖励</span></div><span class="log-pts">+160</span></div>
+            <div class="log-item"><div class="log-left"><strong>Trae CN · skyblueee</strong><span class="mono">今天 09:03 · 自动错峰签到</span></div><span class="log-pts">+100</span></div>
+            <div class="log-item"><div class="log-left"><strong>Trae CN · backup-01</strong><span class="mono">今天 09:01 · 自动错峰签到</span></div><span class="log-pts">+100</span></div>
+          </div>
+        </aside>
+      </main>
+
+      <!-- ==================== v0.3 赛博鸡蛋孵化舱封面 ==================== -->
+      <section class="cover-overlay open breathing" id="cover-overlay" aria-label="赛博鸡蛋启动页封面">
+        <div class="cover-bg" aria-hidden="true">
+          <div class="cover-orb o1"></div>
+          <div class="cover-orb o2"></div>
+          <div class="cover-orb o3"></div>
+          <svg class="cover-wire w1" viewBox="0 0 120 150"><path d="M60 8 C88 8 108 44 108 82 C108 116 86 142 60 142 C34 142 12 116 12 82 C12 44 32 8 60 8 Z"/></svg>
+          <svg class="cover-wire w2" viewBox="0 0 120 150"><path d="M60 8 C88 8 108 44 108 82 C108 116 86 142 60 142 C34 142 12 116 12 82 C12 44 32 8 60 8 Z"/></svg>
+        </div>
+
+        <div class="cover-topbar">
+          <div class="traffic-lights" aria-hidden="true">
+            <span class="tl close"></span><span class="tl min"></span><span class="tl max"></span>
+          </div>
+          <span class="cover-esc-hint">ESC 进入主界面</span>
+        </div>
+
+        <div class="cover-inner">
+          <header class="cover-head">
+            <p class="cover-eyebrow">
+              <span class="cover-eyebrow-dot"></span>
+              <span id="cover-eyebrow-txt">CHECKINBOX · 赛博孵化舱</span>
+            </p>
+            <h1 class="cover-title">今日的<span class="cover-hl">赛博鸡蛋</span>，领了嘛？</h1>
+            <p class="cover-answer" id="cover-answer">还有 2 枚蛋没领，已入袋 6 枚。</p>
+          </header>
+
+          <div class="egg-grid" id="egg-grid"></div>
+
+          <div class="cover-stats">
+            <div class="cover-stat-item">
+              <div class="gauge-wrap sweeping" id="cover-gauge" style="--target-offset:30; --gauge-color:var(--green); --delay:80ms">
+                <svg class="gauge-svg" viewBox="0 0 56 56">
+                  <path class="gauge-track" d="M 13.8 42.2 A 20 20 0 1 1 42.2 42.2" />
+                  <path class="gauge-fill" d="M 13.8 42.2 A 20 20 0 1 1 42.2 42.2" />
+                </svg>
+                <span class="gauge-center" id="cover-gauge-pct">75%</span>
+              </div>
+              <div>
+                <b class="num" id="cover-claimed-num">6 / 8</b>
+                <span style="display:block">枚今日已领</span>
+              </div>
+            </div>
+            <div class="cover-stat-item">
+              <b class="charge-text num" id="cover-pts-num">+480</b>
+              <span>今日积分</span>
+            </div>
+            <div class="cover-stat-item">
+              <b class="num" id="cover-ready-num" style="color:var(--blue)">2</b>
+              <span>枚待领</span>
+            </div>
+          </div>
+
+          <div class="cover-actions">
+            <button class="cover-cta" id="cover-cta-btn" onclick="hatchAllEggs()">一键领蛋</button>
+            <button class="cover-enter" id="cover-enter-btn" onclick="closeCover()">进入 CheckinBox →</button>
+          </div>
+
+          <p class="cover-foot">隐藏与进入都不影响后台：自动签到与同步照常运行 · 按 Esc 直接进入</p>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- 底部演示控制台 -->
+  <div class="demo-dock" role="toolbar" aria-label="示例控制台">
+    <span class="demo-dock-label">v0.3 完整示例</span>
+    <button class="dock-btn active" id="btn-light" onclick="setTheme('light')">浅色</button>
+    <button class="dock-btn" id="btn-dark" onclick="setTheme('dark')">深色</button>
+    <span class="demo-dock-sep"></span>
+    <button class="dock-btn active" id="btn-cover" onclick="openCover(false, true)">赛博鸡蛋封面</button>
+    <button class="dock-btn" onclick="closeCover();switchView('home');document.getElementById('home-ann').classList.remove('hidden')">首页+公告</button>
+    <button class="dock-btn" onclick="closeCover();switchView('agent')">平台+福利</button>
+    <button class="dock-btn" onclick="closeCover();switchView('settings')">设置页</button>
+    <button class="dock-btn" onclick="closeCover();openModal('update-modal')">升级弹窗</button>
+    <span class="demo-dock-sep"></span>
+    <button class="dock-btn" onclick="closeCover();replayGaugesAndOrbs()">扫针+光斑</button>
+    <button class="dock-btn" onclick="closeCover();triggerReticleDemo()">准星锁定</button>
+    <button class="dock-btn" onclick="closeCover();triggerLiftDemo()">抬升打勾</button>
+  </div>
+
+  <script>
+    const html = document.documentElement;
+    let currentView = 'home';
+
+    function setTheme(theme) {
+      html.setAttribute('data-theme', theme);
+      document.getElementById('btn-light').classList.toggle('active', theme === 'light');
+      document.getElementById('btn-dark').classList.toggle('active', theme === 'dark');
+      document.getElementById('set-theme-light').classList.toggle('active', theme === 'light');
+      document.getElementById('set-theme-dark').classList.toggle('active', theme === 'dark');
+    }
+
+    function switchView(view) {
+      currentView = view;
+      ['home', 'agent', 'settings'].forEach(v => {
+        document.getElementById('view-' + v).classList.toggle('active', v === view);
+        const nav = document.getElementById('nav-' + v);
+        if (nav) nav.classList.toggle('active', v === view);
+      });
+      const titles = { home: '总览', agent: 'WorkBuddy', settings: '设置' };
+      document.getElementById('topbar-title').textContent = titles[view];
+      closeAllPopovers();
+    }
+
+    function switchSettingsTab(tab) {
+      document.getElementById('tab-general').classList.toggle('active', tab === 'general');
+      document.getElementById('tab-backup').classList.toggle('active', tab === 'backup');
+      document.getElementById('settings-general').style.display = tab === 'general' ? 'grid' : 'none';
+      document.getElementById('settings-backup').style.display = tab === 'backup' ? 'flex' : 'none';
+    }
+
+    function toggleWelfare() {
+      const card = document.getElementById('welfare-card');
+      const open = card.classList.toggle('open');
+      document.getElementById('welfare-toggle-txt').textContent = open ? '收起详情 ▴' : '展开详情 ▾';
+    }
+
+    function refreshFreeModels() {
+      const btn = document.getElementById('wb-refresh-btn');
+      btn.classList.add('spinning');
+      setTimeout(() => {
+        btn.classList.remove('spinning');
+        const now = new Date();
+        document.getElementById('wb-live-time').textContent =
+          '实时 ' + String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+      }, 650);
+    }
+
+    function selectRadio(el) {
+      el.parentElement.querySelectorAll('.radio-card').forEach(c => c.classList.remove('active'));
+      el.classList.add('active');
+    }
+
+    function openModal(id) {
+      document.getElementById(id).classList.add('open');
+    }
+    function closeModal(id) {
+      document.getElementById(id).classList.remove('open');
+    }
+
+    let updating = false;
+    function simulateUpdate() {
+      if (updating) return;
+      const btn = document.getElementById('upd-action-btn');
+      if (btn.dataset.ready === '1') {
+        closeModal('update-modal');
+        return;
+      }
+      updating = true;
+      btn.disabled = true;
+      btn.textContent = '下载中…';
+      const box = document.getElementById('upd-progress');
+      const fill = document.getElementById('upd-fill');
+      const pct = document.getElementById('upd-pct');
+      const stage = document.getElementById('upd-stage');
+      box.classList.add('show');
+      let p = 0;
+      const timer = setInterval(() => {
+        p = Math.min(100, p + Math.floor(Math.random() * 18 + 12));
+        fill.style.width = p + '%';
+        pct.textContent = p + '%';
+        if (p >= 100) {
+          clearInterval(timer);
+          updating = false;
+          stage.textContent = '下载完成，重启后生效';
+          btn.disabled = false;
+          btn.dataset.ready = '1';
+          btn.textContent = '立即重启更新';
+          const sideCard = document.getElementById('side-upd-card');
+          sideCard.classList.add('ready');
+          document.getElementById('side-upd-title').textContent = 'v0.3.0 已就绪';
+          document.getElementById('side-upd-sub').textContent = '点击立即重启安装';
+          document.getElementById('side-upd-act').textContent = '重启 ›';
+        }
+      }, 180);
+    }
+
+    function togglePopover(id) {
+      const target = document.getElementById(id);
+      const isOpen = target.classList.contains('open');
+      closeAllPopovers();
+      if (!isOpen) target.classList.add('open');
+    }
+    function closeAllPopovers() {
+      document.querySelectorAll('.popover.open').forEach(el => el.classList.remove('open'));
+    }
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('.popover-wrap')) closeAllPopovers();
+    });
+
+    function toggleLogDrawer(open) {
+      document.getElementById('drawer-bg').classList.toggle('open', open);
+      document.getElementById('log-drawer').classList.toggle('open', open);
+    }
+
+    function replayGaugesAndOrbs() {
+      switchView('home');
+      const hero = document.getElementById('hero-card');
+      const gauges = document.querySelectorAll('.gauge-wrap');
+      hero.classList.remove('breathing');
+      gauges.forEach(g => g.classList.remove('sweeping'));
+      void hero.offsetWidth;
+      hero.classList.add('breathing');
+      gauges.forEach(g => g.classList.add('sweeping'));
+    }
+
+    function triggerReticleDemo() {
+      switchView('agent');
+      const card = document.getElementById('card-live');
+      card.classList.remove('locking');
+      void card.offsetWidth;
+      card.classList.add('locking');
+    }
+
+    let checkedOnce = false;
+    function triggerCardLiftCheckin() {
+      const card = document.getElementById('card-claimable');
+      const burst = document.getElementById('card-check-burst');
+      const pts = document.getElementById('today-pts');
+      card.classList.remove('lifting');
+      burst.classList.remove('show');
+      pts.classList.remove('charging');
+      void card.offsetWidth;
+      card.classList.add('lifting');
+      burst.classList.add('show');
+      setTimeout(() => {
+        if (!checkedOnce) {
+          checkedOnce = true;
+          document.getElementById('claim-bal').textContent = '1,660';
+          document.getElementById('claim-sub-bal').textContent = '1,660';
+          document.getElementById('claim-bar').style.setProperty('--w', '72%');
+          const dot = document.getElementById('claim-status-dot');
+          dot.className = 'dot-label ok';
+          dot.textContent = '今日已签';
+          document.getElementById('claim-status-pts').textContent = '已领 +120';
+          const btn = document.getElementById('claim-btn');
+          btn.classList.remove('primary');
+          btn.textContent = '切换并打开';
+          document.getElementById('top-claimed').textContent = '7';
+          document.getElementById('claimable-badge').textContent = '1';
+          pts.textContent = '今日 +600';
+        }
+        pts.classList.add('charging');
+      }, 240);
+    }
+
+    function triggerLiftDemo() {
+      switchView('agent');
+      checkedOnce = false;
+      document.getElementById('claim-bal').textContent = '1,540';
+      document.getElementById('claim-sub-bal').textContent = '1,540';
+      document.getElementById('claim-bar').style.setProperty('--w', '64%');
+      const dot = document.getElementById('claim-status-dot');
+      dot.className = 'dot-label warn';
+      dot.textContent = '可签到';
+      document.getElementById('claim-status-pts').textContent = '可领 +120';
+      const btn = document.getElementById('claim-btn');
+      btn.classList.add('primary');
+      btn.textContent = '立即签到 +120';
+      document.getElementById('top-claimed').textContent = '6';
+      document.getElementById('claimable-badge').textContent = '2';
+      document.getElementById('today-pts').textContent = '今日 +480';
+      setTimeout(triggerCardLiftCheckin, 60);
+    }
+
+    function triggerCheckinAll() {
+      if (currentView === 'agent') triggerCardLiftCheckin();
+      else {
+        const pts = document.getElementById('today-pts');
+        pts.classList.remove('charging');
+        void pts.offsetWidth;
+        pts.textContent = '今日 +720';
+        pts.classList.add('charging');
+        document.getElementById('top-claimed').textContent = '8';
+        document.getElementById('claimable-badge').style.display = 'none';
+        scrambleTo('ALL · SYNCED');
+      }
+    }
+
+    const CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789·';
+    function scrambleTo(target) {
+      const el = document.getElementById('scramble-slot');
+      let frame = 0;
+      const total = 10;
+      clearInterval(el._timer);
+      el._timer = setInterval(() => {
+        frame++;
+        const resolved = Math.floor((frame / total) * target.length);
+        let out = '';
+        for (let i = 0; i < target.length; i++) {
+          if (i < resolved || target[i] === ' ') out += target[i];
+          else out += CHARS[Math.floor(Math.random() * CHARS.length)];
+        }
+        el.textContent = out;
+        if (frame >= total) { clearInterval(el._timer); el.textContent = target; }
+      }, 22);
+    }
+
+    function onSchedToggle(input) {
+      document.getElementById('sched-dot').classList.toggle('off', !input.checked);
+      scrambleTo(input.checked ? 'SCHED · AUTO' : 'SCHED · PAUSED');
+    }
+
+    /* ==========================================================================
+       v0.3 赛博鸡蛋孵化舱封面 · 4 拍物理破壳编排（不破坏 DOM，60fps 原位动画）
+       ========================================================================== */
+    const INITIAL_EGGS = [
+      { id: 'workbuddy', name: 'WorkBuddy', mark: 'W', accent: '#0070f3', state: 'ready', status: '1 枚待领', doneStatus: '已领 3/3', pts: 120 },
+      { id: 'minimax', name: 'MiniMax Code', mark: 'M', accent: '#e11d48', state: 'done', status: '已领 2/2', doneStatus: '已领 2/2', pts: 0 },
+      { id: 'trae', name: 'Trae CN', mark: 'T', accent: '#10b981', state: 'done', status: '已领 2/2', doneStatus: '已领 2/2', pts: 0 },
+      { id: 'qoder', name: 'Qoder CN', mark: 'Q', accent: '#6366f1', state: 'ready', status: '1 枚待领', doneStatus: '已领 1/1', pts: 120 },
+      { id: 'zcode', name: 'ZCode', mark: 'Z', accent: '#8b5cf6', state: 'manual', status: '1 枚待领取', doneStatus: '已领 1/1', pts: 0 },
+      { id: 'miaoshou', name: '妙手', mark: '妙', accent: '#f59e0b', state: 'none', status: '无每日福利', doneStatus: '无每日福利', pts: 0 },
+    ];
+    const SPARKS = [
+      { dx: '-28px', dy: '-26px', r: 2.6 }, { dx: '-10px', dy: '-36px', r: 2.0 },
+      { dx: '12px', dy: '-38px', r: 2.8 },  { dx: '30px', dy: '-24px', r: 2.2 },
+      { dx: '-34px', dy: '-4px', r: 2.0 },  { dx: '34px', dy: '-6px', r: 2.4 },
+      { dx: '-20px', dy: '14px', r: 1.8 },  { dx: '22px', dy: '12px', r: 1.9 },
+    ];
+    let eggs = INITIAL_EGGS.map(e => ({ ...e }));
+    let coverClaimed = 6;
+    let coverPoints = 480;
+    let hatchingSet = new Set();
+
+    function renderEggs() {
+      const grid = document.getElementById('egg-grid');
+      grid.innerHTML = eggs.map((egg, i) => {
+        const isDone = egg.state === 'done';
+        const isReady = egg.state === 'ready';
+        const actionHtml = isReady
+          ? `<button class="egg-btn" onclick="hatchOneEgg('${egg.id}')">领 +${egg.pts}</button>`
+          : egg.state === 'manual'
+            ? `<button class="egg-btn manual" onclick="closeCover();switchView('home')">去领取</button>`
+            : isDone
+              ? `<span class="egg-chip ok">已入袋</span>`
+              : `<span class="egg-chip dim">仅查看额度</span>`;
+        const sparksSvg = SPARKS.map(s =>
+          `<circle class="egg-spark" cx="60" cy="62" r="${s.r}" style="--dx:${s.dx};--dy:${s.dy}" />`
+        ).join('');
+
+        return `
+          <div class="egg-pod is-${egg.state}" style="--egg-accent:${egg.accent};--i:${i}" id="egg-${egg.id}">
+            <div class="reticle" aria-hidden="true"><i class="tl-c"></i><i class="tr-c"></i><i class="bl-c"></i><i class="br-c"></i></div>
+            <span class="egg-float-pts" aria-hidden="true">+${egg.pts || 120}</span>
+            <div class="egg-stage">
+              <svg class="egg-svg" viewBox="0 0 120 150" aria-hidden="true">
+                <defs>
+                  <radialGradient id="shellGrad-${egg.id}" cx="38%" cy="28%" r="68%">
+                    <stop offset="0%" stop-color="var(--egg-hi)" />
+                    <stop offset="58%" stop-color="var(--egg-mid)" />
+                    <stop offset="100%" stop-color="var(--egg-lo)" />
+                  </radialGradient>
+                  <radialGradient id="yolkGrad-${egg.id}" cx="38%" cy="32%" r="65%">
+                    <stop offset="0%" stop-color="#fef08a" />
+                    <stop offset="48%" stop-color="#f59e0b" />
+                    <stop offset="100%" stop-color="#c2410c" />
+                  </radialGradient>
+                </defs>
+
+                <!-- 孵化舱底座环与接触阴影 -->
+                <ellipse class="egg-pedestal-ring" cx="60" cy="139" rx="40" ry="8.5" />
+                <ellipse class="egg-shadow-ellipse" cx="60" cy="139" rx="28" ry="5" />
+
+                <!-- 破壳冲击光环与 8 颗微距星尘 -->
+                <circle class="egg-burst-ring" cx="60" cy="66" r="36" />
+                ${sparksSvg}
+
+                <!-- 3D 蛋体主容器 -->
+                <g class="egg-body-group">
+                  <!-- 蛋壳内壁景深（破壳后可见） -->
+                  <path class="egg-shell-inner" d="M18 66 L34 58 L48 70 L62 57 L76 69 L90 58 L102 66 C100 76 82 82 60 82 C38 82 20 76 18 66 Z" />
+
+                  <!-- 3D Q 弹金色蛋黄（夹在蛋壳内壁与前壳之间） -->
+                  <g class="egg-yolk-group">
+                    <ellipse cx="60" cy="72" rx="26" ry="23" fill="url(#yolkGrad-${egg.id})" />
+                    <ellipse cx="50" cy="61" rx="7.5" ry="4.5" fill="rgba(255,255,255,0.55)" transform="rotate(-18 50 61)" />
+                  </g>
+
+                  <!-- 下半截蛋壳杯（带锯齿裂口） -->
+                  <path class="egg-shell-bottom" fill="url(#shellGrad-${egg.id})"
+                    d="M18 66 L34 58 L48 70 L62 57 L76 69 L90 58 L102 66 C105 72 106 77 106 82 C106 114 85 138 60 138 C35 138 14 114 14 82 C14 77 15 72 18 66 Z" />
+
+                  <!-- 上半截蛋壳盖（第 2 拍物理弹飞！） -->
+                  <g class="egg-shell-top">
+                    <path fill="url(#shellGrad-${egg.id})" stroke="var(--egg-stroke)" stroke-width="1.4" stroke-linejoin="round"
+                      d="M18 66 C23 36 39 12 60 12 C81 12 97 36 102 66 L90 58 L76 69 L62 57 L48 70 L34 58 Z" />
+                    <path d="M40 27 C31 39 27 51 27 60" fill="none" stroke="rgba(255,255,255,0.68)" stroke-width="2.6" stroke-linecap="round" />
+                    <circle class="egg-mark-circle" cx="60" cy="42" r="14" />
+                    <text class="egg-mark-txt" x="60" y="43">${egg.mark}</text>
+                  </g>
+
+                  <!-- 第 1 拍金色撕裂锯齿线 -->
+                  <path class="egg-crack-seam" d="M18 66 L34 58 L48 70 L62 57 L76 69 L90 58 L102 66" />
+                </g>
+
+                <!-- 完成绿勾印章 -->
+                <g class="egg-badge"><circle cx="95" cy="28" r="12.5" /><path d="M89 28 l4.2 4.2 L101.5 23.5" /></g>
+              </svg>
+            </div>
+            <strong class="egg-name">${egg.name}</strong>
+            <span class="egg-status" id="egg-status-${egg.id}">${egg.status}</span>
+            <div id="egg-action-${egg.id}">${actionHtml}</div>
+          </div>`;
+      }).join('');
+
+      syncCoverSummary(false);
+    }
+
+    function syncCoverSummary(animate = false, prevPoints = coverPoints) {
+      const readyLeft = eggs.filter(e => e.state === 'ready').length;
+      document.getElementById('cover-claimed-num').textContent = `${coverClaimed} / 8`;
+      document.getElementById('cover-ready-num').textContent = String(readyLeft);
+      const pct = Math.round((coverClaimed / 8) * 100);
+      document.getElementById('cover-gauge-pct').textContent = `${pct}%`;
+      const offset = Math.round(120 - (120 * pct) / 100);
+      const g = document.getElementById('cover-gauge');
+      g.style.setProperty('--target-offset', String(offset));
+
+      const ptsEl = document.getElementById('cover-pts-num');
+      if (animate && coverPoints > prevPoints) {
+        // 平滑数字滚动跳涨（Count-up）+ 扫亮充能
+        const start = performance.now();
+        const dur = 480;
+        const from = prevPoints;
+        const to = coverPoints;
+        function tick(now) {
+          const t = Math.min(1, (now - start) / dur);
+          const eased = 1 - Math.pow(1 - t, 3);
+          ptsEl.textContent = '+' + Math.round(from + (to - from) * eased);
+          if (t < 1) requestAnimationFrame(tick);
+        }
+        requestAnimationFrame(tick);
+        ptsEl.classList.remove('charging');
+        g.classList.remove('sweeping');
+        void ptsEl.offsetWidth;
+        ptsEl.classList.add('charging');
+        g.classList.add('sweeping');
+      } else {
+        ptsEl.textContent = `+${coverPoints}`;
+      }
+
+      const cta = document.getElementById('cover-cta-btn');
+      const ans = document.getElementById('cover-answer');
+      if (readyLeft === 0) {
+        cta.textContent = '重播领蛋动画';
+        cta.disabled = false;
+        cta.onclick = () => openCover(false, true);
+        ans.textContent = '领完了！今日赛博孵化舱满员运转。';
+      } else {
+        cta.textContent = `一键领蛋（${readyLeft}）`;
+        cta.disabled = false;
+        cta.onclick = hatchAllEggs;
+        ans.textContent = `还有 ${readyLeft} 枚蛋没领，已入袋 ${coverClaimed} 枚。`;
+      }
+    }
+
+    function hatchOneEgg(id) {
+      const target = eggs.find(e => e.id === id && e.state === 'ready');
+      if (!target || hatchingSet.has(id)) return;
+      hatchingSet.add(id);
+      const pod = document.getElementById(`egg-${id}`);
+      const actBox = document.getElementById(`egg-action-${id}`);
+      const btn = actBox?.querySelector('button');
+      if (btn) { btn.disabled = true; btn.textContent = '孵化中…'; }
+
+      // 第 1 拍（0ms）：蓄力下压震颤 + 撕开金色锯齿裂纹
+      pod.classList.add('phase-charge');
+
+      // 第 2 & 3 拍（280ms）：上盖弹飞 + 星尘绽放 + 蛋黄 Q 弹顶出 + 积分飘字 + 绿勾盖章
+      setTimeout(() => {
+        pod.classList.remove('phase-charge', 'is-ready');
+        pod.classList.add('is-done', 'phase-crack');
+        target.state = 'done';
+        target.status = target.doneStatus;
+        document.getElementById(`egg-status-${id}`).textContent = target.doneStatus;
+        actBox.innerHTML = '<span class="egg-chip ok">已入袋</span>';
+
+        // 第 4 拍（460ms）：能量汇入统计舱，数字跳涨 + 270° 扫针推进
+        setTimeout(() => {
+          const prev = coverPoints;
+          coverClaimed += 1;
+          coverPoints += target.pts;
+          syncCoverSummary(true, prev);
+        }, 180);
+
+        setTimeout(() => {
+          pod.classList.remove('phase-crack');
+          hatchingSet.delete(id);
+        }, 980);
+      }, 280);
+    }
+
+    function hatchAllEggs() {
+      const ids = eggs.filter(e => e.state === 'ready').map(e => e.id);
+      if (!ids.length) return;
+      // 多枚蛋错峰 240ms 连锁破壳，解压感拉满
+      ids.forEach((id, idx) => {
+        setTimeout(() => hatchOneEgg(id), idx * 240);
+      });
+    }
+
+    function openCover(isPeek = false, resetEggs = false) {
+      if (resetEggs) {
+        hatchingSet.clear();
+        eggs = INITIAL_EGGS.map(e => ({ ...e }));
+        coverClaimed = 6;
+        coverPoints = 480;
+      }
+      renderEggs();
+      const overlay = document.getElementById('cover-overlay');
+      overlay.classList.remove('breathing');
+      overlay.classList.add('open');
+      void overlay.offsetWidth;
+      overlay.classList.add('breathing');
+      document.getElementById('btn-cover').classList.add('active');
+      document.getElementById('cover-enter-btn').textContent = isPeek ? '← 返回原页面' : '进入 CheckinBox →';
+      const g = document.getElementById('cover-gauge');
+      g.classList.remove('sweeping');
+      void g.offsetWidth;
+      g.classList.add('sweeping');
+      const eb = document.getElementById('cover-eyebrow-txt');
+      const target = 'CHECKINBOX · 赛博孵化舱';
+      let f = 0;
+      clearInterval(eb._t);
+      eb._t = setInterval(() => {
+        f++;
+        const cut = Math.floor((f / 9) * 10);
+        const prefix = 'CHECKINBOX'.split('').map((c, idx) => idx < cut ? c : CHARS[Math.floor(Math.random() * CHARS.length)]).join('');
+        eb.textContent = prefix + ' · 赛博孵化舱';
+        if (f >= 9) { clearInterval(eb._t); eb.textContent = target; }
+      }, 24);
+    }
+
+    function closeCover() {
+      document.getElementById('cover-overlay').classList.remove('open');
+      document.getElementById('btn-cover').classList.remove('active');
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && document.getElementById('cover-overlay').classList.contains('open')) {
+        closeCover();
+      }
+    });
+
+    renderEggs();
+  </script>
+</body>
+</html>

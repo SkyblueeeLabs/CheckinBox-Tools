@@ -125,7 +125,7 @@ describe("LaunchScreen（赛博鸡蛋孵化舱）", () => {
     const { rerender } = render(
       <LaunchScreen overview={overview} loadError={null} busy={false} {...p} />
     );
-    fireEvent.click(screen.getByRole("button", { name: "一键领蛋" }));
+    fireEvent.click(screen.getByRole("button", { name: "一键领蛋（1）" }));
     expect(p.onClaimAll).toHaveBeenCalledOnce();
 
     rerender(<LaunchScreen overview={overview} loadError={null} busy={true} {...p} />);
