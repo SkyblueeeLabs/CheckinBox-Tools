@@ -83,7 +83,7 @@ function group(
 }
 
 describe("welfareOf（首页福利画像：单账号每天多少 / 自动还是手动 / 节奏）", () => {
-  it("Trae CN：每日 → 注册 → 每月固定顺序，悬浮说明显示暂无免费模型", () => {
+  it("Trae CN：每日 → 注册 → 每月固定顺序，免费模型清单实时核对", () => {
     const w = welfareOf(group("trae", true, [account(100)]));
     expect(w.benefits.map((b) => b.kind)).toEqual(["daily", "signup", "monthly"]);
     expect(w.benefits[0].label).toBe("单账号 +100 积分/日");
@@ -94,7 +94,7 @@ describe("welfareOf（首页福利画像：单账号每天多少 / 自动还是�
     expect(w.benefits[2].modeText).toBe("自动到账");
     expect(w.extraNote).toBe("");
     expect(w.title).not.toContain("邀好友");
-    expect(w.title).toContain("暂无免费模型");
+    expect(w.title).toContain("有免费模型（清单实时核对）");
   });
 
   it("单账号金额：各账号不同时给区间，多账号合计放悬浮说明", () => {
@@ -269,6 +269,9 @@ describe("welfareOf（首页福利画像：单账号每天多少 / 自动还是�
     const zc = welfareOf(group("zcode", false, [account(0, 300_000_000)]));
     expect(zc.title).toContain("暂无免费模型");
     expect(zc.freeText).toBe("");
+    const tr = welfareOf(group("trae", true, [account(100)]));
+    expect(tr.title).toContain("有免费模型（清单实时核对）");
+    expect(tr.freeText).toBe("免费模型 实时核对");
   });
 
   it("CodeArts：签到当日有效，注册 30 天，学生福利可叠加且需手动领取", () => {

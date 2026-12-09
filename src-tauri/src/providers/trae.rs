@@ -2092,6 +2092,230 @@ pub fn client_login_state(_account: &Account, cred: &Value) -> ClientLoginState 
 }
 
 // ---------------------------------------------------------------------------
+// 免费模型（官方活动文档实时核对）
+// ---------------------------------------------------------------------------
+
+/// 文档站索引：列出全部页面并带一句摘要，官方限免活动都挂在「官方活动」下。
+const DOCS_INDEX: &str = "https://docs.trae.cn/llms.txt";
+/// 文档更新不频繁，半小时拉一次足够。
+const FREE_MODELS_TTL: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+
+/// 官方限免活动里的一条免费模型（与 WorkBuddy / Qoder 的条目同形，前端共用渲染）。
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FreeModel {
+    pub id: String,
+    pub name: String,
+    /// 计费说明原文（限免活动是「0 积分」）
+    pub credits: String,
+    pub free: bool,
+}
+
+type FreeModelCache = std::sync::Mutex<Option<(std::time::Instant, Vec<FreeModel>)>>;
+
+fn free_model_cache() -> &'static FreeModelCache {
+    static CACHE: std::sync::OnceLock<FreeModelCache> = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(None))
+}
+
+/// 从官方文档核对当前正在进行的免费模型活动。
+///
+/// 索引（llms.txt）里挑出标题/摘要带「限时免费 / 免费体验」的个人版活动页，
+/// 再按页面里的「活动时间」判断是否在有效期内（已结束的直接跳过）。
+/// 结果缓存 30 分钟；网络或解析失败时退回上次缓存（没有缓存才报错）。
+pub async fn fetch_free_models() -> Result<Vec<FreeModel>> {
+    if let Ok(guard) = free_model_cache().lock() {
+        if let Some((at, models)) = guard.as_ref() {
+            if at.elapsed() < FREE_MODELS_TTL {
+                return Ok(models.clone());
+            }
+        }
+    }
+    match fetch_free_models_uncached().await {
+        Ok(models) => {
+            if let Ok(mut guard) = free_model_cache().lock() {
+                *guard = Some((std::time::Instant::now(), models.clone()));
+            }
+            Ok(models)
+        }
+        Err(err) => {
+            if let Ok(guard) = free_model_cache().lock() {
+                if let Some((_, models)) = guard.as_ref() {
+                    return Ok(models.clone());
+                }
+            }
+            Err(err)
+        }
+    }
+}
+
+async fn fetch_free_models_uncached() -> Result<Vec<FreeModel>> {
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(25))
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
+        .build()?;
+    let index = client
+        .get(DOCS_INDEX)
+        .send()
+        .await?
+        .error_for_status()?
+        .text()
+        .await?;
+    let now = chrono::Utc::now();
+    let mut out = Vec::new();
+    for page in free_activity_pages(&index) {
+        let Ok(resp) = client.get(&page.url).send().await else {
+            continue;
+        };
+        let Ok(resp) = resp.error_for_status() else {
+            continue;
+        };
+        let Ok(markdown) = resp.text().await else {
+            continue;
+        };
+        if !activity_active(&markdown, now) {
+            continue;
+        }
+        let Some(name) = model_name(&page.title).or_else(|| markdown_model_name(&markdown)) else {
+            continue;
+        };
+        out.push(FreeModel {
+            id: page.slug,
+            name,
+            credits: "0 积分".to_string(),
+            free: true,
+        });
+    }
+    Ok(out)
+}
+
+struct FreeActivityPage {
+    slug: String,
+    title: String,
+    url: String,
+}
+
+/// llms.txt 里的个人版限免活动页（`- [官方活动/<标题>](<url>.md): <摘要>`）。
+fn free_activity_pages(index: &str) -> Vec<FreeActivityPage> {
+    const PREFIX: &str = "https://docs.trae.cn/";
+    let mut out: Vec<FreeActivityPage> = Vec::new();
+    for line in index.lines() {
+        let line = line.trim();
+        let Some((title, rest)) = line.strip_prefix("- [").and_then(|l| l.split_once("](")) else {
+            continue;
+        };
+        let Some((url, summary)) = rest.split_once("): ") else {
+            continue;
+        };
+        let url = url.trim();
+        if !url.starts_with(PREFIX) || !url.ends_with(".md") {
+            continue;
+        }
+        let text = format!("{title} {summary}");
+        if !text.contains("限时免费") && !text.contains("免费体验") {
+            continue;
+        }
+        if title.contains("已结束") {
+            continue;
+        }
+        let slug = url[PREFIX.len()..].trim_end_matches(".md").to_string();
+        // 只取个人版活动，企业版套餐活动不适用
+        if slug.starts_with("enterprise_") || out.iter().any(|page| page.slug == slug) {
+            continue;
+        }
+        out.push(FreeActivityPage {
+            slug,
+            title: title.rsplit('/').next().unwrap_or(title).trim().to_string(),
+            url: url.to_string(),
+        });
+    }
+    out
+}
+
+/// 标题形如「Kuka-T 模型限时免费体验」；兜底去掉「匿名模型」前缀。
+fn model_name(title: &str) -> Option<String> {
+    let title = title.trim();
+    let end = title
+        .find("模型限时免费")
+        .or_else(|| title.find("限时免费"))
+        .or_else(|| title.find("免费体验"))?;
+    let name = title[..end].trim().trim_end_matches("模型").trim();
+    let name = name.strip_prefix("匿名模型").map(str::trim).unwrap_or(name);
+    (!name.is_empty()).then(|| name.to_string())
+}
+
+/// 标题没写模型名时的兜底：「TRAE 推出 Kuka-T 模型限时免费体验活动」。
+fn markdown_model_name(markdown: &str) -> Option<String> {
+    let start = markdown.find("推出")? + "推出".len();
+    let rest = markdown[start..].trim();
+    let end = rest
+        .find("模型")
+        .or_else(|| rest.find("限时免费"))
+        .unwrap_or(rest.len());
+    let name = rest[..end].trim();
+    (!name.is_empty()).then(|| name.to_string())
+}
+
+struct ActivityWindow {
+    start: Option<chrono::DateTime<chrono::Utc>>,
+    end: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+/// 页面里的活动时间：「2026 年 12 月 03 日 12:00 至 2026 年 12 月 17 日 12:00（北京时间）」。
+fn activity_window(markdown: &str) -> Option<ActivityWindow> {
+    for line in markdown.lines() {
+        let line = line.trim_start_matches(|c: char| {
+            c == '*' || c == '>' || c == '-' || c.is_whitespace()
+        });
+        // 活动时间行以日期开头，避免误匹配正文里的「至」
+        if !line.starts_with(|c: char| c.is_ascii_digit()) || !line.contains('年') {
+            continue;
+        }
+        let Some((left, right)) = line.split_once('至') else {
+            continue;
+        };
+        let start = parse_cn_datetime(left);
+        let end = parse_cn_datetime(right.split(['（', '(']).next().unwrap_or(right));
+        if start.is_some() || end.is_some() {
+            return Some(ActivityWindow { start, end });
+        }
+    }
+    None
+}
+
+fn activity_active(markdown: &str, now: chrono::DateTime<chrono::Utc>) -> bool {
+    match activity_window(markdown) {
+        Some(window) => {
+            window.start.map_or(true, |start| now >= start)
+                && window.end.map_or(true, |end| now <= end)
+        }
+        // 没写活动时间的活动按进行中处理（与 Qoder 只看标题的策略一致）
+        None => true,
+    }
+}
+
+/// 解析「2026 年 12 月 03 日 12:00」（北京时间）。
+fn parse_cn_datetime(raw: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+    let compact: String = raw.chars().filter(|c| !c.is_whitespace()).collect();
+    let (year, rest) = compact.split_once('年')?;
+    let (month, rest) = rest.split_once('月')?;
+    let (day, rest) = rest.split_once('日')?;
+    let (hour, rest) = rest.split_once(':')?;
+    let minute: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+    let date = chrono::NaiveDate::from_ymd_opt(
+        year.parse().ok()?,
+        month.parse().ok()?,
+        day.parse().ok()?,
+    )?;
+    let time = chrono::NaiveTime::from_hms_opt(hour.parse().ok()?, minute.parse().ok()?, 0)?;
+    let offset = chrono::FixedOffset::east_opt(8 * 3600)?;
+    chrono::NaiveDateTime::new(date, time)
+        .and_local_timezone(offset)
+        .single()
+        .map(|dt| dt.with_timezone(&chrono::Utc))
+}
+
+// ---------------------------------------------------------------------------
 // 测试
 // ---------------------------------------------------------------------------
 
@@ -2460,6 +2684,69 @@ mod tests {
         let encoded = url_encode(raw);
         assert_eq!(url_decode(&encoded), raw);
         assert_eq!(url_decode("a+b"), "a b");
+    }
+
+    #[test]
+    fn 从文档索引挑出个人版限免活动() {
+        let index = r#"
+- [官方活动/Kuka-T 模型限时免费体验](https://docs.trae.cn/ide_kuka-t-model-two-week-free-trial.md): 本文介绍限时免费活动。
+- [官方活动/内置模型限时折扣](https://docs.trae.cn/ide_limited-time-discount-for-builtin-models.md): 折扣表。
+- [产品动态/TRAE 内置模型限时半价活动](https://docs.trae.cn/enterprise_half-price-campaign-for-trae-built-in-models.md): 企业版半价。
+- [官方活动/【已结束】某模型限时免费体验](https://docs.trae.cn/ide_old-free-trial.md): 已结束。
+"#;
+        let pages = free_activity_pages(index);
+        assert_eq!(pages.len(), 1);
+        assert_eq!(pages[0].slug, "ide_kuka-t-model-two-week-free-trial");
+        assert_eq!(pages[0].title, "Kuka-T 模型限时免费体验");
+    }
+
+    #[test]
+    fn 限免页标题能取到模型名() {
+        assert_eq!(
+            model_name("Kuka-T 模型限时免费体验").as_deref(),
+            Some("Kuka-T")
+        );
+        assert_eq!(
+            model_name("匿名模型 HungerG 限时免费使用").as_deref(),
+            Some("HungerG")
+        );
+        assert_eq!(
+            markdown_model_name("TRAE 推出 Kuka-T 模型限时免费体验活动。").as_deref(),
+            Some("Kuka-T")
+        );
+    }
+
+    #[test]
+    fn 活动时间按北京时间解析() {
+        let at = parse_cn_datetime("2026 年 12 月 03 日 12:00").expect("应能解析");
+        assert_eq!(at.to_rfc3339(), "2026-12-03T04:00:00+00:00");
+    }
+
+    #[test]
+    fn 限免活动按页面时间判断是否进行中() {
+        let markdown = "## 活动时间 {#活动时间}\n\n2026 年 12 月 03 日 12:00 至 2026 年 12 月 17 日 12:00（北京时间）。\n";
+        let at = |raw: &str| {
+            chrono::DateTime::parse_from_rfc3339(raw)
+                .unwrap()
+                .with_timezone(&chrono::Utc)
+        };
+        assert!(!activity_active(markdown, at("2026-12-03T03:59:00Z")));
+        assert!(activity_active(markdown, at("2026-12-10T00:00:00Z")));
+        assert!(!activity_active(markdown, at("2026-12-17T04:01:00Z")));
+        // 没有活动时间的页面按进行中处理
+        assert!(activity_active("没有活动时间", at("2026-12-10T00:00:00Z")));
+    }
+
+    /// 真机验证：真实拉取官方文档索引（依赖网络与官方活动是否在办）。
+    #[tokio::test]
+    #[ignore = "依赖本机网络 + Trae 官方活动文档，手动跑：cargo test -- --ignored 实际免费模型能核对"]
+    async fn 实际免费模型能核对() {
+        let models = fetch_free_models().await.expect("拉取官方文档失败");
+        for model in &models {
+            assert!(model.free);
+            assert!(!model.name.is_empty());
+            assert_eq!(model.credits, "0 积分");
+        }
     }
 
     #[test]

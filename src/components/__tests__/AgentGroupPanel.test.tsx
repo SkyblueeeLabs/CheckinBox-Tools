@@ -272,7 +272,7 @@ describe("AgentGroupPanel（福利统一口径：默认单行摘要，展开看�
     expect(within(brief).getByRole("button", { name: "核对最新免费模型" })).toBeInTheDocument();
   });
 
-  it("Trae CN：每日 → 注册 → 每月，单独显示暂无免费模型，支持浏览器授权", () => {
+  it("Trae CN：每日 → 注册 → 每月，免费模型待实时核对，支持浏览器授权", () => {
     renderPanel(
       group({
         provider: provider({
@@ -294,7 +294,7 @@ describe("AgentGroupPanel（福利统一口径：默认单行摘要，展开看�
     expect(within(brief).getByText("每月 +500 积分")).toBeInTheDocument();
     expect(within(brief).queryByText(/邀好友/)).not.toBeInTheDocument();
     const modelsRow = within(brief).getByText("免费模型").parentElement!;
-    expect(within(modelsRow).getByText("暂无免费模型")).toBeInTheDocument();
+    expect(within(modelsRow).getByText("有免费模型 · 待实时核对")).toBeInTheDocument();
 
     expect(screen.getByRole("button", { name: "添加账号" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "从本机导入" })).toBeEnabled();
@@ -394,5 +394,26 @@ describe("AgentGroupPanel（福利统一口径：默认单行摘要，展开看�
     const brief = screen.getByRole("note", { name: "Qoder CN 福利" });
     expandWelfare(brief);
     expect(within(brief).getByText("本期暂无免费模型")).toBeInTheDocument();
+  });
+
+  it("Trae：官方活动文档核对出的免费模型按 live chip 展示", () => {
+    const onRefreshFree = vi.fn();
+    renderPanel(group({ provider: provider({ id: "trae", name: "Trae CN" }) }), noop, {
+      liveFree: {
+        models: [
+          { id: "ide_kuka-t-model-two-week-free-trial", name: "Kuka-T", credits: "0 积分", free: true },
+        ],
+        fetchedAt: Date.now(),
+        loading: false,
+        error: null,
+      },
+      onRefreshFree,
+    });
+    const brief = screen.getByRole("note", { name: "Trae CN 福利" });
+    expandWelfare(brief);
+    expect(within(brief).getByText("Kuka-T")).toBeInTheDocument();
+    expect(within(brief).getByText(/实时/)).toBeInTheDocument();
+    fireEvent.click(within(brief).getByRole("button", { name: "核对最新免费模型" }));
+    expect(onRefreshFree).toHaveBeenCalledOnce();
   });
 });

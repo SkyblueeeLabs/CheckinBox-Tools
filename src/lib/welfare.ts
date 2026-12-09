@@ -169,7 +169,8 @@ export const FREE_MODELS: Record<string, FreeModelInfo> = {
   minimax: { status: "none", asOf: "2026-11-16" },
   // 实时清单由 fetch_qoder_free_models 从官方活动文档（events/*-free）核对
   qoder: { status: "current", live: true, asOf: "2026-11-25" },
-  trae: { status: "none", asOf: "2026-11-19" },
+  // 实时清单由 fetch_trae_free_models 从官方活动文档（llms.txt 的限免活动页）核对
+  trae: { status: "current", live: true, asOf: "2026-12-09" },
   doubao: { status: "current", note: "豆包官方模型免费对话 · 额度按账号套餐/活动发放", asOf: "2026-11-26" },
   codearts: { status: "none", asOf: "2026-11-28" },
 };

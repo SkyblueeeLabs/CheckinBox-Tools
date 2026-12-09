@@ -92,6 +92,7 @@ export const api = {
       accountId: accountId ?? null,
     }),
   fetchQoderFreeModels: () => invoke<FreeModel[]>("fetch_qoder_free_models"),
+  fetchTraeFreeModels: () => invoke<FreeModel[]>("fetch_trae_free_models"),
   setAgentSchedule: (
     providerId: string,
     patch: { enabled?: boolean; startMinute?: number; endMinute?: number },

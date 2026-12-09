@@ -775,7 +775,7 @@ export default function App() {
     [pushToast]
   );
 
-  /** 实时核对免费模型：WorkBuddy 走模型目录，Qoder 走官方活动文档 */
+  /** 实时核对免费模型：WorkBuddy 走模型目录，Qoder / Trae 走官方活动文档 */
   const refreshFreeModels = useCallback(async (providerId: string) => {
     setLiveFreeByProvider((prev) => ({
       ...prev,
@@ -792,7 +792,9 @@ export default function App() {
           ? await api.fetchWorkbuddyFreeModels()
           : providerId === "qoder"
             ? await api.fetchQoderFreeModels()
-            : [];
+            : providerId === "trae"
+              ? await api.fetchTraeFreeModels()
+              : [];
       setLiveFreeByProvider((prev) => ({
         ...prev,
         [providerId]: { models, fetchedAt: Date.now(), loading: false, error: null },
@@ -810,10 +812,10 @@ export default function App() {
     }
   }, []);
 
-  // 进入 WorkBuddy / Qoder 面板时自动核对一次最新免费模型
+  // 进入 WorkBuddy / Qoder / Trae 面板时自动核对一次最新免费模型
   useEffect(() => {
     if (
-      (selected === "workbuddy" || selected === "qoder") &&
+      (selected === "workbuddy" || selected === "qoder" || selected === "trae") &&
       !liveFreeByProvider[selected]
     ) {
       void refreshFreeModels(selected);

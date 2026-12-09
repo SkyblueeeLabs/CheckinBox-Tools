@@ -133,8 +133,9 @@ export default function AgentGroupPanel({
     !!clientAccount && !!activeId && clientAccount.accountId !== activeId;
   const formatMinute = (minute: number) => `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
   const free = FREE_MODELS[provider.id];
-  // 能实时核对免费模型的平台：WorkBuddy（模型目录）/ Qoder（官方活动文档）
-  const hasLiveFree = provider.id === "workbuddy" || provider.id === "qoder";
+  // 能实时核对免费模型的平台：WorkBuddy（模型目录）/ Qoder、Trae（官方活动文档）
+  const hasLiveFree =
+    provider.id === "workbuddy" || provider.id === "qoder" || provider.id === "trae";
   const openState = welfareOpenState(provider.id);
   const welfare = welfareOf(group);
   const meta = WELFARE_META[provider.id];
@@ -329,7 +330,9 @@ export default function AgentGroupPanel({
                         !liveFree.error &&
                         !liveFree.models.some((m) => m.free) && (
                           <span className="wb-none">
-                            {provider.id === "qoder" ? "本期暂无免费模型" : "本期目录暂无免费模型"}
+                            {provider.id === "workbuddy"
+                              ? "本期目录暂无免费模型"
+                              : "本期暂无免费模型"}
                           </span>
                         )}
                       {!liveFree && <span className="wb-none">有免费模型 · 待实时核对</span>}
@@ -353,9 +356,9 @@ export default function AgentGroupPanel({
                           disabled={liveFree?.loading}
                           aria-label="核对最新免费模型"
                           title={
-                            provider.id === "qoder"
-                              ? "从官方活动文档核对当前免费模型"
-                              : "从 WorkBuddy 模型目录实时核对当前免费模型"
+                            provider.id === "workbuddy"
+                              ? "从 WorkBuddy 模型目录实时核对当前免费模型"
+                              : "从官方活动文档核对当前免费模型"
                           }
                         >
                           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

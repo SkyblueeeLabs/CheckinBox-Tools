@@ -74,6 +74,7 @@ pub fn run() {
             commands::set_claim_mode,
             commands::fetch_workbuddy_free_models,
             commands::fetch_qoder_free_models,
+            commands::fetch_trae_free_models,
             commands::set_agent_schedule,
             commands::set_scheduler_enabled,
             commands::set_sync_enabled,

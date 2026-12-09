@@ -2300,6 +2300,14 @@ pub async fn fetch_qoder_free_models() -> Result<Vec<crate::providers::qoder::Fr
         .map_err(|e| e.to_string())
 }
 
+/// 实时核对 Trae CN 当前免费模型（官方活动文档，不需要账号）。
+#[tauri::command]
+pub async fn fetch_trae_free_models() -> Result<Vec<crate::providers::trae::FreeModel>, String> {
+    crate::providers::trae::fetch_free_models()
+        .await
+        .map_err(|e| e.to_string())
+}
+
 /// 改某个平台的显示开关（侧栏导航 / 首页卡片）。
 /// 隐藏只影响显示，自动签到与后台同步不受影响；None = 该字段不改。
 #[tauri::command]
