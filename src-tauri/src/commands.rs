@@ -258,6 +258,8 @@ pub struct AccountView {
     pub claim_mode: ClaimMode,
     /// 不能代签时给用户看的原因（有值时前端展示一个置灰不可点的签到按钮）
     pub claim_blocked_reason: Option<String>,
+    /// 【定制】用户备注（来自独立对照表 memos.json，不进账号池）
+    pub memo: Option<String>,
 }
 
 /// 趋势上的一个点。
@@ -441,6 +443,8 @@ pub async fn overview(state: State<'_, AppState>) -> Result<Overview, String> { 
     // 「与当前账号不一致 / 不在账号池」（删号、或账号池被重置后都会留下这种野指针）。
     heal_active_accounts(&state);
     let store = state.store.lock().unwrap().clone();
+    // 【定制】备注来自独立对照表（与账号池解耦，恢复/导入账号都不影响）
+    let memo_store = crate::core::memo_store::MemoStore::load();
     let config = state.config.lock().unwrap().clone();
     let scheduler = state.scheduler.lock().unwrap().clone();
     let logs = logging::recent(1).unwrap_or_default();
@@ -679,6 +683,7 @@ pub async fn overview(state: State<'_, AppState>) -> Result<Overview, String> { 
             supports_claim: claim_mode == ClaimMode::Auto,
             claim_mode,
             claim_blocked_reason: provider.claim_blocked_reason().map(str::to_string),
+            memo: memo_store.get(&account.provider, &account.id),
         });
     }
 
@@ -1575,6 +1580,19 @@ pub async fn set_claim_mode(
         let _ = sched.save();
     }
     Ok(cfg)
+}
+
+/// 【定制】保存账号备注到独立对照表（memos.json），**不碰账号池**。
+/// 空串表示清除备注。账号池被恢复/导入/换号覆盖都不会影响这里的备注。
+#[tauri::command]
+pub async fn set_account_memo(
+    _state: State<'_, AppState>,
+    provider_id: String,
+    account_id: String,
+    memo: String,
+) -> Result<(), String> {
+    let mut store = crate::core::memo_store::MemoStore::load();
+    store.set(&provider_id, &account_id, &memo).map_err(|e| e.to_string())
 }
 
 /// 保存侧栏 agent 的拖拽顺序（校验：必须是已注册平台的排列）。

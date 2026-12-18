@@ -17,6 +17,8 @@ interface Props {
   onCheckin: () => void;
   onRefreshQuota: () => void;
   onSetActive: () => void;
+  /** 【定制版】保存账号备注（空串清除） */
+  onSetMemo?: (memo: string) => void;
   onLaunch: () => void;
   onRemove: () => void;
 }
@@ -86,6 +88,7 @@ export default function AccountCard({
   onCheckin,
   onRefreshQuota,
   onSetActive,
+  onSetMemo,
   onLaunch,
   onRemove,
 }: Props) {
@@ -93,9 +96,13 @@ export default function AccountCard({
   const [creditsOpen, setCreditsOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [lifting, setLifting] = useState(false);
+  const [memoDraft, setMemoDraft] = useState("");
+  const [memoSaving, setMemoSaving] = useState(false);
   const infoId = useId();
   const removeTitleId = useId();
+  const memoTitleId = useId();
   const removeDialog = useRef<HTMLDialogElement>(null);
+  const memoDialog = useRef<HTMLDialogElement>(null);
   const moreWrapRef = useRef<HTMLDivElement>(null);
   const { status, error, quotaError, account } = view;
   const state = status?.state ?? "unknown";
@@ -155,6 +162,9 @@ export default function AccountCard({
   const shownQuotaError = quotaError && quotaError !== error ? quotaError : null;
   // 账号 id 副名字（与签到记录共用的打码开关）
   const masked = useMasked(account.provider);
+  // 【定制版】用户备注（来自独立对照表 view.memo）：有备注时抢占主标题，原 label 缩到副行 id 后面
+  const memo = view.memo?.trim() || "";
+  const subId = masked ? maskId(account.id) : account.id;
   // 所有平台共用的最近到期徽标；没有到期数据时不占位置
   const expiry = accountExpiryBadge(
     view.quota,
@@ -194,10 +204,36 @@ export default function AccountCard({
             {(account.label || "?").slice(0, 1)}
           </span>
           <span className="acct-mini-title">
-            <strong title={account.label}>{account.label}</strong>
-            <span className="acct-mini-sub" title={masked ? maskId(account.id) : account.id}>
-              {masked ? maskId(account.id) : account.id}
+            <strong title={memo || account.label}>{memo || account.label}</strong>
+            <span className="acct-mini-sub" title={account.id}>
+              {subId}
+              {memo && <span className="acct-sub-label" title={account.label}>{account.label}</span>}
             </span>
+          </span>
+          <span
+            role="button"
+            tabIndex={0}
+            className={`acct-memo-btn ${memo ? "has-memo" : ""}`}
+            title={memo ? "编辑备注" : "添加备注"}
+            aria-label={memo ? "编辑备注" : "添加备注"}
+            onClick={(e) => {
+              e.stopPropagation();
+              setMemoDraft(memo);
+              memoDialog.current?.showModal();
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                e.stopPropagation();
+                setMemoDraft(memo);
+                memoDialog.current?.showModal();
+              }
+            }}
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 20h9" />
+              <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+            </svg>
           </span>
           <span className={`acct-caret ${open ? "open" : ""}`} aria-hidden="true">▾</span>
         </span>
@@ -438,6 +474,58 @@ export default function AccountCard({
           )}
         </div>
       )}
+      <dialog className="confirm-dialog" ref={memoDialog} aria-labelledby={memoTitleId}>
+        <div className="modal-card">
+          <h2 id={memoTitleId}>账号备注</h2>
+          <p className="modal-text">备注会显示在账号卡片第一行；原账号将缩小显示在第二行。留空可清除备注。</p>
+          <input
+            className="memo-input"
+            type="text"
+            value={memoDraft}
+            maxLength={60}
+            placeholder={`例如：${account.label}`}
+            aria-label="账号备注"
+            autoFocus
+            onChange={(e) => setMemoDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                memoDialog.current?.close();
+                setMemoSaving(true);
+                Promise.resolve(onSetMemo?.(memoDraft)).finally(() => setMemoSaving(false));
+              }
+            }}
+          />
+          <div className="modal-actions">
+            <button className="btn" onClick={() => memoDialog.current?.close()}>
+              取消
+            </button>
+            {memo && (
+              <button
+                className="btn"
+                onClick={() => {
+                  memoDialog.current?.close();
+                  setMemoSaving(true);
+                  Promise.resolve(onSetMemo?.("")).finally(() => setMemoSaving(false));
+                }}
+              >
+                清除备注
+              </button>
+            )}
+            <button
+              className="btn primary"
+              disabled={memoSaving}
+              onClick={() => {
+                memoDialog.current?.close();
+                setMemoSaving(true);
+                Promise.resolve(onSetMemo?.(memoDraft)).finally(() => setMemoSaving(false));
+              }}
+            >
+              保存
+            </button>
+          </div>
+        </div>
+      </dialog>
       <dialog className="confirm-dialog" ref={removeDialog} aria-labelledby={removeTitleId}>
         <div className="modal-card">
           <h2 id={removeTitleId}>移除账号？</h2>

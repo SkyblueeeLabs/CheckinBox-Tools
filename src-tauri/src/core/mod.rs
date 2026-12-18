@@ -14,6 +14,7 @@ pub mod config;
 pub mod dpapi;
 pub mod launcher;
 pub mod logging;
+pub mod memo_store;
 pub mod os_crypt;
 pub mod paths;
 pub mod platform;

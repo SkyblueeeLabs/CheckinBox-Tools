@@ -72,6 +72,7 @@ pub fn run() {
             commands::set_agent_order,
             commands::set_agent_visibility,
             commands::set_claim_mode,
+            commands::set_account_memo,
             commands::fetch_workbuddy_free_models,
             commands::fetch_qoder_free_models,
             commands::fetch_trae_free_models,

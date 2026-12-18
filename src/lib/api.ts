@@ -58,6 +58,9 @@ export const api = {
     invoke<Account | null>("poll_device_auth", { providerId, sessionId }),
   removeAccount: (providerId: string, accountId: string) =>
     invoke<Account[]>("remove_account", { providerId, accountId }),
+  /** 【定制】保存账号备注（空串清除） */
+  setAccountMemo: (providerId: string, accountId: string, memo: string) =>
+    invoke<void>("set_account_memo", { providerId, accountId, memo }),
   getConfig: () => invoke<AppConfig>("get_config"),
   setConfig: (config: AppConfig) => invoke<AppConfig>("set_config", { config }),
   setCloseAction: (action: CloseAction) =>

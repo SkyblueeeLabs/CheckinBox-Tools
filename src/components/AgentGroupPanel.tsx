@@ -15,6 +15,8 @@ interface Props {
   onCheckin: (providerId: string, accountId: string, label: string) => void;
   onRefreshQuota: (providerId: string, accountId: string) => void;
   onSetActive: (providerId: string, accountId: string) => void;
+  /** 【定制版】保存账号备注 */
+  onSetMemo?: (providerId: string, accountId: string, memo: string) => void;
   onLaunch: (providerId: string, accountId: string) => void;
   onRemove: (providerId: string, accountId: string, label: string) => void;
   onDiscover: (providerId: string) => void;
@@ -106,6 +108,7 @@ export default function AgentGroupPanel({
   onCheckin,
   onRefreshQuota,
   onSetActive,
+  onSetMemo,
   onLaunch,
   onRemove,
   onDiscover,
@@ -549,6 +552,8 @@ export default function AgentGroupPanel({
                 onSetActive={() =>
                   onSetActive(view.account.provider, view.account.id)
                 }
+                onSetMemo={onSetMemo ? (memo) =>
+                  onSetMemo(view.account.provider, view.account.id, memo) : undefined}
                 onLaunch={() => onLaunch(view.account.provider, view.account.id)}
                 onRemove={() =>
                   onRemove(view.account.provider, view.account.id, view.account.label)

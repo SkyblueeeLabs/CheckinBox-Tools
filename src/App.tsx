@@ -547,6 +547,17 @@ export default function App() {
     }
   };
 
+  /** 【定制】保存账号备注，保存后刷新以更新卡片显示 */
+  const setMemo = async (providerId: string, accountId: string, memo: string) => {
+    try {
+      await api.setAccountMemo(providerId, accountId, memo);
+      pushToast("ok", memo.trim() ? "备注已保存" : "备注已清除");
+      await refresh();
+    } catch (e) {
+      pushToast("err", `保存备注失败：${e}`);
+    }
+  };
+
   const showAgentSettings = (providerId: string, resume?: AgentSettingsResume, prompt?: string) => {
     setSelected(providerId);
     setAgentSettings({ providerId, resume, prompt });
@@ -1535,6 +1546,7 @@ export default function App() {
             onCheckin={runOne}
             onRefreshQuota={refreshOneQuota}
             onSetActive={setActive}
+            onSetMemo={setMemo}
             onLaunch={launch}
             onSwitchClient={switchClient}
             onRemove={removeAccount}

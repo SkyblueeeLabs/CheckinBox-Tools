@@ -129,6 +129,8 @@ export interface Account {
 
 export interface AccountView {
   account: Account;
+  /** 【定制】用户备注（独立对照表，不进账号池） */
+  memo?: string | null;
   providerName: string;
   accent: string;
   status?: CheckinStatus | null;
