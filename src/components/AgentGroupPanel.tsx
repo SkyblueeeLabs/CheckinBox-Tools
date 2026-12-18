@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { AgentGroup, ClaimMode, LiveFreeModels } from "../lib/types";
+import { accountDisplayName, type AgentGroup, type ClaimMode, type LiveFreeModels } from "../lib/types";
 import { api, fmtQuotaAmount, quotaLabels } from "../lib/api";
 import { WELFARE_KIND_TEXT, WELFARE_META, FREE_MODELS, FREE_STATUS_TEXT, welfareOpenState, welfareOf } from "../lib/welfare";
 import TimeInput from "./TimeInput";
@@ -15,10 +15,10 @@ interface Props {
   onCheckin: (providerId: string, accountId: string, label: string) => void;
   onRefreshQuota: (providerId: string, accountId: string) => void;
   onSetActive: (providerId: string, accountId: string) => void;
-  /** 【定制版】保存账号备注 */
-  onSetMemo?: (providerId: string, accountId: string, memo: string) => void;
   onLaunch: (providerId: string, accountId: string) => void;
   onRemove: (providerId: string, accountId: string, label: string) => void;
+  /** 改账号备注（传空串清除） */
+  onSetRemark: (providerId: string, accountId: string, remark: string) => void | Promise<void>;
   onDiscover: (providerId: string) => void;
   onScheduleChange: (
     providerId: string,
@@ -108,9 +108,9 @@ export default function AgentGroupPanel({
   onCheckin,
   onRefreshQuota,
   onSetActive,
-  onSetMemo,
   onLaunch,
   onRemove,
+  onSetRemark,
   onDiscover,
   onAddAccount,
   onSwitchClient,
@@ -132,6 +132,12 @@ export default function AgentGroupPanel({
 
   // 客户端实际登录的账号，和工具里选中的当前账号对不对得上
   const clientAccount = schedule.clientAccount;
+  const clientPoolAccount = clientAccount
+    ? accounts.find((a) => a.account.id === clientAccount.accountId)
+    : undefined;
+  const clientAccountLabel = clientPoolAccount
+    ? accountDisplayName(clientPoolAccount.account.label, clientPoolAccount.remark)
+    : clientAccount?.label;
   const activeId = accounts.find((a) => a.isActive)?.account.id;
   const mismatch =
     !!clientAccount && !!activeId && clientAccount.accountId !== activeId;
@@ -197,7 +203,7 @@ export default function AgentGroupPanel({
             )}
             {clientAccount && (
               <p className={`client-line ${mismatch ? "warn" : ""}`}>
-                客户端当前登录 <b>{clientAccount.label}</b>
+                客户端当前登录 <b>{clientAccountLabel}</b>
                 {!clientAccount.inPool && <span className="client-note">（不在账号池里）</span>}
                 {mismatch && <span className="client-note"> · 与当前账号不一致</span>}
               </p>
@@ -544,7 +550,7 @@ export default function AgentGroupPanel({
                   onSwitchClient(view.account.provider, view.account.id)
                 }
                 onCheckin={() =>
-                  onCheckin(view.account.provider, view.account.id, view.account.label)
+                  onCheckin(view.account.provider, view.account.id, accountDisplayName(view.account.label, view.remark))
                 }
                 onRefreshQuota={() =>
                   onRefreshQuota(view.account.provider, view.account.id)
@@ -552,11 +558,12 @@ export default function AgentGroupPanel({
                 onSetActive={() =>
                   onSetActive(view.account.provider, view.account.id)
                 }
-                onSetMemo={onSetMemo ? (memo) =>
-                  onSetMemo(view.account.provider, view.account.id, memo) : undefined}
                 onLaunch={() => onLaunch(view.account.provider, view.account.id)}
                 onRemove={() =>
-                  onRemove(view.account.provider, view.account.id, view.account.label)
+                  onRemove(view.account.provider, view.account.id, accountDisplayName(view.account.label, view.remark))
+                }
+                onSetRemark={(remark) =>
+                  onSetRemark(view.account.provider, view.account.id, remark)
                 }
               />
             ))}

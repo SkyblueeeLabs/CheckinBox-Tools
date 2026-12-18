@@ -1519,27 +1519,6 @@ html[data-platform="macos"] .launch-inner {
   background: var(--surface-2);
   color: var(--agent-accent, var(--text));
 }
-/* 【定制版】备注按钮：与 caret 一致尺寸 */
-.acct-memo-btn {
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
-}
-.acct-memo-btn svg { width: 13px; height: 13px; }
-/* 【定制版】有备注时，原账号缩小跟在打码 id 后；显式字号确保「缩小」肉眼可见 */
-.acct-mini-sub .acct-sub-label {
-  font-size: 9px;
-  opacity: .72;
-  margin-left: 7px;
-  padding-left: 7px;
-  border-left: 1px solid var(--line-2, var(--line));
-  color: var(--text-3);
-}
-
-.acct-mini:hover .acct-caret {
-  background: var(--surface-2);
-  color: var(--agent-accent, var(--text));
-}
 
 /* ==========================================================================
    全局语义色修正（消除旧样式硬编码 #fff 与低对比暗色，确保深浅双主题全可读）

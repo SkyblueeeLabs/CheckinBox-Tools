@@ -64,6 +64,7 @@ function renderPanel(
       onSetActive={noop}
       onLaunch={noop}
       onRemove={noop}
+      onSetRemark={noop}
       onDiscover={noop}
       onAddAccount={noop}
       onSwitchClient={noop}

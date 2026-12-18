@@ -127,10 +127,16 @@ export interface Account {
   origin: string;
 }
 
+/** 账号展示名：有备注时拼成「昵称（备注）」，用于提示、确认框等纯文本场景 */
+export function accountDisplayName(label: string, remark?: string | null): string {
+  const text = remark?.trim();
+  return text ? `${label}（${text}）` : label;
+}
+
 export interface AccountView {
   account: Account;
-  /** 【定制】用户备注（独立对照表，不进账号池） */
-  memo?: string | null;
+  /** 用户备注（独立对照表 remarks.json，不写进账号池） */
+  remark?: string | null;
   providerName: string;
   accent: string;
   status?: CheckinStatus | null;

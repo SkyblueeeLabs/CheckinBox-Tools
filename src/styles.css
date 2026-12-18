@@ -1170,30 +1170,25 @@ button:disabled {
 }
 .acct-avatar.live { background: color-mix(in srgb, var(--agent-accent, var(--accent)) 10%, var(--surface)); color: var(--agent-accent, var(--accent)); }
 .acct-mini-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.acct-name-row { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.acct-name-row strong { min-width: 0; }
 .acct-mini-title strong { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acct-remark {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 50%;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--agent-accent, var(--accent)) 12%, transparent);
+  color: var(--agent-accent, var(--accent));
+  font-size: 10px;
+  line-height: 16px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .acct-mini-sub { color: var(--text-3); font-size: 10.5px; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* 【定制版】有备注时，原账号(label)缩小跟在打码 id 后面（字号/样式以 styles-v03 为准） */
-.acct-mini-sub .acct-sub-label { color: var(--text-3); opacity: .72; margin-left: 7px; font-size: 9px; }
-/* 【定制版】备注按钮：与 caret 同尺寸，位于其左侧 */
-.acct-memo-btn {
-  flex: none;
-  width: 20px;
-  height: 20px;
-  display: inline-grid;
-  place-items: center;
-  border-radius: 6px;
-  color: var(--text-3);
-  cursor: pointer;
-  transition: background .14s, color .14s;
-}
-.acct-memo-btn svg { width: 12px; height: 12px; }
-.acct-memo-btn:hover,
-.acct-memo-btn:focus-visible {
-  background: var(--surface-2);
-  color: var(--agent-accent, var(--text));
-  outline: none;
-}
-.acct-memo-btn.has-memo { color: var(--agent-accent, var(--accent)); }
 .acct-caret { flex: none; color: var(--text-3); font-size: 11px; transition: transform .16s; }
 .acct-caret.open { transform: rotate(180deg); }
 .acct-mini:hover .acct-caret { color: var(--agent-accent, var(--text-2)); }
@@ -3088,24 +3083,6 @@ button:disabled {
   line-height: 1.7;
   color: var(--text-2);
 }
-/* 【定制版】备注输入框 */
-.memo-input {
-  width: 100%;
-  box-sizing: border-box;
-  margin-top: 14px;
-  padding: 10px 12px;
-  border: 1px solid var(--line-2, var(--line));
-  border-radius: var(--r-sm, 8px);
-  background: var(--surface-2);
-  color: var(--text);
-  font-size: 13px;
-  font-family: inherit;
-}
-.memo-input:focus {
-  outline: none;
-  border-color: var(--agent-accent, var(--accent));
-}
-.memo-input::placeholder { color: var(--text-3); }
 .modal-check {
   display: flex;
   align-items: flex-start;
@@ -3118,6 +3095,24 @@ button:disabled {
 .modal-check input {
   margin-top: 2px;
   accent-color: var(--accent);
+}
+.modal-input {
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  box-sizing: border-box;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-xs);
+  color: var(--text);
+  font-size: 13px;
+}
+.modal-input:focus {
+  outline: none;
+  border-color: var(--text-3);
+}
+.modal-input::placeholder {
+  color: var(--text-3);
 }
 .modal-actions {
   display: flex;

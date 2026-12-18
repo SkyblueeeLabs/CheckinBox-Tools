@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { agentVisibilityOf, type AgentGroup, type AgentVisibility, type Overview } from "../lib/types";
+import { accountDisplayName, agentVisibilityOf, type AgentGroup, type AgentVisibility, type Overview } from "../lib/types";
 import { fmtCompact, fmtPoints, fmtQuotaAmount, quotaUnit } from "../lib/api";
 import { EXPIRY_WINDOW_DAYS, expiringAccounts } from "../lib/expiry";
 import { agentIcon, iconNeedsPad } from "../lib/agentIcons";
@@ -220,11 +220,11 @@ export default function DashboardPanel({ overview, groups, onOpenAgent, announce
                         draggable={false}
                       />
                     ) : (
-                      view.account.label.slice(0, 1)
+                      (view.remark?.trim() || view.account.label).slice(0, 1)
                     )}
                   </span>
                   <span className="dash-expiring-name">
-                    <strong>{view.account.label}</strong>
+                    <strong>{accountDisplayName(view.account.label, view.remark)}</strong>
                     <span>{view.providerName}</span>
                   </span>
                   <span className="dash-expiring-pts">

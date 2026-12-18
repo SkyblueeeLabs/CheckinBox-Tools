@@ -36,6 +36,9 @@ pub struct AccountStore {
     ///（2026-12-02 真实事故：一条单测把 14 个账号冲成 1 条）。
     #[serde(skip)]
     detached: bool,
+    /// Trae 身份迁移产生的旧 id → 新 id 映射（不落盘，供备注对照表跟随改名）
+    #[serde(skip)]
+    pub(crate) migrated_ids: Vec<(String, String)>,
 }
 
 impl Default for AccountStore {
@@ -43,6 +46,7 @@ impl Default for AccountStore {
         Self {
             accounts: BTreeMap::new(),
             detached: true,
+            migrated_ids: Vec::new(),
         }
     }
 }
@@ -55,7 +59,15 @@ impl AccountStore {
 
     /// 从磁盘加载；文件不存在时返回空账号池。
     pub fn load() -> Result<Self> {
-        Self::load_from(&accounts_file())
+        let mut store = Self::load_from(&accounts_file())?;
+        // Trae 身份迁移换了账号 id：备注对照表跟着改键，避免备注变成孤儿
+        if !store.migrated_ids.is_empty() {
+            let mut remarks = crate::core::remark_store::RemarkStore::load();
+            for (old_id, new_id) in std::mem::take(&mut store.migrated_ids) {
+                let _ = remarks.rename("trae", &old_id, &new_id);
+            }
+        }
+        Ok(store)
     }
 
     /// 解析失败时先把原文件改名为 `accounts.json.corrupt-<时间戳>` 再报错：
@@ -289,6 +301,7 @@ impl AccountStore {
                 continue;
             }
             let target_key = Self::key("trae", &want);
+            self.migrated_ids.push((entry.account.id.clone(), want.clone()));
             match self.accounts.get(&target_key) {
                 Some(existing) => {
                     let new_is_oauth = cred_is_oauth(&cred);

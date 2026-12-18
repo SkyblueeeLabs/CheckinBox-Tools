@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import { describe, expect, it, vi } from "vitest";
 import AccountCard from "../AccountCard";
@@ -46,6 +46,7 @@ function renderCard(
       onSetActive={noop}
       onLaunch={noop}
       onRemove={noop}
+      onSetRemark={noop}
       {...actions}
     />
   );
@@ -240,6 +241,33 @@ describe("AccountCard（方块卡片与快捷操作）", () => {
     expect(screen.getByRole("button", { name: "积分明细" })).toBeEnabled();
     expect(screen.queryByText("本机")).not.toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("账号备注展示在昵称旁，并可在更多操作里修改", async () => {
+    const onSetRemark = vi.fn().mockResolvedValue(undefined);
+    renderCard(
+      {
+        account: {
+          id: "a1",
+          provider: "minimax",
+          label: "测试账号",
+          createdAt: 0,
+          origin: "本机",
+        },
+        remark: "主号",
+      },
+      true,
+      { onSetRemark }
+    );
+    expect(screen.getByText("主号")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "更多操作" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "修改备注" }));
+    const dialog = within(screen.getByRole("dialog", { name: "账号备注" }));
+    const input = dialog.getByLabelText("账号备注");
+    expect(input).toHaveValue("主号");
+    fireEvent.change(input, { target: { value: "  工作号  " } });
+    fireEvent.click(dialog.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(onSetRemark).toHaveBeenCalledWith("工作号"));
   });
 
   it("卡片上的刷新按钮立即拉取最新积分", () => {

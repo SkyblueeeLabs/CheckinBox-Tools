@@ -29,7 +29,7 @@ import VersionJumpNotice from "./components/VersionJumpNotice";
 import { useUpdater } from "./hooks/useUpdater";
 import { prefersReducedMotionNow, useTheme } from "./lib/theme";
 import { useCountUp } from "./lib/useCountUp";
-import { agentVisibilityOf, HOME_ID } from "./lib/types";
+import { accountDisplayName, agentVisibilityOf, HOME_ID } from "./lib/types";
 
 interface Toast {
   id: number;
@@ -537,6 +537,29 @@ export default function App() {
     }
   };
 
+  /** 改账号备注（空串 = 清除备注）；只更新本地展示，不重新拉取积分 / 状态 */
+  const setRemark = async (providerId: string, accountId: string, remark: string) => {
+    const trimmed = remark.trim();
+    try {
+      await api.setAccountRemark(providerId, accountId, trimmed);
+      setOverview((prev) =>
+        prev
+          ? {
+              ...prev,
+              accounts: prev.accounts.map((a) =>
+                a.account.provider === providerId && a.account.id === accountId
+                  ? { ...a, remark: trimmed || null }
+                  : a
+              ),
+            }
+          : prev
+      );
+      pushToast("ok", trimmed ? "备注已保存" : "备注已清除");
+    } catch (e) {
+      pushToast("err", `保存备注失败：${e}`);
+    }
+  };
+
   const setActive = async (providerId: string, accountId: string) => {
     try {
       await api.setActiveAccount(providerId, accountId);
@@ -544,17 +567,6 @@ export default function App() {
       await refresh();
     } catch (e) {
       pushToast("err", `切换失败：${e}`);
-    }
-  };
-
-  /** 【定制】保存账号备注，保存后刷新以更新卡片显示 */
-  const setMemo = async (providerId: string, accountId: string, memo: string) => {
-    try {
-      await api.setAccountMemo(providerId, accountId, memo);
-      pushToast("ok", memo.trim() ? "备注已保存" : "备注已清除");
-      await refresh();
-    } catch (e) {
-      pushToast("err", `保存备注失败：${e}`);
     }
   };
 
@@ -585,7 +597,7 @@ export default function App() {
     const view = overview?.accounts.find(
       (a) => a.account.provider === providerId && a.account.id === accountId
     );
-    const label = view?.account.label ?? accountId;
+    const label = view ? accountDisplayName(view.account.label, view.remark) : accountId;
     const chatSyncEnabled = Boolean(
       overview?.agents[providerId]?.chatSyncSupported &&
       config?.scheduler.agents[providerId]?.chatSyncEnabled
@@ -1546,10 +1558,10 @@ export default function App() {
             onCheckin={runOne}
             onRefreshQuota={refreshOneQuota}
             onSetActive={setActive}
-            onSetMemo={setMemo}
             onLaunch={launch}
             onSwitchClient={switchClient}
             onRemove={removeAccount}
+            onSetRemark={setRemark}
             onDiscover={(id) => discover(id)}
             onAddAccount={(id: string) => { void startDeviceAuth(id); }}
             onScheduleChange={(id, patch) => patchSchedule(id, patch)}
