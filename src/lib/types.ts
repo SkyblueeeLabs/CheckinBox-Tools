@@ -127,16 +127,32 @@ export interface Account {
   origin: string;
 }
 
-/** 账号展示名：有备注时拼成「昵称（备注）」，用于提示、确认框等纯文本场景 */
-export function accountDisplayName(label: string, remark?: string | null): string {
-  const text = remark?.trim();
-  return text ? `${label}（${text}）` : label;
+/** 备注与账号昵称谁做主显示 */
+export type RemarkPrimary = "label" | "remark";
+
+/** 账号备注（独立对照表 remarks.json，不写进账号池） */
+export interface AccountRemark {
+  text: string;
+  primary: RemarkPrimary;
+}
+
+/** 账号主显示文本：备注为主时返回备注，否则返回原昵称 */
+export function accountPrimaryName(label: string, remark?: AccountRemark | null): string {
+  const text = remark?.text?.trim();
+  return text && remark?.primary === "remark" ? text : label;
+}
+
+/** 账号展示名：主显示在前、另一个放括号里，用于提示、确认框等纯文本场景 */
+export function accountDisplayName(label: string, remark?: AccountRemark | null): string {
+  const text = remark?.text?.trim();
+  if (!text) return label;
+  return remark?.primary === "remark" ? `${text}（${label}）` : `${label}（${text}）`;
 }
 
 export interface AccountView {
   account: Account;
   /** 用户备注（独立对照表 remarks.json，不写进账号池） */
-  remark?: string | null;
+  remark?: AccountRemark | null;
   providerName: string;
   accent: string;
   status?: CheckinStatus | null;

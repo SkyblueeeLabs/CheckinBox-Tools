@@ -18,7 +18,12 @@ interface Props {
   onLaunch: (providerId: string, accountId: string) => void;
   onRemove: (providerId: string, accountId: string, label: string) => void;
   /** 改账号备注（传空串清除） */
-  onSetRemark: (providerId: string, accountId: string, remark: string) => void | Promise<void>;
+  onSetRemark: (
+    providerId: string,
+    accountId: string,
+    remark: string,
+    primary: import("../lib/types").RemarkPrimary
+  ) => void | Promise<void>;
   onDiscover: (providerId: string) => void;
   onScheduleChange: (
     providerId: string,
@@ -562,8 +567,8 @@ export default function AgentGroupPanel({
                 onRemove={() =>
                   onRemove(view.account.provider, view.account.id, accountDisplayName(view.account.label, view.remark))
                 }
-                onSetRemark={(remark) =>
-                  onSetRemark(view.account.provider, view.account.id, remark)
+                onSetRemark={(remark, primary) =>
+                  onSetRemark(view.account.provider, view.account.id, remark, primary)
                 }
               />
             ))}

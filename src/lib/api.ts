@@ -58,8 +58,12 @@ export const api = {
     invoke<Account | null>("poll_device_auth", { providerId, sessionId }),
   removeAccount: (providerId: string, accountId: string) =>
     invoke<Account[]>("remove_account", { providerId, accountId }),
-  setAccountRemark: (providerId: string, accountId: string, remark: string) =>
-    invoke<void>("set_account_remark", { providerId, accountId, remark }),
+  setAccountRemark: (
+    providerId: string,
+    accountId: string,
+    remark: string,
+    primary: import("./types").RemarkPrimary
+  ) => invoke<void>("set_account_remark", { providerId, accountId, remark, primary }),
   getConfig: () => invoke<AppConfig>("get_config"),
   setConfig: (config: AppConfig) => invoke<AppConfig>("set_config", { config }),
   setCloseAction: (action: CloseAction) =>

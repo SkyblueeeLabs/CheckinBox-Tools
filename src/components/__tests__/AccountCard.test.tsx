@@ -243,7 +243,7 @@ describe("AccountCard（方块卡片与快捷操作）", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("账号备注展示在昵称旁，并可在更多操作里修改", async () => {
+  it("备注按钮常驻卡片底部，可修改备注并切换主显示", async () => {
     const onSetRemark = vi.fn().mockResolvedValue(undefined);
     renderCard(
       {
@@ -254,20 +254,50 @@ describe("AccountCard（方块卡片与快捷操作）", () => {
           createdAt: 0,
           origin: "本机",
         },
-        remark: "主号",
+        remark: { text: "主号", primary: "label" },
       },
       true,
       { onSetRemark }
     );
     expect(screen.getByText("主号")).toBeInTheDocument();
+    // 备注入口已外露为卡片底部按钮，不再收在「更多操作」里
     fireEvent.click(screen.getByRole("button", { name: "更多操作" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "修改备注" }));
+    expect(screen.queryByRole("menuitem", { name: /备注/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "更多操作" }));
+    fireEvent.click(screen.getByRole("button", { name: "修改备注" }));
     const dialog = within(screen.getByRole("dialog", { name: "账号备注" }));
     const input = dialog.getByLabelText("账号备注");
     expect(input).toHaveValue("主号");
+    // 切换主显示 / 修改备注时，弹窗里的预览实时跟着变
+    const preview = within(dialog.getByRole("group", { name: "备注效果预览" }));
+    expect(preview.getByText("测试账号")).toBeInTheDocument();
+    expect(preview.getByText("主号")).toBeInTheDocument();
     fireEvent.change(input, { target: { value: "  工作号  " } });
+    expect(preview.getByText("工作号")).toBeInTheDocument();
+    fireEvent.click(dialog.getByRole("radio", { name: "备注" }));
+    expect(preview.getByText("工作号").tagName).toBe("STRONG");
+    expect(preview.getByText("测试账号").className).toContain("acct-remark");
     fireEvent.click(dialog.getByRole("button", { name: "保存" }));
-    await waitFor(() => expect(onSetRemark).toHaveBeenCalledWith("工作号"));
+    await waitFor(() => expect(onSetRemark).toHaveBeenCalledWith("工作号", "remark"));
+  });
+
+  it("备注为主显示时备注作主标题，原昵称作为标签跟在旁边", () => {
+    renderCard({
+      account: {
+        id: "a1",
+        provider: "minimax",
+        label: "测试账号",
+        createdAt: 0,
+        origin: "本机",
+      },
+      remark: { text: "主号", primary: "remark" },
+    });
+    expect(screen.getByTitle("主号（测试账号）")).toHaveTextContent("主号");
+    const chip = document.querySelector(".acct-remark");
+    expect(chip).toHaveTextContent("测试账号");
+    const sub = document.querySelector(".acct-mini-sub");
+    expect(sub).toHaveTextContent("a1");
+    expect(sub).not.toHaveTextContent("测试账号");
   });
 
   it("卡片上的刷新按钮立即拉取最新积分", () => {

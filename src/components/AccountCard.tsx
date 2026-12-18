@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { accountDisplayName, type AccountView } from "../lib/types";
+import { accountDisplayName, accountPrimaryName, type AccountView, type RemarkPrimary } from "../lib/types";
 import { fmtPoints, fmtQuotaAmount, quotaLabels } from "../lib/api";
 import { accountExpiryBadge } from "../lib/expiry";
 import { maskId, useMasked } from "../lib/mask";
@@ -19,7 +19,7 @@ interface Props {
   onSetActive: () => void;
   onLaunch: () => void;
   onRemove: () => void;
-  onSetRemark: (remark: string) => void | Promise<void>;
+  onSetRemark: (remark: string, primary: RemarkPrimary) => void | Promise<void>;
 }
 
 /**
@@ -96,7 +96,9 @@ export default function AccountCard({
   const [menuOpen, setMenuOpen] = useState(false);
   const [lifting, setLifting] = useState(false);
   const [remarkDraft, setRemarkDraft] = useState("");
+  const [remarkPrimaryDraft, setRemarkPrimaryDraft] = useState<RemarkPrimary>("label");
   const [remarkSaving, setRemarkSaving] = useState(false);
+  const [remarkOpen, setRemarkOpen] = useState(false);
   const infoId = useId();
   const removeTitleId = useId();
   const remarkTitleId = useId();
@@ -104,7 +106,9 @@ export default function AccountCard({
   const remarkDialog = useRef<HTMLDialogElement>(null);
   const moreWrapRef = useRef<HTMLDivElement>(null);
   const { status, error, quotaError, account } = view;
-  const remarkText = view.remark?.trim() ?? "";
+  const remarkText = view.remark?.text?.trim() ?? "";
+  const remarkIsPrimary = remarkText !== "" && view.remark?.primary === "remark";
+  const primaryName = accountPrimaryName(account.label, view.remark);
   const displayName = accountDisplayName(account.label, view.remark);
   const state = status?.state ?? "unknown";
   const remaining = view.quota?.totalRemaining;
@@ -163,6 +167,7 @@ export default function AccountCard({
   const shownQuotaError = quotaError && quotaError !== error ? quotaError : null;
   // 账号 id 副名字（与签到记录共用的打码开关）
   const masked = useMasked(account.provider);
+  const subId = masked ? maskId(account.id) : account.id;
   // 所有平台共用的最近到期徽标；没有到期数据时不占位置
   const expiry = accountExpiryBadge(
     view.quota,
@@ -170,11 +175,28 @@ export default function AccountCard({
     Date.now(),
     view.trackedGrants
   );
+  const openRemarkDialog = () => {
+    setRemarkDraft(view.remark?.text ?? "");
+    setRemarkPrimaryDraft(view.remark?.primary === "remark" ? "remark" : "label");
+    setRemarkOpen(true);
+    remarkDialog.current?.showModal();
+  };
+  // 备注弹窗里的实时预览
+  const draftText = remarkDraft.trim();
+  const previewRemarkPrimary = draftText !== "" && remarkPrimaryDraft === "remark";
+  const previewPrimary = previewRemarkPrimary ? draftText : account.label;
+  const previewSecondary = draftText
+    ? previewRemarkPrimary
+      ? account.label
+      : draftText
+    : null;
   const saveRemark = async () => {
+    const trimmed = remarkDraft.trim();
     setRemarkSaving(true);
     try {
-      await onSetRemark(remarkDraft.trim());
+      await onSetRemark(trimmed, trimmed ? remarkPrimaryDraft : "label");
       remarkDialog.current?.close();
+      setRemarkOpen(false);
     } finally {
       setRemarkSaving(false);
     }
@@ -208,19 +230,22 @@ export default function AccountCard({
       >
         <span className="acct-mini-head">
           <span className={`acct-avatar ${view.isClientLogin ? "live" : ""}`}>
-            {(remarkText || account.label || "?").slice(0, 1)}
+            {(primaryName || "?").slice(0, 1)}
           </span>
           <span className="acct-mini-title">
             <span className="acct-name-row">
-              <strong title={account.label}>{account.label}</strong>
+              <strong title={displayName}>{primaryName}</strong>
               {remarkText && (
-                <span className="acct-remark" title={`备注：${remarkText}`}>
-                  {remarkText}
+                <span
+                  className={`acct-remark ${remarkIsPrimary ? "acct-label-chip" : ""}`}
+                  title={remarkIsPrimary ? `原账号：${account.label}` : `备注：${remarkText}`}
+                >
+                  {remarkIsPrimary ? account.label : remarkText}
                 </span>
               )}
             </span>
-            <span className="acct-mini-sub" title={masked ? maskId(account.id) : account.id}>
-              {masked ? maskId(account.id) : account.id}
+            <span className="acct-mini-sub" title={account.id}>
+              {subId}
             </span>
           </span>
           <span className={`acct-caret ${open ? "open" : ""}`} aria-hidden="true">▾</span>
@@ -314,6 +339,20 @@ export default function AccountCard({
           </button>
         )}
         <div className="acct-tools">
+          <button
+            type="button"
+            className={`acct-tool acct-remark-btn ${remarkText ? "has-remark" : ""}`}
+            onClick={openRemarkDialog}
+            disabled={busy}
+            aria-label={remarkText ? "修改备注" : "添加备注"}
+            aria-haspopup="dialog"
+            title={remarkText ? `备注：${remarkText}（点击修改）` : "添加备注"}
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 20h9" />
+              <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+            </svg>
+          </button>
           {primaryCheckin && (
             <button
               className="acct-tool"
@@ -382,18 +421,6 @@ export default function AccountCard({
                   }}
                 >
                   {view.isActive ? "已是当前账号" : "设为当前"}
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="acct-menu-item"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    setRemarkDraft(view.remark ?? "");
-                    remarkDialog.current?.showModal();
-                  }}
-                >
-                  {remarkText ? "修改备注" : "添加备注"}
                 </button>
                 <button
                   type="button"
@@ -497,7 +524,12 @@ export default function AccountCard({
           </div>
         </div>
       </dialog>
-      <dialog className="confirm-dialog" ref={remarkDialog} aria-labelledby={remarkTitleId}>
+      <dialog
+        className="confirm-dialog"
+        ref={remarkDialog}
+        aria-labelledby={remarkTitleId}
+        onClose={() => setRemarkOpen(false)}
+      >
         <form
           className="modal-card"
           onSubmit={(e) => {
@@ -519,8 +551,71 @@ export default function AccountCard({
             onChange={(e) => setRemarkDraft(e.target.value)}
             autoFocus
           />
+          <div className="remark-primary-field">
+            <span className="remark-field-label">主显示</span>
+            <div className="claim-mode-picker remark-primary-picker" role="radiogroup" aria-label="备注主显示">
+              <button
+                type="button"
+                role="radio"
+                aria-checked={remarkPrimaryDraft === "label"}
+                className={`claim-mode-option ${remarkPrimaryDraft === "label" ? "active" : ""}`}
+                disabled={!remarkDraft.trim()}
+                onClick={() => setRemarkPrimaryDraft("label")}
+              >
+                账号昵称
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={remarkPrimaryDraft === "remark"}
+                className={`claim-mode-option ${remarkPrimaryDraft === "remark" ? "active" : ""}`}
+                disabled={!remarkDraft.trim()}
+                onClick={() => setRemarkPrimaryDraft("remark")}
+              >
+                备注
+              </button>
+            </div>
+            <span className="remark-primary-hint">
+              {remarkPrimaryDraft === "remark"
+                ? "主标题显示备注，账号昵称作为标签跟在旁边"
+                : "主标题显示账号昵称，备注作为标签跟在旁边"}
+            </span>
+          </div>
+          {remarkOpen && (
+            <div className="remark-preview" role="group" aria-label="备注效果预览">
+              <span className="remark-field-label">效果预览</span>
+              <div className="remark-preview-card">
+                <span className={`acct-avatar ${view.isClientLogin ? "live" : ""}`}>
+                  {(previewPrimary || "?").slice(0, 1)}
+                </span>
+                <span className="acct-mini-title">
+                  <span className="acct-name-row">
+                    <strong title={previewSecondary ? `${previewPrimary}（${previewSecondary}）` : previewPrimary}>
+                      {previewPrimary}
+                    </strong>
+                    {previewSecondary && (
+                      <span
+                        className={`acct-remark ${previewRemarkPrimary ? "acct-label-chip" : ""}`}
+                        title={previewRemarkPrimary ? `原账号：${previewSecondary}` : `备注：${previewSecondary}`}
+                      >
+                        {previewSecondary}
+                      </span>
+                    )}
+                  </span>
+                  <span className="acct-mini-sub">{subId}</span>
+                </span>
+              </div>
+            </div>
+          )}
           <div className="modal-actions">
-            <button type="button" className="btn" onClick={() => remarkDialog.current?.close()}>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                setRemarkOpen(false);
+                remarkDialog.current?.close();
+              }}
+            >
               取消
             </button>
             <button type="submit" className="btn primary" disabled={remarkSaving}>

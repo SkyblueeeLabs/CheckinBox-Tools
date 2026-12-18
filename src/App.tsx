@@ -11,6 +11,7 @@ import type {
   Notice,
   NoticeKind,
   Overview,
+  RemarkPrimary,
   SwitchProgressStage,
 } from "./lib/types";
 import Sidebar, { SETTINGS_ID } from "./components/Sidebar";
@@ -538,17 +539,26 @@ export default function App() {
   };
 
   /** 改账号备注（空串 = 清除备注）；只更新本地展示，不重新拉取积分 / 状态 */
-  const setRemark = async (providerId: string, accountId: string, remark: string) => {
+  const setRemark = async (
+    providerId: string,
+    accountId: string,
+    remark: string,
+    primary: RemarkPrimary
+  ) => {
     const trimmed = remark.trim();
+    const nextPrimary: RemarkPrimary = trimmed ? primary : "label";
     try {
-      await api.setAccountRemark(providerId, accountId, trimmed);
+      await api.setAccountRemark(providerId, accountId, trimmed, nextPrimary);
       setOverview((prev) =>
         prev
           ? {
               ...prev,
               accounts: prev.accounts.map((a) =>
                 a.account.provider === providerId && a.account.id === accountId
-                  ? { ...a, remark: trimmed || null }
+                  ? {
+                      ...a,
+                      remark: trimmed ? { text: trimmed, primary: nextPrimary } : null,
+                    }
                   : a
               ),
             }

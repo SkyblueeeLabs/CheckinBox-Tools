@@ -1042,7 +1042,7 @@ body {
 
 .dash-expiring-name strong {
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--text);
   max-width: 170px;
   overflow: hidden;

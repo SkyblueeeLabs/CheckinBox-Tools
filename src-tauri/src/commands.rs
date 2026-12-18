@@ -226,7 +226,7 @@ pub struct ProviderView {
 pub struct AccountView {
     pub account: Account,
     /// 用户备注（独立对照表 remarks.json，不写进账号池）
-    pub remark: Option<String>,
+    pub remark: Option<crate::core::remark_store::RemarkEntry>,
     pub provider_name: String,
     pub accent: String,
     pub status: Option<CheckinStatus>,
@@ -1556,6 +1556,7 @@ pub async fn set_account_remark(
     provider_id: String,
     account_id: String,
     remark: String,
+    primary: crate::core::remark_store::RemarkPrimary,
 ) -> Result<(), String> {
     let trimmed = remark.trim();
     if trimmed.chars().count() > 40 {
@@ -1563,7 +1564,7 @@ pub async fn set_account_remark(
     }
     let mut store = crate::core::remark_store::RemarkStore::load();
     store
-        .set(&provider_id, &account_id, trimmed)
+        .set(&provider_id, &account_id, trimmed, primary)
         .map_err(|e| e.to_string())
 }
 
