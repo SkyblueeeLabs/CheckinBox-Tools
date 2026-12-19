@@ -18,3 +18,4 @@ pub mod appdata;
 pub mod crypto;
 pub mod safe_storage;
 pub mod timezone;
+pub mod window;

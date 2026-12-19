@@ -68,8 +68,14 @@ export const api = {
   setConfig: (config: AppConfig) => invoke<AppConfig>("set_config", { config }),
   setCloseAction: (action: CloseAction) =>
     invoke<AppConfig>("set_close_action", { action }),
+  setLightweightMode: (enabled: boolean, style: import("./types").LightweightStyle) =>
+    invoke<AppConfig>("set_lightweight_mode", { enabled, style }),
   resolveCloseAction: (action: CloseAction, remember: boolean) =>
     invoke<void>("resolve_close_action", { action, remember }),
+  lightweightSummary: () => invoke<import("./types").LightweightSummary>("lightweight_summary"),
+  openMainWindow: () => invoke<void>("open_main_window"),
+  closeMiniWindow: () => invoke<void>("close_mini_window"),
+  takeMainReopened: () => invoke<boolean>("take_main_reopened"),
   autostartEnabled: () => invoke<boolean>("autostart_enabled"),
   setAutostart: (enabled: boolean) => invoke<boolean>("set_autostart", { enabled }),
   setNotificationsEnabled: (enabled: boolean) =>

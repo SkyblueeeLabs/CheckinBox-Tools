@@ -1,7 +1,9 @@
 export type ClaimState = "claimable" | "claimed" | "notAvailable" | "unknown";
 
 /** 点窗口右上角 × 时的行为 */
-export type CloseAction = "ask" | "tray" | "exit";
+export type CloseAction = "ask" | "tray" | "exit" | "lightweight";
+/** 轻量模式档位：迷你状态窗 / 完全静默后台 */
+export type LightweightStyle = "mini" | "silent";
 export type NoticeKind = "ok" | "warn" | "err";
 export type WindowRequest = "close" | "notices" | "logs" | "settings";
 
@@ -496,6 +498,10 @@ export interface AppConfig {
   alertThresholds: Record<string, number>;
   /** 关闭主窗口时的行为（默认每次询问） */
   closeAction: CloseAction;
+  /** 是否开启轻量模式：开启后关闭主窗口优先进入轻量模式 */
+  lightweightEnabled?: boolean;
+  /** 轻量模式档位（迷你状态窗 / 完全静默） */
+  lightweightStyle?: LightweightStyle;
   /** 是否生成自动提醒（签到失败、低额度、到期、可领取） */
   notificationsEnabled: boolean;
   /** 界面自动刷新间隔（秒）；0 = 关闭前台轮询，仅手动刷新 / 后台同步事件更新 */
@@ -558,6 +564,18 @@ export interface ImportPreview {
   exportedAt?: string | null;
   entries: ImportPreviewEntry[];
   warnings: string[];
+}
+
+/** 轻量模式（迷你状态窗 / 托盘）用的本地摘要 */
+export interface LightweightSummary {
+  schedulerEnabled: boolean;
+  syncEnabled: boolean;
+  notificationsEnabled: boolean;
+  lightweightStyle: LightweightStyle;
+  accountCount: number;
+  todayClaimed: number;
+  nextPlanMinute?: number | null;
+  unreadNotices: number;
 }
 
 export interface ImportOutcome {

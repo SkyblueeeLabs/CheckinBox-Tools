@@ -34,7 +34,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
             if !args.iter().any(|arg| arg == "--silent") {
-                let _ = tray::show_main_window(app);
+                let _ = tray::show_last_window(app);
             }
         }))
         // 开机自启注册时带 --silent：登录后直接驻留托盘，不抢焦点
@@ -62,7 +62,12 @@ pub fn run() {
             commands::get_config,
             commands::set_config,
             commands::set_close_action,
+            commands::set_lightweight_mode,
             commands::resolve_close_action,
+            commands::lightweight_summary,
+            commands::open_main_window,
+            commands::close_mini_window,
+            commands::take_main_reopened,
             commands::autostart_enabled,
             commands::set_autostart,
             commands::set_notifications_enabled,
@@ -114,17 +119,36 @@ pub fn run() {
             commands::open_external,
         ])
         .on_window_event(|window, event| {
-            if window.label() != "main" {
-                return;
-            }
             let tauri::WindowEvent::CloseRequested { api, .. } = event else {
                 return;
             };
             let app = window.app_handle();
-            let action = app
+            // 迷你状态窗关闭 = 收起回完全静默后台（进程继续运行）
+            if window.label() == "mini" {
+                api.prevent_close();
+                let _ = window.destroy();
+                return;
+            }
+            if window.label() != "main" {
+                return;
+            }
+            let (action, lightweight_enabled, style) = app
                 .try_state::<commands::AppState>()
-                .map(|state| state.config.lock().unwrap().close_action)
+                .map(|state| {
+                    let config = state.config.lock().unwrap();
+                    (
+                        config.close_action,
+                        config.lightweight_enabled,
+                        config.lightweight_style,
+                    )
+                })
                 .unwrap_or_default();
+            // 轻量模式是独立开关：开启后关闭窗口优先进入轻量模式
+            if lightweight_enabled {
+                api.prevent_close();
+                tray::enter_lightweight(app, style);
+                return;
+            }
             match action {
                 // 后台驻留：拦下关闭，只把窗口藏起来（托盘和调度器继续跑）
                 CloseAction::Tray => {
@@ -138,6 +162,11 @@ pub fn run() {
                     api.prevent_close();
                     tray::request_window(app, tray::WindowRequest::Close);
                 }
+                // 兼容旧配置：close_action 仍为 lightweight 时直接进轻量模式
+                CloseAction::Lightweight => {
+                    api.prevent_close();
+                    tray::enter_lightweight(app, style);
+                }
             }
         })
         .setup(|app| {
@@ -147,14 +176,35 @@ pub fn run() {
             if let Err(err) = release_notes::publish_if_new(app.handle()) {
                 eprintln!("写入版本更新说明失败：{err}");
             }
-            // 正常启动显示主窗口；开机自启带 --silent 时只驻留托盘
+            // 正常启动显示上次记住的界面（迷你状态窗 / 完整窗口）；--silent 只驻留托盘
             if !std::env::args().any(|arg| arg == "--silent") {
-                tray::show_main_window(app.handle())?;
+                let start_mini = app
+                    .try_state::<commands::AppState>()
+                    .map(|state| {
+                        let config = state.config.lock().unwrap();
+                        config.lightweight_enabled
+                            && config.lightweight_style
+                                == crate::core::config::LightweightStyle::Mini
+                            && config.last_window_mode
+                                == crate::core::config::WindowMode::Mini
+                    })
+                    .unwrap_or(false);
+                if start_mini {
+                    tray::enter_lightweight(
+                        app.handle(),
+                        crate::core::config::LightweightStyle::Mini,
+                    );
+                } else {
+                    tray::show_main_window(app.handle())?;
+                }
             }
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(commands::scheduler_loop(handle));
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("启动 CheckinBox 失败");
+        .build(tauri::generate_context!())
+        .expect("启动 CheckinBox 失败")
+        .run(|app, event| {
+            crate::core::platform::window::on_run_event(app, &event);
+        });
 }

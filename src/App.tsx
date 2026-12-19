@@ -6,6 +6,7 @@ import type {
   AppConfig,
   ClaimMode,
   CloseAction,
+  LightweightStyle,
   LiveFreeModels,
   LogEntry,
   Notice,
@@ -486,6 +487,20 @@ export default function App() {
     };
   }, [authSession, authProvider, pushToast, refresh]);
 
+  // 轻量模式重建主窗口时跳过启动页动画
+  useEffect(() => {
+    let cancelled = false;
+    void api
+      .takeMainReopened()
+      .then((reopened) => {
+        if (!cancelled && reopened === true) setLaunchDone(true);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   // 授权倒计时：上游的 device code 只有 5 分钟左右，过期后网页会报
   // 「授权链接无效 / 缺少有效的 user_code」，横幅上把剩余时间显示出来
   useEffect(() => {
@@ -929,6 +944,19 @@ export default function App() {
     async (action: CloseAction) => {
       try {
         const cfg = await api.setCloseAction(action);
+        setConfig(cfg);
+      } catch (e) {
+        pushToast("err", `保存失败：${e}`);
+      }
+    },
+    [pushToast]
+  );
+
+  /** 设置页里改轻量模式（开关 + 档位） */
+  const changeLightweightMode = useCallback(
+    async (enabled: boolean, style: LightweightStyle) => {
+      try {
+        const cfg = await api.setLightweightMode(enabled, style);
         setConfig(cfg);
       } catch (e) {
         pushToast("err", `保存失败：${e}`);
@@ -1554,6 +1582,7 @@ export default function App() {
             onSyncNow={syncNow}
             onOpenDataDir={openDataDir}
             onCloseAction={(action) => void changeCloseAction(action)}
+            onLightweightModeChange={(enabled, style) => void changeLightweightMode(enabled, style)}
             autostartEnabled={autostart}
             onAutostartChange={(enabled) => void changeAutostart(enabled)}
             onNotificationsEnabled={(enabled) => void changeNotifications(enabled)}

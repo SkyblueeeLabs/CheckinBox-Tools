@@ -145,6 +145,28 @@ pub enum CloseAction {
     Tray,
     /// 直接退出应用
     Exit,
+    /// 轻量模式：销毁界面窗口释放内存，后台继续签到 / 同步
+    Lightweight,
+}
+
+/// 轻量模式的界面档位。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LightweightStyle {
+    /// 保留一个迷你状态窗（关键信息 + 快捷操作）
+    #[default]
+    Mini,
+    /// 完全静默：不保留任何窗口，只留托盘和后台进程
+    Silent,
+}
+
+/// 上次显示的界面形态：托盘点击 / 再次打开程序时按它恢复。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WindowMode {
+    #[default]
+    Main,
+    Mini,
 }
 
 /// 单个平台的显示开关（侧栏导航 / 首页卡片 / 启动页蛋）。
@@ -311,6 +333,15 @@ pub struct AppConfig {
     /// 关闭主窗口时的行为（默认每次询问）。
     #[serde(default)]
     pub close_action: CloseAction,
+    /// 是否开启轻量模式：开启后关闭主窗口优先进入轻量模式（销毁界面释放内存）。
+    #[serde(default)]
+    pub lightweight_enabled: bool,
+    /// 轻量模式档位（迷你状态窗 / 完全静默）。
+    #[serde(default)]
+    pub lightweight_style: LightweightStyle,
+    /// 上次显示的界面形态（主窗口 / 迷你状态窗），用于托盘点击与重启恢复。
+    #[serde(default)]
+    pub last_window_mode: WindowMode,
     /// 是否生成自动提醒（签到失败、低额度、到期、可领取）。
     #[serde(default = "default_true")]
     pub notifications_enabled: bool,
@@ -373,6 +404,9 @@ impl Default for AppConfig {
             alert_thresholds: BTreeMap::new(),
             agent_order: default_agent_order(),
             close_action: CloseAction::default(),
+            lightweight_enabled: false,
+            lightweight_style: LightweightStyle::default(),
+            last_window_mode: WindowMode::default(),
             notifications_enabled: true,
             ui_refresh_seconds: default_ui_refresh_seconds(),
             agent_visibility: BTreeMap::new(),
@@ -396,6 +430,12 @@ impl AppConfig {
             return Ok(Self::default());
         }
         let mut config: Self = serde_json::from_str(&raw).unwrap_or_default();
+        // 兼容旧版：早期把轻量模式直接塞在 close_action 里；迁移为独立开关。
+        if config.close_action == CloseAction::Lightweight {
+            config.close_action = CloseAction::Ask;
+            config.lightweight_enabled = true;
+            let _ = config.save();
+        }
         if config.apply_chat_sync_default_on() {
             let _ = config.save();
         }

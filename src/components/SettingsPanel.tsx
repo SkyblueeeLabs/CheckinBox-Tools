@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
-import type { AppConfig, CloseAction, Overview, UpdateSource } from "../lib/types";
+import type { AppConfig, CloseAction, LightweightStyle, Overview, UpdateSource } from "../lib/types";
 import { updateInstallKindLabel } from "../lib/update";
 import { useMotion, useTheme, type ThemePref } from "../lib/theme";
 import TimeInput from "./TimeInput";
@@ -10,6 +10,11 @@ const CLOSE_OPTIONS: Array<{ value: CloseAction; label: string; desc: string }> 
   { value: "ask", label: "每次询问", desc: "弹确认框，自己选最小化还是退出" },
   { value: "tray", label: "最小化到系统托盘", desc: "后台继续签到和同步" },
   { value: "exit", label: "直接退出", desc: "关闭窗口即结束程序" },
+];
+
+const LIGHTWEIGHT_STYLE_OPTIONS: Array<{ value: LightweightStyle; label: string; desc: string }> = [
+  { value: "mini", label: "迷你状态窗", desc: "保留关键信息和快捷签到按钮" },
+  { value: "silent", label: "完全静默", desc: "不保留窗口，只留托盘和后台任务，最省内存" },
 ];
 
 /** 界面自动刷新间隔预设（秒），交互照 Cockpit Tools 的「预设 + 自定义」下拉 */
@@ -107,6 +112,7 @@ interface Props {
   onSyncNow: () => void;
   onOpenDataDir: () => void;
   onCloseAction: (action: CloseAction) => void;
+  onLightweightModeChange: (enabled: boolean, style: LightweightStyle) => void;
   /** null = 状态还没读到 / 读取失败 */
   autostartEnabled: boolean | null;
   onAutostartChange: (enabled: boolean) => void;
@@ -147,6 +153,7 @@ export default function SettingsPanel({
   onSyncNow,
   onOpenDataDir,
   onCloseAction,
+  onLightweightModeChange,
   autostartEnabled,
   onAutostartChange,
   onNotificationsEnabled,
@@ -314,6 +321,7 @@ export default function SettingsPanel({
           <p className="set-hint">
             点右上角 × 时的行为。最小化到托盘后，自动签到和后台同步会继续运行；
             要彻底结束程序，用托盘右键菜单里的「退出」。
+            {config.lightweightEnabled && "（已开启轻量模式，关闭窗口时优先按轻量模式处理）"}
           </p>
           <div className="close-choices">
             {CLOSE_OPTIONS.map((opt) => (
@@ -334,6 +342,65 @@ export default function SettingsPanel({
                 </span>
               </label>
             ))}
+          </div>
+        </SetBlock>
+
+        {/* ---------- 轻量模式 ---------- */}
+        <SetBlock
+          title="轻量模式"
+          meta={
+            config.lightweightEnabled
+              ? (config.lightweightStyle ?? "mini") === "silent"
+                ? "已开启 · 完全静默"
+                : "已开启 · 迷你状态窗"
+              : "未开启"
+          }
+          open={openBlocks.has("lightweight")}
+          onToggle={() => toggleBlock("lightweight")}
+          action={
+            <label className="switch">
+              <input
+                type="checkbox"
+                checked={config.lightweightEnabled === true}
+                onChange={(e) =>
+                  onLightweightModeChange(
+                    e.target.checked,
+                    config.lightweightStyle ?? "mini"
+                  )
+                }
+              />
+              <span>{config.lightweightEnabled ? "已开启" : "已关闭"}</span>
+            </label>
+          }
+        >
+          <p className="set-hint">
+            开启后，关闭主窗口会销毁界面释放 WebView 内存，自动签到和后台同步继续运行；
+            可从托盘菜单或再次打开程序切回完整界面。
+          </p>
+          <div className="close-choices">
+            {LIGHTWEIGHT_STYLE_OPTIONS.map((opt) => {
+              const enabled = config.lightweightEnabled === true;
+              const active = enabled && (config.lightweightStyle ?? "mini") === opt.value;
+              return (
+                <label
+                  key={opt.value}
+                  className={`close-choice ${active ? "active" : ""} ${enabled ? "" : "disabled"}`}
+                >
+                  <input
+                    type="radio"
+                    name="lightweight-style"
+                    value={opt.value}
+                    checked={active}
+                    disabled={!enabled}
+                    onChange={() => onLightweightModeChange(true, opt.value)}
+                  />
+                  <span className="close-choice-text">
+                    <span className="close-choice-label">{opt.label}</span>
+                    <span className="close-choice-desc">{opt.desc}</span>
+                  </span>
+                </label>
+              );
+            })}
           </div>
         </SetBlock>
 

@@ -1,0 +1,159 @@
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--sans);
+  overflow: hidden;
+}
+
+.mini-root {
+  box-sizing: border-box;
+  height: 100%;
+  padding: 11px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.mini-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mini-title {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.mini-title strong {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.mini-title span {
+  color: var(--text-3);
+  font-size: 10.5px;
+}
+
+.mini-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-3);
+  flex: none;
+}
+
+.mini-dot.on {
+  background: var(--green, #24c06a);
+}
+
+.mini-loading,
+.mini-error {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--text-2);
+}
+
+.mini-error {
+  color: var(--red, #d93025);
+}
+
+.mini-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.mini-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  text-align: left;
+  color: var(--text);
+}
+
+.mini-toggle {
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s;
+}
+
+.mini-toggle:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.mini-toggle.on {
+  border-color: color-mix(in srgb, var(--green, #24c06a) 45%, var(--line));
+}
+
+.mini-label {
+  color: var(--text-3);
+  font-size: 10px;
+}
+
+.mini-stat b {
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mini-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: auto;
+}
+
+.mini-btn {
+  flex: 1;
+  height: 30px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 550;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.mini-btn:hover:not(:disabled) {
+  background: var(--surface-3);
+}
+
+.mini-btn.primary {
+  background: var(--accent);
+  border-color: transparent;
+  color: #fff;
+}
+
+.mini-btn.primary:hover:not(:disabled) {
+  background: #222226;
+}
+
+.mini-btn.ghost {
+  flex: 0 0 auto;
+  padding: 0 9px;
+  background: transparent;
+  color: var(--text-3);
+}
+
+.mini-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}

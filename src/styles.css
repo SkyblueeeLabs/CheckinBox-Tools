@@ -3170,6 +3170,21 @@ button:disabled {
   flex-direction: column;
   gap: 8px;
 }
+.close-lightweight-choices {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line);
+}
+.close-lightweight-title {
+  display: block;
+  margin-bottom: 7px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.close-choice.disabled {
+  opacity: 0.55;
+}
 .close-choice {
   display: flex;
   align-items: flex-start;

@@ -63,7 +63,7 @@ function config(): AppConfig {
 const noop = vi.fn();
 
 function renderSettings(
-  onCloseAction: (action: "ask" | "tray" | "exit") => void = noop,
+  onCloseAction: (action: "ask" | "tray" | "exit" | "lightweight") => void = noop,
   onNotificationsEnabled: (enabled: boolean) => void = noop,
   onUiRefreshInterval: (seconds: number) => void = noop,
   onCatchUpMissedWindow: (enabled: boolean) => void = noop,
@@ -87,6 +87,7 @@ function renderSettings(
       onSyncNow={noop}
       onOpenDataDir={noop}
       onCloseAction={onCloseAction}
+      onLightweightModeChange={noop}
       autostartEnabled={false}
       onAutostartChange={noop}
       onNotificationsEnabled={onNotificationsEnabled}

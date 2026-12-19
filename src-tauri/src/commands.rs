@@ -8,7 +8,7 @@ use chrono::TimeZone;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State, Webview};
 
-use crate::core::config::{AppConfig, CloseAction};
+use crate::core::config::{AppConfig, CloseAction, LightweightStyle};
 use crate::core::launcher;
 use crate::core::logging::{self, LogEntry};
 use crate::core::provider::{
@@ -1668,6 +1668,20 @@ pub async fn set_close_action(
     })
 }
 
+/// 设置轻量模式：是否开启 + 界面档位（迷你状态窗 / 完全静默）。
+#[tauri::command]
+pub async fn set_lightweight_mode(
+    state: State<'_, AppState>,
+    enabled: bool,
+    style: LightweightStyle,
+) -> Result<AppConfig, String> {
+    state.update_config(|config| {
+        config.lightweight_enabled = enabled;
+        config.lightweight_style = style;
+        Ok(())
+    })
+}
+
 /// 关闭确认框的选择结果。
 ///
 /// `remember` 为 true 时把这次选择写进配置（下次不再询问）；
@@ -1693,8 +1707,93 @@ pub async fn resolve_close_action(
         }
         CloseAction::Exit => app.exit(0),
         CloseAction::Ask => {}
+        CloseAction::Lightweight => {
+            let style = state.config.lock().unwrap().lightweight_style;
+            crate::tray::enter_lightweight(&app, style);
+        }
     }
     Ok(())
+}
+
+/// 轻量模式（迷你状态窗 / 托盘）用的本地摘要：不访问网络，只读本地状态。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LightweightSummary {
+    pub scheduler_enabled: bool,
+    pub sync_enabled: bool,
+    pub notifications_enabled: bool,
+    pub lightweight_style: LightweightStyle,
+    pub account_count: usize,
+    pub today_claimed: usize,
+    pub next_plan_minute: Option<u32>,
+    pub unread_notices: usize,
+}
+
+#[tauri::command]
+pub async fn lightweight_summary(state: State<'_, AppState>) -> Result<LightweightSummary, String> {
+    let config = state.config.lock().unwrap().clone();
+    let accounts = state.store.lock().unwrap().list();
+    let scheduler_state = state.scheduler.lock().unwrap().clone();
+    let today = scheduler::today();
+    let logs = logging::recent(1).unwrap_or_default();
+
+    let mut claimed_keys: HashSet<String> = logs
+        .iter()
+        .filter(|l| l.date == today && l.status == "success")
+        .map(|l| AccountStore::key(&l.provider, &l.account_id))
+        .collect();
+    let mut next_plan_minute: Option<u32> = None;
+    for account in &accounts {
+        let key = AccountStore::key(&account.provider, &account.id);
+        if scheduler_state.is_done(&key, &today) {
+            claimed_keys.insert(key);
+            continue;
+        }
+        let scheduled = config.scheduler.enabled
+            && config.scheduler.agent(&account.provider).enabled;
+        if scheduled {
+            if let Some(minute) = scheduler_state.minute_of(&key) {
+                next_plan_minute = Some(next_plan_minute.map_or(minute, |cur| cur.min(minute)));
+            }
+        }
+    }
+    let today_claimed = accounts
+        .iter()
+        .filter(|a| claimed_keys.contains(&AccountStore::key(&a.provider, &a.id)))
+        .count();
+    let unread_notices = state.inbox.unread_count().unwrap_or(0);
+
+    Ok(LightweightSummary {
+        scheduler_enabled: config.scheduler.enabled,
+        sync_enabled: config.scheduler.sync_enabled,
+        notifications_enabled: config.notifications_enabled,
+        lightweight_style: config.lightweight_style,
+        account_count: accounts.len(),
+        today_claimed,
+        next_plan_minute,
+        unread_notices,
+    })
+}
+
+/// 从迷你状态窗 / 托盘切回完整主窗口。
+#[tauri::command]
+pub async fn open_main_window(app: AppHandle) -> Result<(), String> {
+    crate::tray::show_main_window(&app).map_err(|e| e.to_string())
+}
+
+/// 关闭迷你状态窗（进入完全静默后台）。
+#[tauri::command]
+pub async fn close_mini_window(app: AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("mini") {
+        window.destroy().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// 主窗口是否是被轻量模式重建出来的（用于跳过启动页动画）。
+#[tauri::command]
+pub async fn take_main_reopened(app: AppHandle) -> Result<bool, String> {
+    Ok(crate::tray::take_main_reopened(&app))
 }
 
 /// 当前是否已注册开机自启（以操作系统状态为准，不另存配置）。
