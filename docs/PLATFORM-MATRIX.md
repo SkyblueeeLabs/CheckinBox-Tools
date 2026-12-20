@@ -13,9 +13,9 @@
 | 托盘 / 单实例 | ✅ | ✅ | Tauri 插件自带 mac 支持 |
 | 系统时区 → IANA | ✅ 注册表 + 映射表 | ✅ `/etc/localtime` | `core/platform/timezone.rs`；两边都在，取不到才回落 `Asia/Shanghai` |
 | 开机自启 | ✅ 注册表 | 🔜 LaunchAgent | `tauri-plugin-autostart` 自带 mac 实现，待验证 |
-| 应用内自动更新 | ✅ | ⚠️ 只提示手动下载 | mac 不做应用内安装（未签名 `.app` 替换行为不可控）；清单里有 `darwin-*` 产物时会提示下载新版 dmg 覆盖安装 |
+| 应用内自动更新 | ✅ | ✅（v0.3.6 起） | Windows 读 NSIS 产物，macOS 读清单 `platforms["darwin-aarch64"]` 的 `.app.tar.gz`（ad-hoc 签名后打包 + minisign 签名）；应用内下载不经浏览器、不带 quarantine，后续升级不再触发 Gatekeeper |
 | 更新提示 / 版本迁移弹窗 | ✅ | ✅ 已屏蔽 | mac 上 `installKind` 报 `macos`，前端不弹「便携版」提示（那套文案只对 Windows 有意义） |
-| 分发签名 | 未签名可用 | ❌ 待办 | mac 陌生用户安装必须 Apple Developer（$99/年）+ notarize |
+| 分发签名 | 未签名可用 | ⚠️ 首次需放行一次 | mac 首次安装（浏览器下载的 dmg 带 quarantine）仍要点「仍要打开」或 `xattr` 放行；彻底免提示需 Apple Developer（$99/年）+ notarize |
 
 ## 平台依赖层（`core/platform/`）
 
@@ -61,9 +61,12 @@
       Electron safeStorage 也补齐（`platform::safe_storage`：钥匙串 `<App> Safe Storage` → PBKDF2-SHA1 1003 轮 → AES-128-CBC 固定 IV）
 - [~] **M4 发版（双端同 tag 已跑通，剩签名公证）**：**仅支持 Apple Silicon（M 系列），Intel Mac 不支持**。CI 已加 `macos` job（先出 dmg → artifact → Windows 那个 release job
       一并挂到 GitHub Release 和 Gitee 镜像），tag 一次出双端包。**仍需 Apple Developer
-      签名 + 公证**：脚本对 .app 做 ad-hoc 签名（自洽但非可信），用户首次打开显示「无法验证开发者」，
-      右键「打开」即可；没有这层 ad-hoc，签名与包内容不一致，网络下载后会被判「已损坏」。
+      签名 + 公证**：脚本对 .app 做 ad-hoc 签名（自洽但非可信），用户首次打开被 Gatekeeper 拦，
+      macOS 15+ 到「系统设置 → 隐私与安全性」点「仍要打开」，或 `xattr -dr com.apple.quarantine`；
+      没有这层 ad-hoc，签名与包内容不一致，网络下载后会被判「已损坏」。
       本地出包：`npm run dmg:mac` → `target/release/bundle/dmg/CheckinBox_<ver>_<arch>.dmg`
       （tauri 自带的 dmg 步骤在当前 macOS 上会挂在 `bundle_dmg.sh`，所以改走 `hdiutil create`，
-      见 `scripts/build-mac-dmg.sh`）。应用内更新 mac 不做：只检查版本并提示手动下载（未签名的
-      `.app` 替换后行为不可控），要求清单里确实有 `darwin-*` 产物才会提示
+      见 `scripts/build-mac-dmg.sh`）。应用内更新 mac 已支持（v0.3.6 起）：脚本在 ad-hoc 签名后打
+      `CheckinBox_<ver>_<arch>.app.tar.gz` 并用 updater 私钥签名，清单写入 `darwin-aarch64`；
+      应用内下载不带 quarantine，之后升级不再触发 Gatekeeper。旧客户端（<=v0.3.5）仍读清单顶层
+      `macos.dmg` 字段提示手动下载，清单里继续保留该字段兼容

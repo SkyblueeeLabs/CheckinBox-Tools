@@ -89,7 +89,7 @@ export default function UpdateDialog({
 }: Props) {
   if (!open || !update) return null;
 
-  const autoInstallable = installKind === "nsis";
+  const autoInstallable = installKind === "nsis" || installKind === "macos";
   const installing = action === "downloading" || action === "installing";
   const ready = action === "ready";
   const failed = action === "error";
@@ -125,11 +125,9 @@ export default function UpdateDialog({
 
           {!autoInstallable && (
             <p className="update-hint">
-              {installKind === "macos"
-                ? "macOS 版通过 dmg 分发，不会自动安装：下载新版后拖进「应用程序」覆盖即可，账号和配置不会丢。"
-                : `当前是 ${updateInstallKindLabel(
-                    installKind ?? "portable"
-                  )}，自动安装只对 NSIS 安装版开放。可以下载新版手动替换；账号和配置不会丢。`}
+              {`当前是 ${updateInstallKindLabel(
+                installKind ?? "portable"
+              )}，不支持应用内更新。可以下载新版手动替换；账号和配置不会丢。`}
             </p>
           )}
 

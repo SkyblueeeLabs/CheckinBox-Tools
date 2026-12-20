@@ -51,34 +51,6 @@ impl UpdateSource {
     }
 }
 
-/// 只拉清单、不做安装判定（macOS 用）。
-///
-/// `check()` 走的是 `tauri-plugin-updater`，它要求清单里有**当前平台**的产物；
-/// mac 的 `latest.json` 里只有 Windows 条目，所以必然报错。但「有没有新版本」
-/// 这件事只需要清单里的 `version` 字段 —— 把 JSON 原样交给前端比就行。
-///
-/// 用途是「检查 + 提示手动下载」：mac 版通过 dmg 分发，应用内替换需要 Developer ID
-/// 签名与公证，暂时不做。
-pub async fn latest_manifest(source: UpdateSource) -> Result<serde_json::Value, String> {
-    let client = reqwest::Client::builder()
-        .timeout(CHECK_TIMEOUT)
-        .build()
-        .map_err(|err| format!("初始化更新检查失败：{err}"))?;
-
-    let mut last = String::from("没有可用的更新源");
-    for url in source.endpoints() {
-        match client.get(url).send().await {
-            Ok(resp) if resp.status().is_success() => match resp.json::<serde_json::Value>().await {
-                Ok(value) => return Ok(value),
-                Err(err) => last = format!("{url} 返回的不是 JSON：{err}"),
-            },
-            Ok(resp) => last = format!("{url} 返回 HTTP {}", resp.status()),
-            Err(err) => last = format!("{url} 请求失败：{err}"),
-        }
-    }
-    Err(last)
-}
-
 /// 与插件 `plugin:updater|check` 相同的返回结构，前端可直接 new Update(metadata)。
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -91,30 +63,14 @@ pub struct UpdateMetadata {
     pub rid: ResourceId,
 }
 
-/// 当前平台是否根本不适用应用内更新。
-///
-/// macOS 版走 dmg 分发，而 `latest.json` 是 Windows 的 release 流程生成的
-/// （只带 exe / nsis 产物）。照常检查会拿到「有新版、但没有 darwin 包」，
-/// 用户点了也装不上。前端已经把入口关掉，这里再兜一层，避免别的调用方绕过 UI。
-#[cfg(target_os = "macos")]
-fn platform_unsupported() -> Option<String> {
-    Some("macOS 版暂不支持应用内更新：请到 Releases 下载新版 dmg 手动安装".to_string())
-}
-
-#[cfg(not(target_os = "macos"))]
-fn platform_unsupported() -> Option<String> {
-    None
-}
-
 /// 按指定更新源检查是否有新版本。
+///
+/// Windows 读 NSIS 产物、macOS 读 `darwin-aarch64` 的 `.app.tar.gz`，
+/// 两边都由发布清单给出对应平台条目，下载/校验/安装统一走插件原生流程。
 pub async fn check(
     webview: Webview,
     source: UpdateSource,
 ) -> Result<Option<UpdateMetadata>, String> {
-    if let Some(message) = platform_unsupported() {
-        return Err(message);
-    }
-
     let endpoints = source
         .endpoints()
         .into_iter()

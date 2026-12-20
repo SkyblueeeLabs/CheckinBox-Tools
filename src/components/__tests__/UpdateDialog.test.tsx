@@ -43,7 +43,14 @@ describe("UpdateDialog", () => {
     renderDialog({ installKind: "portable" });
     expect(screen.getByRole("button", { name: "下载新版" })).toBeEnabled();
     expect(screen.queryByRole("button", { name: "立即更新" })).not.toBeInTheDocument();
-    expect(screen.getByText(/自动安装只对/)).toBeInTheDocument();
+    expect(screen.getByText(/不支持应用内更新/)).toBeInTheDocument();
+  });
+
+  it("macOS 版支持应用内立即更新", () => {
+    renderDialog({ installKind: "macos" });
+    expect(screen.getByRole("button", { name: "立即更新" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "下载新版" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/不支持应用内更新/)).not.toBeInTheDocument();
   });
 
   it("下载中显示进度并禁止关闭", () => {

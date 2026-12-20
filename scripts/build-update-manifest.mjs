@@ -93,6 +93,27 @@ if (msi && files.includes(`${msi}.sig`)) {
   };
 }
 
+// macOS 应用内更新产物：ad-hoc 签名后的 .app 打的 tar.gz + minisign 签名。
+// 只支持 Apple Silicon，所以平台键是 darwin-aarch64。
+const macTar = args["mac-tar"];
+if (macTar) {
+  const tarPath = path.resolve(macTar);
+  const tarName = path.basename(tarPath);
+  if (!fs.existsSync(tarPath)) {
+    throw new Error(`no macOS updater archive found: ${macTar}`);
+  }
+  const sigPath = `${tarPath}.sig`;
+  if (!fs.existsSync(sigPath)) {
+    throw new Error(`missing updater signature ${tarName}.sig`);
+  }
+  const signature = fs.readFileSync(sigPath, "utf8").trim();
+  if (!signature) throw new Error(`empty updater signature ${tarName}.sig`);
+  platforms["darwin-aarch64"] = {
+    signature,
+    url: assetUrl(tarName),
+  };
+}
+
 const notes = fs.readFileSync(notesFile, "utf8").trim();
 if (!notes) throw new Error(`release notes are empty: ${notesFile}`);
 
@@ -108,10 +129,8 @@ const manifest = {
   platforms,
 };
 
-// macOS 只做「检查版本 + 提示手动下载 dmg」，不做应用内安装，所以不写进 `platforms`
-// （那里是 tauri updater 的产物表，条目要求 .app.tar.gz + minisign 签名）。
-// 单独放一个顶层字段：客户端读到它就说明「这个版本真的有 mac 包」，可以引导去下载；
-// 读不到就如实说「还没有 macOS 安装包」—— 0.2.8 及更早的清单就是这种情况。
+// 兼容 <= v0.3.5 的旧 mac 客户端：它们不会走 `platforms`，而是读顶层 `macos.dmg`
+// 提示去下载 dmg 手动安装。新版客户端改走 `platforms["darwin-aarch64"]` 应用内更新。
 const macDmg = args["mac-dmg"];
 if (macDmg) {
   manifest.macos = { dmg: assetUrl(path.basename(macDmg)) };
