@@ -95,10 +95,11 @@ fn create_main_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
 }
 
 fn create_mini_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+    let (width, height) = crate::core::platform::window::mini_window_size();
     WebviewWindowBuilder::new(app, "mini", WebviewUrl::App("mini.html".into()))
         .title("CheckinBox · 轻量模式")
-        .inner_size(340.0, 200.0)
-        .min_inner_size(340.0, 200.0)
+        .inner_size(width, height)
+        .min_inner_size(width, height)
         .resizable(false)
         .maximizable(false)
         .center()
