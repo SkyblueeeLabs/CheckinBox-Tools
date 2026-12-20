@@ -41,17 +41,6 @@ export function useUpdater(
   const [migrationNotice, setMigrationNotice] = useState<InstallInfo | null>(null);
   const [versionJump, setVersionJump] = useState<VersionJumpInfo | null>(null);
 
-  /**
-   * macOS 版走 dmg 分发，而更新清单是 Windows 发版流程生成的（只有 exe / nsis 产物）。
-   * 在 mac 上照常检查只会拿到「有新版、但拿不到 darwin 包」，点了也装不上 ——
-   * 整条应用内更新链路在 mac 上直接关掉，改为提示手动下载。
-   */
-  const isMacRef = useRef(false);
-  /** 当前版本号（mac 分支要在回调里比版本，state 会拿到旧值） */
-  const currentVersionRef = useRef("");
-  /** 清单里给出的 mac dmg 直链（没有就退回发布页） */
-  const macDmgUrlRef = useRef("");
-
   const configRef = useRef(config);
   const notifyRef = useRef(notify);
   const setConfigRef = useRef(setConfig);
@@ -92,12 +81,10 @@ export function useUpdater(
       } catch {
         // 读不到安装信息时按便携版处理，仍可检查更新
       }
-      isMacRef.current = info?.installKind === "macos";
       if (!version && info?.version) {
         version = info.version;
       }
       setCurrentVersion(version);
-      currentVersionRef.current = version;
 
       const updateConfig = configRef.current?.update;
       if (version) {
@@ -149,61 +136,6 @@ export function useUpdater(
       setChecking(true);
       setError("");
       try {
-        // macOS：清单里没有 darwin 产物，走不了插件的下载/安装流程。
-        // 但「有没有新版本」只要清单的 version 字段 —— 查到就提示去 Releases 下 dmg。
-        if (isMacRef.current) {
-          const manifest = await api.checkLatestManifest(
-            configRef.current?.update?.source ?? "auto"
-          );
-          const version = String(manifest?.version ?? "").trim();
-          const current = currentVersionRef.current;
-          if (!version || !current || !isVersionNewer(version, current)) {
-            if (manual) notifyRef.current("ok", "已是最新版本");
-            await patchConfig({ lastCheckAt: Math.floor(Date.now() / 1000) });
-            return;
-          }
-          // 清单只在**这一版真的出了 mac 包**时才带 macos 字段；
-          // 没有就别引导去下载（Releases 里根本没有 dmg），如实说一句。
-          const macDmg = String(manifest?.macos?.dmg ?? "").trim();
-          const hasMacBuild = macDmg.length > 0;
-          if (!hasMacBuild) {
-            if (manual) {
-              notifyRef.current(
-                "warn",
-                `上游已发布 v${version}，但还没有 macOS 安装包`
-              );
-            }
-            await patchConfig({ lastCheckAt: Math.floor(Date.now() / 1000) });
-            return;
-          }
-          macDmgUrlRef.current = macDmg;
-          const skipped = configRef.current?.update?.skippedVersion === version;
-          setUpdate({
-            version,
-            currentVersion: current,
-            notes: String(manifest?.notes ?? ""),
-            date:
-              typeof manifest?.pub_date === "string"
-                ? manifest.pub_date.slice(0, 10)
-                : undefined,
-          });
-          setAction("available");
-          setProgress(0);
-          const shouldOpen =
-            manual || (!skipped && !promptedRef.current.has(version));
-          if (shouldOpen) {
-            promptedRef.current.add(version);
-            setDialogOpen(true);
-            if (!manual) {
-              notifyRef.current("ok", `发现新版本 v${version}`);
-            }
-          } else if (skipped && !manual) {
-            setUpdate(null);
-          }
-          await patchConfig({ lastCheckAt: Math.floor(Date.now() / 1000) });
-          return;
-        }
-
         // 走自定义命令：插件不支持运行时选更新源
         const metadata = await api.checkUpdate(
           configRef.current?.update?.source ?? "auto"
@@ -290,7 +222,9 @@ export function useUpdater(
   const startUpdate = useCallback(async () => {
     const pluginUpdate = pluginUpdateRef.current;
     if (!pluginUpdate) return;
-    if (installInfo?.installKind !== "nsis") {
+    const autoInstallable =
+      installInfo?.installKind === "nsis" || installInfo?.installKind === "macos";
+    if (!autoInstallable) {
       void api.openExternal(releasePageUrl());
       return;
     }
@@ -363,11 +297,6 @@ export function useUpdater(
   }, [patchConfig]);
 
   const manualDownload = useCallback(() => {
-    // mac：清单里带了 dmg 直链就直接下，省掉在 Releases 里翻
-    if (installInfo?.installKind === "macos" && macDmgUrlRef.current) {
-      void api.openExternal(macDmgUrlRef.current);
-      return;
-    }
     const url = update
       ? installInfo?.installKind === "portable"
         ? portableDownloadUrl(update.version)

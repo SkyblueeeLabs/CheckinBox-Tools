@@ -47,6 +47,18 @@ ARCH=$(uname -m)
 OUT="src-tauri/target/release/bundle/dmg/CheckinBox_${VER}_${ARCH}.dmg"
 VOLNAME="CheckinBox ${VER}"
 
+# 应用内更新包：必须在 ad-hoc 签名之后再打 tar.gz，保证包里是签名自洽的 .app。
+# 解压后首层目录是 CheckinBox.app（Tauri updater 会跳过首层再写进新包根目录）。
+# 有签名私钥（CI）就顺手出 .sig；本地没配私钥时跳过，不阻塞 dmg 出包。
+UPDATER_OUT="src-tauri/target/release/bundle/dmg/CheckinBox_${VER}_${ARCH}.app.tar.gz"
+rm -f "$UPDATER_OUT" "$UPDATER_OUT.sig"
+COPYFILE_DISABLE=1 tar -czf "$UPDATER_OUT" -C "$(dirname "$APP")" "$(basename "$APP")"
+if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ] || [ -n "${TAURI_SIGNING_PRIVATE_KEY_PATH:-}" ]; then
+  npx tauri signer sign "$UPDATER_OUT" --app-version "$VER"
+else
+  warn "未配置 TAURI_SIGNING_PRIVATE_KEY，已生成 updater 包但未签名（应用内更新不可用）"
+fi
+
 # 暂存目录：app + 「应用程序」快捷方式 + 背景图。
 # macOS 的「安装」就是把这个 .app 拖进 /Applications —— dmg 里只放一个裸 .app，
 # 用户会直接在挂载卷里双击运行，一推出磁盘就没了。
@@ -127,5 +139,6 @@ hdiutil detach "$MOUNT" -force >/dev/null 2>&1 || true
 hdiutil convert "$RW" -format UDZO -imagekey zlib-level=9 -ov -o "$OUT" >/dev/null
 
 echo "dmg: $OUT"
+echo "updater: $UPDATER_OUT"
 echo
-echo "注意：ad-hoc 签名，未做 Developer ID + 公证。用户首次打开会提示「无法验证开发者」，右键「打开」可绕过。"
+echo "注意：ad-hoc 签名，未做 Developer ID + 公证。用户首次打开会被 Gatekeeper 拦，点「仍要打开」或 xattr 放行；之后的应用内更新不再触发。"

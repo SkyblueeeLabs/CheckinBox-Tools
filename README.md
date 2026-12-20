@@ -269,6 +269,7 @@ macOS 版只做了 ad-hoc 签名，没有 Apple Developer ID 签名与公证，�
 
 - **安装版（NSIS）**：启动 1 分钟后自动检查更新，挂机期间按间隔（默认 6 小时）复查；设置 → 软件更新可关闭自动检查、切换更新源（自动 / 国内 Gitee 镜像 / GitHub）或手动检查，侧栏左下角版本号旁也有「检查更新」快捷按钮。更新弹窗显示版本、更新内容和下载进度，安装后重启生效。
 - **便携版 / MSI 版**：不自动安装，会提示下载新版；账号和配置不会丢。
+- **macOS 版**：从 v0.3.6 起支持应用内自动更新——首次安装仍需按上方「macOS 首次打开」放行一次，之后的版本在应用内下载、替换并重启，不再触发 Gatekeeper。
 - **从 v0.2.4 及更早版本升级**：这些版本没有多源能力，国内无代理时收不到新版本，需要从 [Gitee 镜像](https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases) 手动下载一次 **v0.2.5 或更新版本**；装上 v0.2.5 及之后版本即可自动更新。
 - **维护者发版**：先更新 `CHANGELOG.md` 对应版本段落，`node scripts/sync-version.mjs` 同步版本号，再打 `v<version>` tag。Release workflow 会生成 `latest.json`，并自动把 master 与 tag 强制同步到 Gitee（镜像仓库是单向的）、创建 Release、更新 `update` 分支的 `latest-cn.json`；镜像同步成功后才公开 GitHub Release。
 - **Gitee 镜像**：每次 push 到 master 会由 `Gitee Mirror` workflow 单向强制同步到 Gitee（README、官网、公告都会跟着更新）；Gitee 只读，Issue / PR 请走 GitHub。

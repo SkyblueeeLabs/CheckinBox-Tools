@@ -48,12 +48,19 @@ jobs:
       # 脚本里同时关掉 createUpdaterArtifacts —— mac 不做应用内更新，不需要 .app.tar.gz。
       - name: Build dmg
         run: npm run dmg:mac
+        env:
+          # 给应用内更新包（.app.tar.gz）签名，与 Windows 共用同一把 updater 私钥
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
 
       - name: Upload dmg artifact
         uses: actions/upload-artifact@v4
         with:
           name: macos-dmg
-          path: src-tauri/target/release/bundle/dmg/*.dmg
+          path: |
+            src-tauri/target/release/bundle/dmg/*.dmg
+            src-tauri/target/release/bundle/dmg/*.app.tar.gz
+            src-tauri/target/release/bundle/dmg/*.app.tar.gz.sig
           if-no-files-found: error
 
   release:
@@ -133,7 +140,7 @@ jobs:
             - 首次打开会被 Gatekeeper 拦（未做开发者签名与公证）：
               macOS 15+ 到「系统设置 → 隐私与安全性」点「仍要打开」；
               或执行 `xattr -dr com.apple.quarantine /Applications/CheckinBox.app`
-            - macOS 版不支持应用内更新，升级请下载新版 dmg 覆盖安装；Intel Mac 暂未提供
+            - 从本版起支持应用内更新：之后升级在应用内一键完成，无需重新下载 dmg；Intel Mac 暂未提供
 
             安装包未做代码签名，首次运行可能提示「未知发布者」：点「更多信息 → 仍要运行」即可。
           releaseDraft: true
@@ -152,12 +159,16 @@ jobs:
           DMG_PATH="$(ls macos-dmg/*.dmg | head -n 1)"
           DMG="$(basename "$DMG_PATH")"
           cp "$DMG_PATH" "$DMG"
+          MAC_TAR_PATH="$(ls macos-dmg/*.app.tar.gz | head -n 1)"
+          MAC_TAR="$(basename "$MAC_TAR_PATH")"
+          cp "$MAC_TAR_PATH" "$MAC_TAR"
+          cp "${MAC_TAR_PATH}.sig" "${MAC_TAR}.sig"
           {
-            sha256sum "$PORTABLE" "$DMG"
+            sha256sum "$PORTABLE" "$DMG" "$MAC_TAR" "${MAC_TAR}.sig"
             (cd src-tauri/target/release/bundle/nsis && sha256sum *.exe)
             (cd src-tauri/target/release/bundle/msi && sha256sum *.msi)
           } > SHA256SUMS.txt
-          gh release upload "$TAG" "$PORTABLE" "$DMG" SHA256SUMS.txt --clobber
+          gh release upload "$TAG" "$PORTABLE" "$DMG" "$MAC_TAR" "${MAC_TAR}.sig" SHA256SUMS.txt --clobber
 
       - name: Build and upload updater manifest
         shell: bash
@@ -168,11 +179,13 @@ jobs:
         run: |
           set -euo pipefail
           MAC_DMG="$(basename "$(ls macos-dmg/*.dmg | head -n 1)")"
+          MAC_TAR="$(basename "$(ls macos-dmg/*.app.tar.gz | head -n 1)")"
           node scripts/build-update-manifest.mjs \
             --version "${VERSION}" \
             --repo "${GITHUB_REPOSITORY}" \
             --assets-dir "src-tauri/target/release/bundle/nsis" \
             --mac-dmg "${MAC_DMG}" \
+            --mac-tar "macos-dmg/${MAC_TAR}" \
             --notes-file "latest-notes.md" \
             --published-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             --output "latest.json"
@@ -191,6 +204,8 @@ jobs:
           cp src-tauri/target/release/bundle/msi/*.msi gitee-assets/ 2>/dev/null || true
           cp "CheckinBox_${TAG#v}_portable.exe" gitee-assets/
           cp macos-dmg/*.dmg gitee-assets/
+          cp macos-dmg/*.app.tar.gz gitee-assets/
+          cp macos-dmg/*.app.tar.gz.sig gitee-assets/
           cp SHA256SUMS.txt gitee-assets/
 
       # 国内镜像：Gitee Release 附件 + update 分支的 latest-cn.json。
@@ -220,12 +235,14 @@ jobs:
           git push --force gitee "refs/tags/${TAG}"
 
           MAC_DMG="$(basename "$(ls gitee-assets/*.dmg | head -n 1)")"
+          MAC_TAR="$(basename "$(ls gitee-assets/*.app.tar.gz | head -n 1)")"
           node scripts/build-update-manifest.mjs \
             --version "${VERSION}" \
             --repo "${GITHUB_REPOSITORY}" \
             --assets-dir "gitee-assets" \
             --asset-base-url "https://gitee.com/${OWNER}/${REPO}/releases/download/${TAG}" \
             --mac-dmg "${MAC_DMG}" \
+            --mac-tar "gitee-assets/${MAC_TAR}" \
             --notes-file "latest-notes.md" \
             --published-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             --output "latest-cn.json"
