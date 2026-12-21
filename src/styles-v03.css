@@ -962,9 +962,10 @@ body {
 }
 
 .dash-stat-sub {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
 }
 
 /* 7 天内到期：升级为轻量胶囊条，压缩纵向高度 */

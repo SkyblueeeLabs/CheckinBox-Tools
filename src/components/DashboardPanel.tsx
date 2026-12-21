@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { accountDisplayName, accountPrimaryName, agentVisibilityOf, type AgentGroup, type AgentVisibility, type Overview } from "../lib/types";
+import { checkinProgress, claimModeOf, groupCheckinStats } from "../lib/groups";
 import { fmtCompact, fmtPoints, fmtQuotaAmount, quotaUnit } from "../lib/api";
 import { EXPIRY_WINDOW_DAYS, expiringAccounts } from "../lib/expiry";
 import { agentIcon, iconNeedsPad } from "../lib/agentIcons";
@@ -31,9 +32,6 @@ export default function DashboardPanel({ overview, groups, onOpenAgent, announce
   // 全局指标保持全量口径（与顶栏「今日已签 N/M」一致）；
   // 首页隐藏只影响下面的到期列表和 agent 卡片，不改汇总数字。
   const homeVisible = (id: string) => agentVisibilityOf(visibility, id).home;
-  /** 每日福利获取方式；缺省按 supportsClaim 兜底（老数据 / 测试桩） */
-  const claimModeOf = (g: AgentGroup) =>
-    g.provider.claimMode ?? (g.provider.supportsClaim ? "auto" : "manual");
   // 首页按三区分组展示，和侧栏一致；默认所有平台都上首页（可在「管理平台显示」里关）
   const visibleGroups = groups.filter((g) => homeVisible(g.provider.id));
   const autoGroups = visibleGroups.filter((g) => claimModeOf(g) === "auto");
@@ -59,12 +57,17 @@ export default function DashboardPanel({ overview, groups, onOpenAgent, announce
       items: noneGroups,
     },
   ];
-  /** 有每日福利的账号数：今日已签的分母不算「仅查看额度」的平台 */
-  const dailyAccountCount = visibleGroups
-    .filter((g) => claimModeOf(g) !== "none")
-    .reduce((s, g) => s + g.accounts.length, 0);
-  const autoClaimableCount = autoGroups.reduce((s, g) => s + g.claimableCount, 0);
-  const manualClaimableCount = manualGroups.reduce((s, g) => s + g.claimableCount, 0);
+  // 今日已签：只统计应签账号（排除无每日福利 / 明确不可签 / 关闭自动签到的账号）
+  const progress = checkinProgress(groups);
+  const dailyAccountCount = progress.total;
+  const claimedCount = progress.claimed;
+  const autoClaimableCount = autoGroups
+    .filter((g) => g.schedule.enabled)
+    .reduce((s, g) => s + groupCheckinStats(g).claimable, 0);
+  const manualClaimableCount = manualGroups.reduce(
+    (s, g) => s + groupCheckinStats(g).claimable,
+    0
+  );
   const pointsGroups = groups.filter((g) => quotaUnit(g.provider.id) !== "Token");
   const tokenGroups = groups.filter((g) => quotaUnit(g.provider.id) === "Token");
   const pointsRemaining = pointsGroups.reduce((s, g) => s + g.totalRemaining, 0);
@@ -77,7 +80,6 @@ export default function DashboardPanel({ overview, groups, onOpenAgent, announce
     .map((g) => g.provider.name)
     .join("/") || "Token 平台";
   const accountCount = overview.accounts.length;
-  const claimedCount = groups.reduce((s, g) => s + g.claimedToday, 0);
   const expiring = expiringAccounts(overview.accounts).filter((x) =>
     homeVisible(x.view.account.provider)
   );
@@ -87,16 +89,27 @@ export default function DashboardPanel({ overview, groups, onOpenAgent, announce
   const expiringUnitText = expiringUnits.length === 1 ? expiringUnits[0] : expiringUnits.join("+");
 
   const claimSub = (() => {
-    if (autoClaimableCount > 0 && manualClaimableCount > 0) {
-      return `${autoClaimableCount} 个可签 · ${manualClaimableCount} 个待手领`;
-    }
-    if (autoClaimableCount > 0) return `${autoClaimableCount} 个待签`;
-    if (manualClaimableCount > 0) return `${manualClaimableCount} 个待手领`;
-    return "全部处理完毕";
+    const base = (() => {
+      if (dailyAccountCount === 0) return "暂无可签账号";
+      if (autoClaimableCount > 0 && manualClaimableCount > 0) {
+        return `${autoClaimableCount} 个可签 · ${manualClaimableCount} 个待手领`;
+      }
+      if (autoClaimableCount > 0) return `${autoClaimableCount} 个待签`;
+      if (manualClaimableCount > 0) return `${manualClaimableCount} 个待手领`;
+      return "全部处理完毕";
+    })();
+    return progress.excluded > 0 ? `${base} · ${progress.excluded} 个未计入` : base;
   })();
 
-  const claimedPct =
-    dailyAccountCount > 0 ? Math.min(100, Math.round((claimedCount / dailyAccountCount) * 100)) : 100;
+  const excludedDetail = [
+    progress.excludedNoDaily > 0 ? `无每日福利 ${progress.excludedNoDaily}` : "",
+    progress.excludedNotAvailable > 0 ? `今日不可签 ${progress.excludedNotAvailable}` : "",
+    progress.excludedAutoOff > 0 ? `已关自动签到 ${progress.excludedAutoOff}` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  const claimedPct = progress.pct;
   const remainingPct =
     pointsGranted > 0 ? Math.min(100, Math.max(0, Math.round((pointsRemaining / pointsGranted) * 100))) : 0;
 
@@ -138,7 +151,7 @@ export default function DashboardPanel({ overview, groups, onOpenAgent, announce
     {
       label: "今日已签",
       value: `${claimedCount} / ${dailyAccountCount}`,
-      full: undefined,
+      full: excludedDetail ? `已排除 ${progress.excluded} 个账号：${excludedDetail}` : undefined,
       sub: claimSub,
       tone: (autoClaimableCount > 0 || manualClaimableCount > 0 ? "warn" : undefined) as "warn" | undefined,
       gauge: {
@@ -187,7 +200,11 @@ export default function DashboardPanel({ overview, groups, onOpenAgent, announce
               <div className="dash-stat-copy">
                 <span className="dash-stat-label">{s.label}</span>
                 <span className="dash-stat-value" title={s.full}>{s.value}</span>
-                {s.sub && <span className={`dash-stat-sub ${s.tone ?? ""}`}>{s.sub}</span>}
+                {s.sub && (
+                  <span className={`dash-stat-sub ${s.tone ?? ""}`} title={s.full}>
+                    {s.sub}
+                  </span>
+                )}
               </div>
             </div>
           ))}
@@ -256,21 +273,26 @@ export default function DashboardPanel({ overview, groups, onOpenAgent, announce
             <div className="dash-section-grid">
         {section.items.map((g) => {
           const icon = agentIcon(g.provider.id);
-          const allClaimed = g.accounts.length > 0 && g.claimedToday === g.accounts.length;
+          const mode = claimModeOf(g);
+          const autoOff = mode === "auto" && !g.schedule.enabled;
+          const gStats = groupCheckinStats(g);
+          const allClaimed = gStats.total > 0 && gStats.claimed === gStats.total;
           // 不代领的平台（ZCode）说「领取」，其它说「签」
           const verb = g.provider.supportsClaim ? "签" : "领取";
           const stateText = (() => {
             if (g.accounts.length === 0) return "暂无账号";
-            if (claimModeOf(g) === "none") return "仅查看额度";
-            if (g.claimableCount > 0) return `${g.claimableCount} 个待${verb}`;
+            if (mode === "none") return "仅查看额度";
+            if (autoOff) return "自动签到已关闭";
+            if (gStats.total === 0) return "今日不可签";
+            if (gStats.claimable > 0) return `${gStats.claimable} 个待${verb}`;
             if (allClaimed) return `今日全部已${verb}`;
-            if (g.claimedToday > 0) return `已${verb} ${g.claimedToday}/${g.accounts.length}`;
+            if (gStats.claimed > 0) return `已${verb} ${gStats.claimed}/${gStats.total}`;
             return "今日未处理";
           })();
           const stateTone = (() => {
             if (g.accounts.length === 0) return "dim";
-            if (claimModeOf(g) === "none") return "dim";
-            if (g.claimableCount > 0) return "warn";
+            if (mode === "none" || autoOff || gStats.total === 0) return "dim";
+            if (gStats.claimable > 0) return "warn";
             if (allClaimed) return "ok";
             return "dim";
           })();

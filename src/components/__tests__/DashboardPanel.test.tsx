@@ -235,6 +235,78 @@ describe("DashboardPanel（7 天内到期）", () => {
     expect(screen.getByText("不含 Token 额度")).toBeInTheDocument();
   });
 
+  it("今日已签只统计应签账号：排除无每日福利、不可签与关闭自动签到的账号", () => {
+    const view = (
+      provider: string,
+      id: string,
+      state: "claimable" | "claimed" | "notAvailable",
+      supportsClaim = true
+    ): AccountView => ({
+      ...account(id, 5, 10),
+      account: { id, provider, label: id, createdAt: 0, origin: "" },
+      providerName: provider,
+      supportsClaim,
+      status: { state, points: 0, streakDays: 0, message: "", bonusPoints: 0 },
+    });
+    const ov: Overview = {
+      ...overview,
+      providers: [
+        { ...overview.providers[0], id: "workbuddy", name: "WorkBuddy", supportsClaim: true },
+        { ...overview.providers[0], id: "qoder", name: "Qoder CN", supportsClaim: true },
+        {
+          ...overview.providers[0],
+          id: "zcode",
+          name: "ZCode",
+          supportsClaim: false,
+          claimMode: "manual",
+        },
+        {
+          ...overview.providers[0],
+          id: "miaoshou",
+          name: "妙手",
+          supportsClaim: false,
+          claimMode: "none",
+        },
+      ],
+      accounts: [
+        view("workbuddy", "w1", "claimed"),
+        view("workbuddy", "w2", "claimable"),
+        view("qoder", "q1", "claimed"),
+        view("zcode", "z1", "notAvailable", false),
+        view("miaoshou", "m1", "claimed", false),
+      ],
+      agents: {
+        qoder: {
+          enabled: false,
+          startMinute: 360,
+          endMinute: 480,
+          accountCount: 1,
+          todayClaimed: 1,
+          todayClaimable: 0,
+          refreshIntervalMinutes: 10,
+          switchable: false,
+          chatSyncEnabled: true,
+          chatSyncSupported: false,
+        },
+      },
+    };
+    render(
+      <DashboardPanel
+        overview={ov}
+        groups={buildGroups(ov)}
+        visibility={{}}
+        onOpenAgent={vi.fn()}
+      />
+    );
+    const values = [...document.querySelectorAll(".dash-stat-value")];
+    expect(values[3].textContent).toBe("1 / 2");
+    expect(values[3].getAttribute("title")).toContain(
+      "无每日福利 1 · 今日不可签 1 · 已关自动签到 1"
+    );
+    expect(screen.getByText(/3 个未计入/)).toBeInTheDocument();
+    expect(screen.getByText("自动签到已关闭")).toBeInTheDocument();
+  });
+
   it("首页网页福利卡片复用 agent 卡片样式，点击走系统浏览器", () => {
     const openExternal = vi.spyOn(api, "openExternal").mockResolvedValue(undefined);
     render(

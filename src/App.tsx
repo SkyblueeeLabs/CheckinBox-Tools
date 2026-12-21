@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, onAccountsChanged, onNoticesChanged, onSwitchProgress, onWindowRequested } from "./lib/api";
-import { buildGroups } from "./lib/groups";
+import { buildGroups, checkinProgress } from "./lib/groups";
 import type {
   AgentVisibility,
   AppConfig,
@@ -1255,6 +1255,7 @@ export default function App() {
   }
 
   const groups = buildGroups(overview);
+  const checkin = checkinProgress(groups);
   // 侧栏只列「侧栏显示」的平台；首页卡片在 DashboardPanel 内按 home 开关过滤。
   // current 仍用全量 groups：首页卡片点进被侧栏隐藏的平台页也允许。
   const sidebarGroups = groups.filter(
@@ -1396,7 +1397,7 @@ export default function App() {
           <div className="brand" data-tauri-drag-region>
             <span className="brand-name">{inHome ? "总览" : inSettings ? "设置" : "CheckinBox"}</span>
             <span className="brand-sub">
-              今日已签 <b>{overview.claimedCount}</b> / {overview.totalCount}
+              今日已签 <b>{checkin.claimed}</b> / {checkin.total}
               {overview.todayPoints > 0 && (
                 <>
                   {" · "}

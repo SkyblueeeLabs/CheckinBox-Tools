@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { agentVisibilityOf, type AgentGroup, type AgentVisibility, type Overview } from "../lib/types";
-import { buildGroups } from "../lib/groups";
+import { buildGroups, checkinProgress } from "../lib/groups";
 import { fmtPoints } from "../lib/api";
 import { agentIcon, iconNeedsPad } from "../lib/agentIcons";
 import { prefersReducedMotionNow, useTheme, type ResolvedTheme } from "../lib/theme";
@@ -312,9 +312,11 @@ export default function LaunchScreen({
     .filter((g) => g.provider.supportsClaim)
     .reduce((s, g) => s + g.claimableCount, 0);
   const claimableTotal = groups.reduce((s, g) => s + g.claimableCount, 0);
-  const claimedCount = overview?.claimedCount ?? 0;
-  const totalCount = overview?.totalCount ?? 0;
-  const pct = totalCount > 0 ? Math.round((claimedCount / totalCount) * 100) : loading ? 0 : 100;
+  // 与首页 / 顶栏同一口径：只统计应签账号
+  const progress = checkinProgress(groups);
+  const claimedCount = progress.claimed;
+  const totalCount = progress.total;
+  const pct = totalCount > 0 ? progress.pct : loading ? 0 : 100;
   const gaugeOffset = Math.round(120 - (120 * pct) / 100);
 
   const launchRef = useRef<HTMLDivElement>(null);
@@ -420,13 +422,15 @@ export default function LaunchScreen({
     ? "正在数蛋…"
     : loadError
       ? "孵化舱信号不好，先重试或直接进入。"
-      : totalCount === 0
+      : (overview?.accounts.length ?? 0) === 0
         ? "巢里还没蛋，先去各平台导入账号。"
-        : claimableTotal === 0 && claimedCount > 0
-          ? "领完了！今日孵化舱满员运转。"
-          : claimedCount === 0
-            ? `一枚都没领，${claimableTotal} 枚蛋在等你下手。`
-            : `还有 ${claimableTotal} 枚蛋没领，已入袋 ${claimedCount} 枚。`;
+        : totalCount === 0
+          ? "今天没有需要签到的蛋。"
+          : claimableTotal === 0 && claimedCount > 0
+            ? "领完了！今日孵化舱满员运转。"
+            : claimedCount === 0
+              ? `一枚都没领，${claimableTotal} 枚蛋在等你下手。`
+              : `还有 ${claimableTotal} 枚蛋没领，已入袋 ${claimedCount} 枚。`;
 
   // 每排最多 6 枚蛋；超过 6 枚自动拆成双排紧凑蛋托（零叠压遮挡）
   const trayRows = useMemo(() => {
