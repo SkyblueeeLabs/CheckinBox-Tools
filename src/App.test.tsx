@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { TOUR_SEEN_KEY } from "./components/FeatureTour";
+import { CHANGELOG_ENTRIES } from "./lib/changelog";
 import bundledAnnouncement from "../site/announcement.json";
 import { defaultAgentVisibility, type AppConfig, type Notice, type Overview } from "./lib/types";
 
@@ -150,7 +151,7 @@ describe("桌面窗口", () => {
     fireEvent.click(await screen.findByRole("button", { name: /进入 CheckinBox/ }));
     fireEvent.click(await screen.findByRole("button", { name: "查看更新日志" }));
     const dialog = await screen.findByRole("dialog", { name: "更新日志" });
-    expect(within(dialog).getByText("v0.3.5")).toBeInTheDocument();
+    expect(within(dialog).getByText(`v${CHANGELOG_ENTRIES[0].version}`)).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "关闭" }));
     expect(screen.queryByRole("dialog", { name: "更新日志" })).not.toBeInTheDocument();
   });

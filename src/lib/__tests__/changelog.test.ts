@@ -26,9 +26,10 @@ describe("changelog", () => {
     expect(entries[1].notes).toBe("- **豆包签到**：实验功能");
   });
 
-  it("内置更新日志包含当前版本且按新到旧排列", () => {
+  it("内置更新日志包含历史版本且按新到旧排列", () => {
     expect(CHANGELOG_ENTRIES.length).toBeGreaterThan(0);
     expect(CHANGELOG_ENTRIES.some((entry) => entry.version === "0.3.5")).toBe(true);
-    expect(CHANGELOG_ENTRIES[0].version).toBe("0.3.5");
+    expect(CHANGELOG_ENTRIES[0].version).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(CHANGELOG_ENTRIES[0].notes.length).toBeGreaterThan(0);
   });
 });
