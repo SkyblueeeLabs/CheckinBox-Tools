@@ -100,9 +100,9 @@
     <main id="main">
       <aside class="release-banner" aria-label="版本公告">
         <div class="wrap release-banner-inner">
-          <strong>v0.3.5 已发布 · 账号备注与轻量模式上线</strong>
-          <p>账号备注支持昵称 / 备注主显示切换与实时预览；新增轻量模式（迷你状态窗 / 完全静默后台），关闭界面后释放 WebView 内存，后台签到继续；修复 macOS 迷你状态窗底部按钮被裁切。感谢 @Qc-qingci 贡献初版备注功能、@jeremy-jm 提出轻量模式建议。</p>
-          <a href="https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases/tag/v0.3.5">
+          <strong>v0.3.6 已发布 · macOS 应用内更新与网页福利上线</strong>
+          <p>macOS 支持应用内自动更新；新增网页福利入口、首次启动功能引导与更新日志；今日已签只统计应签账号，不再把不可签和关闭自动签到的账号算进去。</p>
+          <a href="https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases/tag/v0.3.6">
             查看更新说明 <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg>
           </a>
         </div>
@@ -120,21 +120,21 @@
             </p>
             <!-- 下载直链按版本钉死，发版时记得随 tag 更新（搜 releases/download/v<版本>） -->
             <div class="cta-row">
-              <a class="btn btn-primary" href="https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases/download/v0.3.5/CheckinBox_0.3.5_x64-setup.exe" title="Windows 10/11 安装包 · Gitee 直链，国内免代理">
+              <a class="btn btn-primary" href="https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases/download/v0.3.6/CheckinBox_0.3.6_x64-setup.exe" title="Windows 10/11 安装包 · Gitee 直链，国内免代理">
                 <svg class="icon" aria-hidden="true"><use href="#i-windows" /></svg>
                 Windows · Gitee
               </a>
-              <a class="btn btn-primary" href="https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases/download/v0.3.5/CheckinBox_0.3.5_arm64.dmg" title="macOS（Apple Silicon / M 系列）dmg · Gitee 直链，国内免代理">
+              <a class="btn btn-primary" href="https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases/download/v0.3.6/CheckinBox_0.3.6_arm64.dmg" title="macOS（Apple Silicon / M 系列）dmg · Gitee 直链，国内免代理">
                 <svg class="icon" aria-hidden="true"><use href="#i-download" /></svg>
                 macOS · Gitee
               </a>
             </div>
             <div class="cta-row">
-              <a class="btn btn-outline" href="https://github.com/SkyblueeeLabs/CheckinBox-Tools/releases/download/v0.3.5/CheckinBox_0.3.5_x64-setup.exe" title="Windows 10/11 安装包 · GitHub 直链，需代理">
+              <a class="btn btn-outline" href="https://github.com/SkyblueeeLabs/CheckinBox-Tools/releases/download/v0.3.6/CheckinBox_0.3.6_x64-setup.exe" title="Windows 10/11 安装包 · GitHub 直链，需代理">
                 <svg class="icon" aria-hidden="true"><use href="#i-windows" /></svg>
                 Windows · GitHub
               </a>
-              <a class="btn btn-outline" href="https://github.com/SkyblueeeLabs/CheckinBox-Tools/releases/download/v0.3.5/CheckinBox_0.3.5_arm64.dmg" title="macOS（Apple Silicon / M 系列）dmg · GitHub 直链，需代理">
+              <a class="btn btn-outline" href="https://github.com/SkyblueeeLabs/CheckinBox-Tools/releases/download/v0.3.6/CheckinBox_0.3.6_arm64.dmg" title="macOS（Apple Silicon / M 系列）dmg · GitHub 直链，需代理">
                 <svg class="icon" aria-hidden="true"><use href="#i-download" /></svg>
                 macOS · GitHub
               </a>
@@ -187,7 +187,7 @@
             <article class="card">
               <span class="card-icon"><svg class="icon" aria-hidden="true"><use href="#i-shield" /></svg></span>
               <h3>账号自己续期</h3>
-              <p>没登在客户端上的账号，token 快过期时会自己刷新（华为码道连客户端都不用常开）。凭据用 Windows DPAPI 加密，只留在这台机器。</p>
+              <p>没登在客户端上的账号，token 快过期时会自己刷新（华为码道连客户端都不用常开）。凭据用 Windows DPAPI / macOS 钥匙串加密，只留在这台机器。</p>
             </article>
             <article class="card">
               <span class="card-icon"><svg class="icon" aria-hidden="true"><use href="#i-sync" /></svg></span>
@@ -207,7 +207,7 @@
             <article class="card">
               <span class="card-icon"><svg class="icon" aria-hidden="true"><use href="#i-download" /></svg></span>
               <h3>导入就能用</h3>
-              <p>直接读本机客户端已经登录好的状态，不用重新登；需要时也能走浏览器授权。凭据 DPAPI 加密后只存在本机。</p>
+              <p>直接读本机客户端已经登录好的状态，不用重新登；需要时也能走浏览器授权。凭据经 Windows DPAPI / macOS 钥匙串加密后只存在本机。</p>
             </article>
           </div>
         </div>
@@ -336,27 +336,27 @@
             <h2>把今天的蛋领了</h2>
             <p class="section-sub">Windows 10/11 与 macOS（M 系列）同版本发布，功能一致。每个平台各有 Gitee（国内免代理）与 GitHub（需代理）两条直链，内容完全一致。</p>
             <div class="cta-row">
-              <a class="btn btn-primary" href="https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases/download/v0.3.5/CheckinBox_0.3.5_x64-setup.exe" title="Windows 10/11 安装包">
+              <a class="btn btn-primary" href="https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases/download/v0.3.6/CheckinBox_0.3.6_x64-setup.exe" title="Windows 10/11 安装包">
                 <svg class="icon" aria-hidden="true"><use href="#i-windows" /></svg>
                 Windows · Gitee
               </a>
-              <a class="btn btn-primary" href="https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases/download/v0.3.5/CheckinBox_0.3.5_arm64.dmg" title="macOS（Apple Silicon）dmg">
+              <a class="btn btn-primary" href="https://gitee.com/skyblueee_1024/CheckinBox-Tools/releases/download/v0.3.6/CheckinBox_0.3.6_arm64.dmg" title="macOS（Apple Silicon）dmg">
                 <svg class="icon" aria-hidden="true"><use href="#i-download" /></svg>
                 macOS · Gitee
               </a>
             </div>
             <div class="cta-row">
-              <a class="btn btn-outline" href="https://github.com/SkyblueeeLabs/CheckinBox-Tools/releases/download/v0.3.5/CheckinBox_0.3.5_x64-setup.exe" title="Windows 10/11 安装包 · GitHub 直链">
+              <a class="btn btn-outline" href="https://github.com/SkyblueeeLabs/CheckinBox-Tools/releases/download/v0.3.6/CheckinBox_0.3.6_x64-setup.exe" title="Windows 10/11 安装包 · GitHub 直链">
                 <svg class="icon" aria-hidden="true"><use href="#i-windows" /></svg>
                 Windows · GitHub
               </a>
-              <a class="btn btn-outline" href="https://github.com/SkyblueeeLabs/CheckinBox-Tools/releases/download/v0.3.5/CheckinBox_0.3.5_arm64.dmg" title="macOS（Apple Silicon）dmg · GitHub 直链">
+              <a class="btn btn-outline" href="https://github.com/SkyblueeeLabs/CheckinBox-Tools/releases/download/v0.3.6/CheckinBox_0.3.6_arm64.dmg" title="macOS（Apple Silicon）dmg · GitHub 直链">
                 <svg class="icon" aria-hidden="true"><use href="#i-download" /></svg>
                 macOS · GitHub
               </a>
             </div>
                         <p class="fineprint">两个仓库由 CI 单向同步，版本号、签名和 SHA256 校验值一致；Gitee 只做镜像，更新说明以 GitHub 为准。其他渠道与全部产物见 <a href="https://github.com/SkyblueeeLabs/CheckinBox-Tools/releases/latest" target="_blank" rel="noreferrer">GitHub Releases</a>。</p>
-            <p class="fineprint">Windows：安装包未做代码签名，首次运行可能提示「未知发布者」，点「更多信息 → 仍要运行」。macOS：未做开发者签名与公证，首次打开会提示「无法验证」——macOS 15+ 到「系统设置 → 隐私与安全性」点「仍要打开」，或终端执行 xattr -dr com.apple.quarantine /Applications/CheckinBox.app；不支持应用内自动更新，新版本会在应用内提示手动下载 dmg。</p>
+            <p class="fineprint">Windows：安装包未做代码签名，首次运行可能提示「未知发布者」，点「更多信息 → 仍要运行」。macOS：未做开发者签名与公证，首次打开会提示「无法验证」——macOS 15+ 到「系统设置 → 隐私与安全性」点「仍要打开」，或终端执行 xattr -dr com.apple.quarantine /Applications/CheckinBox.app；从 v0.3.6 起支持应用内自动更新，首次安装放行后无需再手动下载 dmg。</p>
           </div>
 
           <div class="package-list">
@@ -379,7 +379,7 @@
             <article class="package recommended">
               <span class="tag">macOS</span>
               <h3>dmg 安装镜像（M 系列）</h3>
-              <p>拖进「应用程序」即完成安装；首次打开若提示无法验证，到「系统设置 → 隐私与安全性 → 仍要打开」，或终端执行 xattr -dr com.apple.quarantine /Applications/CheckinBox.app。不支持应用内自动更新，新版本在应用内提示手动下载。</p>
+              <p>拖进「应用程序」即完成安装；首次打开若提示无法验证，到「系统设置 → 隐私与安全性 → 仍要打开」，或终端执行 xattr -dr com.apple.quarantine /Applications/CheckinBox.app。从 v0.3.6 起支持应用内自动更新，之后的版本在应用内下载安装。</p>
               <code>CheckinBox_&lt;版本&gt;_arm64.dmg</code>
             </article>
           </div>
@@ -433,7 +433,7 @@
           </details>
           <details>
             <summary>我的账号和 token 存在哪里？</summary>
-            <p>都在本机 <code>%APPDATA%\CheckinBox\</code>。token 用 Windows DPAPI 加密，绑定当前用户；日志和界面里看不到明文。</p>
+            <p>都在本机 <code>%APPDATA%\CheckinBox\</code>（macOS 在 <code>~/Library/Application Support/CheckinBox/</code>）。token 用 Windows DPAPI / macOS 钥匙串加密，绑定当前用户；日志和界面里看不到明文。</p>
           </details>
           <details>
             <summary>需要一直开着客户端吗？</summary>
@@ -445,7 +445,7 @@
           </details>
           <details>
             <summary>怎么更新到新版本？</summary>
-            <p>NSIS 安装版启动后会自动检查更新，设置里也能手动检查；弹窗会写明更新内容。便携版和 MSI 版不会自动安装，会提示下载新版。旧版 v0.1.0 没有更新模块，需要手动安装一次新版，之后才能自动更新。</p>
+            <p>NSIS 安装版与 macOS 版（v0.3.6 起）启动后会自动检查更新，设置里也能手动检查；弹窗会写明更新内容。便携版和 MSI 版不会自动安装，会提示下载新版。旧版 v0.1.0 没有更新模块，需要手动安装一次新版，之后才能自动更新。</p>
           </details>
           <details>
             <summary>软件没在签到时间窗内打开，会漏签吗？</summary>
