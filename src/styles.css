@@ -2582,6 +2582,230 @@ button:disabled {
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
   gap: 12px;
 }
+
+/* ---------- 网页福利（纯静态推广链接） ---------- */
+.side-webperks .side-mark.webperks-mark {
+  color: var(--blue);
+  background: color-mix(in srgb, var(--blue) 10%, var(--surface-2));
+  box-shadow: none;
+}
+.side-webperks.active .side-mark.webperks-mark {
+  color: #fff;
+  background: var(--blue);
+}
+.web-perks-panel-mark {
+  color: var(--blue);
+  background: color-mix(in srgb, var(--blue) 10%, var(--surface-2));
+  box-shadow: none;
+}
+.web-perks-intro {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+.web-perks-section-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.web-perks-section-hint {
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+.web-perks-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+}
+.web-perks-panel .web-perks-grid {
+  margin-top: 16px;
+}
+.web-perk-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  transition: border-color 0.12s, box-shadow 0.12s;
+}
+.web-perk-card:hover {
+  border-color: color-mix(in srgb, var(--perk-accent, var(--blue)) 45%, var(--line));
+  box-shadow: var(--shadow);
+}
+.web-perk-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.web-perk-mark {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--perk-accent, var(--blue));
+  background: color-mix(in srgb, var(--perk-accent, var(--blue)) 12%, var(--surface));
+  box-shadow: var(--shadow-sm);
+}
+.web-perk-title {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.web-perk-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.web-perk-title strong {
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.web-perk-owner {
+  font-size: 11px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.web-perk-tag {
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 650;
+  padding: 1px 6px;
+  border-radius: 999px;
+  color: var(--perk-accent, var(--blue));
+  background: color-mix(in srgb, var(--perk-accent, var(--blue)) 12%, transparent);
+}
+.web-perk-desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-2);
+}
+.web-perk-highlights {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--perk-accent, var(--blue)) 5%, var(--surface-2));
+}
+.web-perk-highlight {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+}
+.web-perk-highlight dt {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.web-perk-highlight dd {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--text-2);
+}
+.web-perk-models {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.web-perk-models-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-3);
+}
+.web-perk-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.web-perk-chip {
+  font-size: 10.5px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  color: var(--text-2);
+  background: var(--surface-3);
+  border: 1px solid var(--line);
+}
+.web-perk-link {
+  align-self: flex-start;
+  margin-top: auto;
+  text-decoration: none;
+}
+.web-perks-footnote {
+  margin: 8px 0 0;
+  font-size: 11px;
+  color: var(--text-4);
+}
+/* 首页网页福利：复用 agent 卡片结构，只对多行文案做排版微调 */
+.dash-agent .web-perk-mark {
+  color: var(--agent-accent, var(--blue));
+  background: color-mix(in srgb, var(--agent-accent, var(--blue)) 12%, var(--surface));
+}
+.web-perk-agent .dash-agent-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 14px;
+}
+.web-perk-agent .dash-agent-stat {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+}
+.web-perk-agent .dash-agent-stat b {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 1.45;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.web-perk-agent .dash-agent-welfare {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  overflow: visible;
+}
+.web-perk-footer-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+.web-perk-footer-row .welfare-amount {
+  flex: none;
+  font-size: 11px;
+  color: var(--text-3);
+}
+.web-perk-footer-row .welfare-note {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
 .dash-agent {
   background: var(--surface);
   border: 1px solid var(--line);

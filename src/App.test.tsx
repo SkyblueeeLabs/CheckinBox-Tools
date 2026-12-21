@@ -95,6 +95,25 @@ describe("桌面窗口", () => {
     }
   });
 
+  it("侧栏有独立网页福利入口，面板展示两张推广卡片并可跳转官网", async () => {
+    vi.mocked(invoke).mockImplementation(async (command) => {
+      if (command === "overview") return overview;
+      if (command === "get_config") return config;
+      return [];
+    });
+
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: /进入 CheckinBox/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /网页福利/ }));
+    expect(screen.getByRole("heading", { name: "网页福利" })).toBeInTheDocument();
+    expect(screen.getByText("蚂蚁 MaaS")).toBeInTheDocument();
+    expect(screen.getByText("AMD Token Factory")).toBeInTheDocument();
+    const links = screen.getAllByRole("link", { name: /前往官网/ });
+    expect(links).toHaveLength(2);
+    fireEvent.click(links[0]);
+    expect(invoke).toHaveBeenCalledWith("open_external", { url: "https://maas.antdigital.com/" });
+  });
+
   it("首页公告离线可见，关闭后重启仍隐藏，新公告可正常显示", async () => {
     vi.mocked(invoke).mockImplementation(async (command) => {
       if (command === "overview") return overview;
@@ -293,8 +312,8 @@ describe("桌面窗口", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: /进入 CheckinBox/ }));
     expect(await screen.findByRole("button", { name: "一键全部签到" })).toBeEnabled();
-    // 默认全显示：首页两张卡，侧栏两个平台也都在
-    expect(document.querySelectorAll(".dash-agent")).toHaveLength(2);
+    // 默认全显示：首页两张卡，侧栏两个平台也都在（网页福利也复用 dash-agent，这里只数平台卡）
+    expect(document.querySelectorAll(".dash-agent:not(.web-perk-agent)")).toHaveLength(2);
     expect(document.querySelector(".sidebar-list")?.textContent).toContain("Qoder CN");
     expect(document.querySelector(".sidebar-list")?.textContent).toContain("ZCode");
 
@@ -305,10 +324,12 @@ describe("桌面窗口", () => {
       expect(document.querySelector(".sidebar-list")?.textContent).not.toContain("Qoder CN")
     );
     // 关侧栏不影响首页卡片
-    expect(document.querySelectorAll(".dash-agent")).toHaveLength(2);
+    expect(document.querySelectorAll(".dash-agent:not(.web-perk-agent)")).toHaveLength(2);
 
     fireEvent.click(within(menu).getByRole("checkbox", { name: "ZCode 在首页显示" }));
-    await waitFor(() => expect(document.querySelectorAll(".dash-agent")).toHaveLength(1));
+    await waitFor(() =>
+      expect(document.querySelectorAll(".dash-agent:not(.web-perk-agent)")).toHaveLength(1)
+    );
     expect(invoke).toHaveBeenCalledWith("set_agent_visibility", {
       providerId: "qoder", sidebar: false, home: null, launch: null,
     });

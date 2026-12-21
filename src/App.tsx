@@ -15,7 +15,8 @@ import type {
   RemarkPrimary,
   SwitchProgressStage,
 } from "./lib/types";
-import Sidebar, { SETTINGS_ID } from "./components/Sidebar";
+import Sidebar, { SETTINGS_ID, WEB_PERKS_ID } from "./components/Sidebar";
+import WebPerksPanel from "./components/WebPerks";
 import AgentGroupPanel from "./components/AgentGroupPanel";
 import DashboardPanel from "./components/DashboardPanel";
 import HomeAnnouncement from "./components/HomeAnnouncement";
@@ -202,7 +203,7 @@ export default function App() {
         pushToast("warn", ov.storeWarning);
       }
       setSelected((prev) =>
-        prev === SETTINGS_ID || prev === HOME_ID || ov.providers.some((p) => p.id === prev)
+        prev === SETTINGS_ID || prev === HOME_ID || prev === WEB_PERKS_ID || ov.providers.some((p) => p.id === prev)
           ? prev
           : HOME_ID
       );
@@ -1210,7 +1211,7 @@ export default function App() {
         <div className="main">
           <header className="topbar">
             <div className="brand">
-              <span className="brand-name">{selected === SETTINGS_ID ? "设置" : selected === HOME_ID ? "总览" : "CheckinBox"}</span>
+              <span className="brand-name">{selected === SETTINGS_ID ? "设置" : selected === HOME_ID ? "总览" : selected === WEB_PERKS_ID ? "网页福利" : "CheckinBox"}</span>
             </div>
             {noticesButton}
           </header>
@@ -1261,6 +1262,7 @@ export default function App() {
   );
   const inSettings = selected === SETTINGS_ID;
   const inHome = selected === HOME_ID;
+  const inWebPerks = selected === WEB_PERKS_ID;
   const current = groups.find((g) => g.provider.id === selected);
   const autoClaimableCount = groups
     .filter((g) => g.provider.supportsClaim)
@@ -1555,6 +1557,7 @@ export default function App() {
             visibility={config.agentVisibility}
             onOpenAgent={(id) => setSelected(id)}
             announcement={<HomeAnnouncement onOpenDetails={openWebsite} />}
+            onOpenWebsite={openWebsite}
           />
         ) : inSettings ? (
           <SettingsPanel
@@ -1588,6 +1591,8 @@ export default function App() {
             onNotificationsEnabled={(enabled) => void changeNotifications(enabled)}
             onTestNotification={() => void testNotification()}
           />
+        ) : inWebPerks ? (
+          <WebPerksPanel onOpenWebsite={openWebsite} />
         ) : current ? (
           <AgentGroupPanel
             group={current}

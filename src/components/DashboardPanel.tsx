@@ -6,6 +6,7 @@ import { agentIcon, iconNeedsPad } from "../lib/agentIcons";
 import { welfareOf } from "../lib/welfare";
 import { officialSiteOf } from "../lib/officialSites";
 import { api } from "../lib/api";
+import { WebPerkHomeCards, WEB_PERKS_FOOTNOTE } from "./WebPerks";
 
 interface Props {
   overview: Overview;
@@ -15,6 +16,8 @@ interface Props {
   announcement?: ReactNode;
   /** 每个平台的显示开关；没列出的平台全部显示 */
   visibility: Record<string, AgentVisibility>;
+  /** 打开网页福利外链（交给 App 的系统浏览器逻辑） */
+  onOpenWebsite?: (url: string) => void;
 }
 
 /**
@@ -24,7 +27,7 @@ interface Props {
  * 下面是每个 agent 一张卡：官方图标、积分、账号数、今日签到状态，
  * 点击卡片跳到该平台的详情面板。
  */
-export default function DashboardPanel({ overview, groups, onOpenAgent, announcement, visibility }: Props) {
+export default function DashboardPanel({ overview, groups, onOpenAgent, announcement, visibility, onOpenWebsite }: Props) {
   // 全局指标保持全量口径（与顶栏「今日已签 N/M」一致）；
   // 首页隐藏只影响下面的到期列表和 agent 卡片，不改汇总数字。
   const homeVisible = (id: string) => agentVisibilityOf(visibility, id).home;
@@ -356,6 +359,15 @@ export default function DashboardPanel({ overview, groups, onOpenAgent, announce
             </div>
           </div>
         ))}
+
+        {/* ---------- 网页福利（纯推广链接，不计入账号与签到统计） ---------- */}
+        <div className="dash-section web-perks-section">
+          <h3 className="dash-section-title" title="免费 API 入口 · 点击跳转官网使用">网页福利</h3>
+          <div className="dash-section-grid">
+            <WebPerkHomeCards onOpenWebsite={onOpenWebsite} />
+          </div>
+          <p className="web-perks-footnote">{WEB_PERKS_FOOTNOTE}</p>
+        </div>
       </div>
     </section>
   );

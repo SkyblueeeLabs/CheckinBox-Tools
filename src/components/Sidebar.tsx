@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import { HOME_ID, type AgentGroup, type AgentVisibility, type ClaimMode, type ProviderView } from "../lib/types";
 import { fmtPoints, fmtQuotaAmount, quotaUnit } from "../lib/api";
 import { agentIcon, iconNeedsPad } from "../lib/agentIcons";
+import { WEB_PERKS } from "../lib/webPerks";
 import VisibilityMenu from "./VisibilityMenu";
 
 interface SidebarUpdateNotice {
@@ -37,6 +38,8 @@ interface Props {
 
 /** 设置页的虚拟 id（不是真实 provider）。 */
 export const SETTINGS_ID = "__settings__";
+/** 网页福利的虚拟 id（独立入口，不是真实 provider）。 */
+export const WEB_PERKS_ID = "__web_perks__";
 
 const CHECKINBOX_WEBSITES = [
   { label: "官网", url: "https://skyblueeelabs.github.io/CheckinBox-Tools/" },
@@ -402,6 +405,32 @@ export default function Sidebar({ groups, selected, onSelect, onOpenHome, onOpen
             </Fragment>
           );
         })}
+
+        <div
+          className="side-section"
+          role="presentation"
+          title="网页注册或领取的免费 API 福利，点击跳转官网自行使用"
+        >
+          网页福利
+        </div>
+        <button
+          type="button"
+          className={`side-item side-webperks ${selected === WEB_PERKS_ID ? "active" : ""}`}
+          onClick={() => onSelect(WEB_PERKS_ID)}
+          title="网页福利：免费 API 入口"
+        >
+          <span className="side-mark webperks-mark" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M3 12h18" />
+              <path d="M12 3c3 2.5 4.5 5.5 4.5 9s-1.5 6.5-4.5 9c-3-2.5-4.5-5.5-4.5-9S9 5.5 12 3z" />
+            </svg>
+          </span>
+          <span className="side-body">
+            <span className="side-name">网页福利</span>
+            <span className="side-sub">免费 API · {WEB_PERKS.length} 个入口</span>
+          </span>
+        </button>
       </nav>
 
       {/* 跟手的浮动卡：被拖条目的实时预览（键盘可达性：仅指针拖拽时渲染） */}

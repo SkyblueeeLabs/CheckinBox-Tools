@@ -129,7 +129,7 @@ describe("DashboardPanel（7 天内到期）", () => {
       />
     );
     const titles = [...document.querySelectorAll(".dash-section-title")].map((n) => n.textContent);
-    expect(titles).toEqual(["自动签到", "需手动领取", "仅查看额度"]);
+    expect(titles).toEqual(["自动签到", "需手动领取", "仅查看额度", "网页福利"]);
     // 无每日福利的平台也上首页，状态如实写「仅查看额度」
     expect(screen.getAllByText("仅查看额度").length).toBeGreaterThan(0);
   });
@@ -187,7 +187,7 @@ describe("DashboardPanel（7 天内到期）", () => {
         onOpenAgent={vi.fn()}
       />
     );
-    expect(document.querySelector(".dash-agent")).toBeNull();
+    expect(document.querySelector(".dash-agent:not(.web-perk-agent)")).toBeNull();
     expect(screen.queryByText("7 天内到期")).not.toBeInTheDocument();
     expect(screen.getByText(/所有平台已在首页隐藏/)).toBeInTheDocument();
     // 汇总仍含被隐藏平台（500+100=600），与顶栏口径一致
@@ -233,5 +233,33 @@ describe("DashboardPanel（7 天内到期）", () => {
     expect(document.querySelectorAll(".dash-stat-value")[0].textContent).toBe("600");
     expect(screen.getByText("另 ZCode 3亿 Token")).toBeInTheDocument();
     expect(screen.getByText("不含 Token 额度")).toBeInTheDocument();
+  });
+
+  it("首页网页福利卡片复用 agent 卡片样式，点击走系统浏览器", () => {
+    const openExternal = vi.spyOn(api, "openExternal").mockResolvedValue(undefined);
+    render(
+      <DashboardPanel
+        overview={overview}
+        groups={buildGroups(overview)}
+        visibility={{}}
+        onOpenAgent={vi.fn()}
+      />
+    );
+    expect(screen.getByText("网页福利")).toBeInTheDocument();
+    expect(screen.getByText("蚂蚁 MaaS")).toBeInTheDocument();
+    expect(screen.getByText("AMD Token Factory")).toBeInTheDocument();
+    expect(screen.getByText("蚂蚁数科（蚂蚁集团旗下）")).toBeInTheDocument();
+    expect(screen.getByText("新用户注册送 1,000 Credits")).toBeInTheDocument();
+    // 与 agent 卡片同一套结构：dash-agent-wrap + dash-agent + 官网角标
+    expect(document.querySelectorAll(".web-perks-section .dash-agent-wrap")).toHaveLength(2);
+    expect(document.querySelectorAll(".web-perks-section .dash-agent")).toHaveLength(2);
+    const links = [
+      ...document.querySelectorAll<HTMLAnchorElement>(".web-perks-section .dash-agent-site"),
+    ];
+    expect(links).toHaveLength(2);
+    expect(links[0].getAttribute("href")).toBe("https://maas.antdigital.com/");
+    links[0].click();
+    expect(openExternal).toHaveBeenCalledWith("https://maas.antdigital.com/");
+    openExternal.mockRestore();
   });
 });
