@@ -51,6 +51,7 @@ VOLNAME="CheckinBox ${VER}"
 # 解压后首层目录是 CheckinBox.app（Tauri updater 会跳过首层再写进新包根目录）。
 # 有签名私钥（CI）就顺手出 .sig；本地没配私钥时跳过，不阻塞 dmg 出包。
 UPDATER_OUT="src-tauri/target/release/bundle/dmg/CheckinBox_${VER}_${ARCH}.app.tar.gz"
+mkdir -p "$(dirname "$UPDATER_OUT")"
 rm -f "$UPDATER_OUT" "$UPDATER_OUT.sig"
 COPYFILE_DISABLE=1 tar -czf "$UPDATER_OUT" -C "$(dirname "$APP")" "$(basename "$APP")"
 if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ] || [ -n "${TAURI_SIGNING_PRIVATE_KEY_PATH:-}" ]; then

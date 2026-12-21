@@ -45,7 +45,7 @@ jobs:
 
       # 出 .app 后用 hdiutil 压 dmg：tauri 自带的 dmg 步骤在部分 macOS 版本上会挂在
       # bundle_dmg.sh（hdiutil 输出格式变化 → grep 报 bad regex，镜像卡在半挂载）。
-      # 脚本里同时关掉 createUpdaterArtifacts —— mac 不做应用内更新，不需要 .app.tar.gz。
+      # 脚本在 ad-hoc 签名后同时产出应用内更新用的 .app.tar.gz 并签名。
       - name: Build dmg
         run: npm run dmg:mac
         env:
