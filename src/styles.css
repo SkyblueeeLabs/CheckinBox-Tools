@@ -4279,3 +4279,126 @@ button:disabled {
 .dash-agent-wrap .dash-agent-head {
   padding-right: 64px;
 }
+
+/* ---------- 功能引导（首次启动分步高亮） ---------- */
+.tour-root {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  pointer-events: none;
+}
+.tour-blocker {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: auto;
+}
+.tour-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  background: rgba(6, 8, 14, 0.55);
+  pointer-events: none;
+}
+.tour-spotlight {
+  position: fixed;
+  z-index: 2;
+  border-radius: 14px;
+  border: 2px solid var(--blue);
+  box-shadow:
+    0 0 0 9999px rgba(6, 8, 14, 0.55),
+    0 0 0 4px color-mix(in srgb, var(--blue) 22%, transparent);
+  transition: top 0.18s ease, left 0.18s ease, width 0.18s ease, height 0.18s ease;
+  pointer-events: none;
+}
+.tour-tip {
+  position: fixed;
+  z-index: 3;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px 12px;
+  background: var(--surface-elevated);
+  color: var(--text);
+  border: 1px solid var(--line-2);
+  border-radius: 14px;
+  box-shadow: var(--shadow-lg);
+}
+.tour-tip.centered {
+  top: 50%;
+  left: 50%;
+  width: min(380px, calc(100vw - 24px));
+  transform: translate(-50%, -50%);
+}
+.tour-tip-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.tour-step-count {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-3);
+}
+.tour-skip {
+  border: 0;
+  background: transparent;
+  color: var(--text-3);
+  font-size: 12px;
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 6px;
+}
+.tour-skip:hover {
+  color: var(--text);
+  background: var(--surface-2);
+}
+.tour-title {
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+.tour-body {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--text-2);
+}
+.tour-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 4px;
+}
+.tour-dots {
+  display: flex;
+  gap: 5px;
+}
+.tour-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--line-2);
+  transition: background 0.15s, width 0.15s;
+}
+.tour-dot.active {
+  width: 16px;
+  background: var(--blue);
+}
+.tour-dot.done {
+  background: color-mix(in srgb, var(--blue) 45%, var(--line-2));
+}
+.tour-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tour-spotlight,
+  .tour-dot {
+    transition: none;
+  }
+}

@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
+import { TOUR_SEEN_KEY } from "./components/FeatureTour";
 import bundledAnnouncement from "../site/announcement.json";
 import { defaultAgentVisibility, type AppConfig, type Notice, type Overview } from "./lib/types";
 
@@ -112,6 +113,31 @@ describe("桌面窗口", () => {
     expect(links).toHaveLength(2);
     fireEvent.click(links[0]);
     expect(invoke).toHaveBeenCalledWith("open_external", { url: "https://maas.antdigital.com/" });
+  });
+
+  it("首次进入主界面自动展示功能引导，可跳过并在设置里重新查看", async () => {
+    vi.mocked(invoke).mockImplementation(async (command) => {
+      if (command === "overview") return overview;
+      if (command === "get_config") return config;
+      return [];
+    });
+
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: /进入 CheckinBox/ }));
+    const tour = await screen.findByRole("dialog", { name: "功能引导" });
+    expect(within(tour).getByText("欢迎使用 CheckinBox")).toBeInTheDocument();
+    fireEvent.click(within(tour).getByRole("button", { name: "跳过引导" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "功能引导" })).not.toBeInTheDocument()
+    );
+    expect(localStorage.getItem(TOUR_SEEN_KEY)).toBe("1");
+
+    // 设置 → 外观与动效 → 重新查看引导
+    fireEvent.click(screen.getByRole("button", { name: /设置/ }));
+    fireEvent.click(screen.getByRole("button", { name: /外观与动效/ }));
+    fireEvent.click(screen.getByRole("button", { name: "重新查看引导" }));
+    expect(await screen.findByRole("dialog", { name: "功能引导" })).toBeInTheDocument();
+    expect(screen.getByText("欢迎使用 CheckinBox")).toBeInTheDocument();
   });
 
   it("首页公告离线可见，关闭后重启仍隐藏，新公告可正常显示", async () => {

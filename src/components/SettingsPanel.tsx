@@ -118,6 +118,8 @@ interface Props {
   onAutostartChange: (enabled: boolean) => void;
   onNotificationsEnabled: (enabled: boolean) => void;
   onTestNotification: () => void;
+  /** 重新查看功能引导（切回首页并打开分步高亮） */
+  onStartTour?: () => void;
 }
 
 /**
@@ -158,6 +160,7 @@ export default function SettingsPanel({
   onAutostartChange,
   onNotificationsEnabled,
   onTestNotification,
+  onStartTour,
 }: Props) {
   const providers = overview.providers;
   const agents = overview.agents;
@@ -308,6 +311,17 @@ export default function SettingsPanel({
               />
               <span>{motionEnabled ? "已开启" : "已减弱"}</span>
             </label>
+          </div>
+          <div className="set-row">
+            <div className="set-row-label">
+              <span className="set-row-title">功能引导</span>
+              <span className="set-row-desc">重新浏览首页总览、平台签到、侧栏、自动签到和网页福利。</span>
+            </div>
+            <div className="set-row-control">
+              <button type="button" className="btn small" onClick={() => onStartTour?.()}>
+                重新查看引导
+              </button>
+            </div>
           </div>
         </SetBlock>
 

@@ -19,6 +19,7 @@ import Sidebar, { SETTINGS_ID, WEB_PERKS_ID } from "./components/Sidebar";
 import WebPerksPanel from "./components/WebPerks";
 import AgentGroupPanel from "./components/AgentGroupPanel";
 import DashboardPanel from "./components/DashboardPanel";
+import FeatureTour, { TOUR_SEEN_KEY, type TourRoute } from "./components/FeatureTour";
 import HomeAnnouncement from "./components/HomeAnnouncement";
 import LaunchScreen from "./components/LaunchScreen";
 import SettingsPanel from "./components/SettingsPanel";
@@ -98,6 +99,9 @@ export default function App() {
   const [closePrompt, setClosePrompt] = useState(false);
   /** 启动页（赛博鸡蛋孵化舱）：每次进程启动展示一次，进入主界面后不再出现 */
   const [launchDone, setLaunchDone] = useState(false);
+  /** 功能引导：首次进入主界面自动展示，设置里可重新查看 */
+  const [tourOpen, setTourOpen] = useState(false);
+  const [tourRequested, setTourRequested] = useState(false);
   /** 「随时看一眼」封面浮层：顶栏蛋图标打开，Esc/返回 关闭，不丢导航状态 */
   const [coverOpen, setCoverOpen] = useState(false);
   /** 实时免费模型核对结果（按平台分开缓存；福利提示条用） */
@@ -334,6 +338,43 @@ export default function App() {
     const timer = setInterval(() => void refresh(), uiRefreshSeconds * 1000);
     return () => clearInterval(timer);
   }, [refresh, uiRefreshSeconds]);
+
+  // 首次进入主界面（首页）时自动展示功能引导；只弹一次
+  const mainReady = launchDone && !!overview && !!config;
+  useEffect(() => {
+    if (!mainReady || selected !== HOME_ID) return;
+    let seen = false;
+    try {
+      seen = localStorage.getItem(TOUR_SEEN_KEY) === "1";
+    } catch {
+      seen = true;
+    }
+    if (seen) return;
+    const timer = window.setTimeout(() => setTourOpen(true), 350);
+    return () => window.clearTimeout(timer);
+  }, [mainReady, selected]);
+
+  // 设置里点「重新查看引导」：先切回首页，等首页渲染完再打开
+  useEffect(() => {
+    if (!tourRequested || selected !== HOME_ID) return;
+    setTourRequested(false);
+    setTourOpen(true);
+  }, [tourRequested, selected]);
+
+  const finishTour = useCallback(() => {
+    try {
+      localStorage.setItem(TOUR_SEEN_KEY, "1");
+    } catch {
+      // 本地存储不可用时忽略，仅关闭本次引导
+    }
+    setTourOpen(false);
+    setSelected(HOME_ID);
+  }, []);
+
+  const startTour = useCallback(() => {
+    setSelected(HOME_ID);
+    setTourRequested(true);
+  }, []);
 
   const runAll = async () => {
     setBusy(true);
@@ -1256,6 +1297,13 @@ export default function App() {
 
   const groups = buildGroups(overview);
   const checkin = checkinProgress(groups);
+  // 功能引导里展示账号面板时，优先选一个已有账号的平台
+  const tourAgentId =
+    groups.find((g) => g.accounts.length > 0)?.provider.id ?? groups[0]?.provider.id ?? null;
+  const navigateTour = (route: TourRoute) => {
+    if (route === "home") setSelected(HOME_ID);
+    else if (tourAgentId) setSelected(tourAgentId);
+  };
   // 侧栏只列「侧栏显示」的平台；首页卡片在 DashboardPanel 内按 home 开关过滤。
   // current 仍用全量 groups：首页卡片点进被侧栏隐藏的平台页也允许。
   const sidebarGroups = groups.filter(
@@ -1591,6 +1639,7 @@ export default function App() {
             onAutostartChange={(enabled) => void changeAutostart(enabled)}
             onNotificationsEnabled={(enabled) => void changeNotifications(enabled)}
             onTestNotification={() => void testNotification()}
+            onStartTour={startTour}
           />
         ) : inWebPerks ? (
           <WebPerksPanel onOpenWebsite={openWebsite} />
@@ -1691,6 +1740,7 @@ export default function App() {
         </div>
       )}
       {overlays}
+      {tourOpen && <FeatureTour onClose={finishTour} onNavigate={navigateTour} />}
     </div>
   );
 }
