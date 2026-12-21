@@ -32,6 +32,8 @@ interface Props {
   updateChecking?: boolean;
   /** 左下角版本号旁的快捷检查更新 */
   onCheckUpdate?: () => void;
+  /** 打开更新日志弹窗 */
+  onOpenChangelog?: () => void;
   /** 可用更新提示（展示在侧栏底部、设置上方，避免挤占顶栏） */
   updateNotice?: SidebarUpdateNotice | null;
 }
@@ -143,7 +145,7 @@ function AgentItemContent({ group }: { group: AgentGroup }) {
  *   - 松手浮动卡消失，条目在落位处淡入（scale 1.06 → 1）。
  * 顺序由后端落盘，重启后保持；**跨区拖拽 = 手动调整该平台的分区**。
  */
-export default function Sidebar({ groups, selected, onSelect, onOpenHome, onOpenSettings, onOpenWebsite, onReorder, onClaimModeChange, providers, visibility, onVisibilityChange, version, updateChecking, onCheckUpdate, updateNotice }: Props) {
+export default function Sidebar({ groups, selected, onSelect, onOpenHome, onOpenSettings, onOpenWebsite, onReorder, onClaimModeChange, providers, visibility, onVisibilityChange, version, updateChecking, onCheckUpdate, onOpenChangelog, updateNotice }: Props) {
   const drag = useRef<DragState | null>(null);
   const lastDragEndAt = useRef(0);
   const [dragId, setDragId] = useState<string | null>(null);
@@ -491,9 +493,15 @@ export default function Sidebar({ groups, selected, onSelect, onOpenHome, onOpen
         </button>
         <div className="sidebar-meta">
           <span className="sidebar-version-group">
-            <span className="sidebar-version num" title={version ? `当前版本 v${version}` : undefined}>
-              {version ? `v${version}` : ""}
-            </span>
+            <button
+              type="button"
+              className="sidebar-version num"
+              title={version ? `当前版本 v${version} · 点击查看更新日志` : "查看更新日志"}
+              aria-label="查看更新日志"
+              onClick={() => onOpenChangelog?.()}
+            >
+              {version ? `v${version}` : "更新日志"}
+            </button>
             <button
               type="button"
               className="sidebar-version-check"

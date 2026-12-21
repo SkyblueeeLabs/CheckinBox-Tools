@@ -25,6 +25,7 @@ import LaunchScreen from "./components/LaunchScreen";
 import SettingsPanel from "./components/SettingsPanel";
 import LogPanel from "./components/LogPanel";
 import CloseConfirmDialog from "./components/CloseConfirmDialog";
+import ChangelogDialog from "./components/ChangelogDialog";
 import NotificationsDialog from "./components/NotificationsDialog";
 import SwitchProgressDialog from "./components/SwitchProgressDialog";
 import UpdateDialog from "./components/UpdateDialog";
@@ -102,6 +103,8 @@ export default function App() {
   /** 功能引导：首次进入主界面自动展示，设置里可重新查看 */
   const [tourOpen, setTourOpen] = useState(false);
   const [tourRequested, setTourRequested] = useState(false);
+  /** 更新日志弹窗 */
+  const [changelogOpen, setChangelogOpen] = useState(false);
   /** 「随时看一眼」封面浮层：顶栏蛋图标打开，Esc/返回 关闭，不丢导航状态 */
   const [coverOpen, setCoverOpen] = useState(false);
   /** 实时免费模型核对结果（按平台分开缓存；福利提示条用） */
@@ -1174,6 +1177,7 @@ export default function App() {
         onSkip={() => void updater.skipVersion()}
         onRestart={() => void updater.restart()}
         onManualDownload={updater.manualDownload}
+        onOpenLink={openWebsite}
       />
       {updater.migrationNotice && (
         <UpdateMigrationNotice
@@ -1186,6 +1190,7 @@ export default function App() {
           version={updater.versionJump.version}
           notes={updater.versionJump.notes}
           onClose={updater.dismissVersionJump}
+          onOpenLink={openWebsite}
         />
       )}
     </>
@@ -1345,6 +1350,7 @@ export default function App() {
         version={updater.currentVersion}
         updateChecking={updater.checking}
         onCheckUpdate={() => void updater.checkNow(true)}
+        onOpenChangelog={() => setChangelogOpen(true)}
         updateNotice={
           updater.action === "ready" && updater.update
             ? {
@@ -1640,6 +1646,7 @@ export default function App() {
             onNotificationsEnabled={(enabled) => void changeNotifications(enabled)}
             onTestNotification={() => void testNotification()}
             onStartTour={startTour}
+            onOpenChangelog={() => setChangelogOpen(true)}
           />
         ) : inWebPerks ? (
           <WebPerksPanel onOpenWebsite={openWebsite} />
@@ -1741,6 +1748,13 @@ export default function App() {
       )}
       {overlays}
       {tourOpen && <FeatureTour onClose={finishTour} onNavigate={navigateTour} />}
+      {changelogOpen && (
+        <ChangelogDialog
+          currentVersion={updater.currentVersion}
+          onClose={() => setChangelogOpen(false)}
+          onOpenLink={openWebsite}
+        />
+      )}
     </div>
   );
 }

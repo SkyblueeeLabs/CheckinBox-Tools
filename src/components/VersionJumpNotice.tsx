@@ -4,9 +4,10 @@ interface Props {
   version: string;
   notes: string;
   onClose: () => void;
+  onOpenLink?: (url: string) => void;
 }
 
-export default function VersionJumpNotice({ version, notes, onClose }: Props) {
+export default function VersionJumpNotice({ version, notes, onClose, onOpenLink }: Props) {
   return (
     <div className="modal-overlay update-overlay" role="presentation">
       <div
@@ -25,7 +26,7 @@ export default function VersionJumpNotice({ version, notes, onClose }: Props) {
         <div className="modal-body update-body">
           <p className="update-hint">本次更新内容：</p>
           <section className="update-notes-block">
-            <ReleaseNotes notes={notes} />
+            <ReleaseNotes notes={notes} onOpenLink={onOpenLink} />
           </section>
         </div>
         <div className="modal-footer">

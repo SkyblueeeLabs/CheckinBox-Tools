@@ -120,6 +120,8 @@ interface Props {
   onTestNotification: () => void;
   /** 重新查看功能引导（切回首页并打开分步高亮） */
   onStartTour?: () => void;
+  /** 打开更新日志弹窗 */
+  onOpenChangelog?: () => void;
 }
 
 /**
@@ -161,6 +163,7 @@ export default function SettingsPanel({
   onNotificationsEnabled,
   onTestNotification,
   onStartTour,
+  onOpenChangelog,
 }: Props) {
   const providers = overview.providers;
   const agents = overview.agents;
@@ -805,6 +808,19 @@ export default function SettingsPanel({
               </div>
             </div>
           )}
+          <div className="set-row">
+            <div className="set-row-label">
+              <span className="set-row-title">更新日志</span>
+              <span className="set-row-desc">
+                查看每个版本的更新内容、修复和贡献者链接。
+              </span>
+            </div>
+            <div className="set-row-control">
+              <button className="btn small" onClick={() => onOpenChangelog?.()}>
+                查看更新日志
+              </button>
+            </div>
+          </div>
         </SetBlock>
 
         {/* ---------- 数据 ---------- */}

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { api } from "../lib/api";
 import { updateInstallKindLabel } from "../lib/update";
 
 export interface AvailableUpdate {
@@ -27,20 +28,73 @@ interface Props {
   onSkip: () => void;
   onRestart: () => void;
   onManualDownload: () => void;
+  /** 打开更新说明里的链接（默认走系统浏览器） */
+  onOpenLink?: (url: string) => void;
 }
 
-function renderInline(value: string): ReactNode[] {
-  return value.split(/\*\*(.*?)\*\*/g).map((part, index) =>
-    index % 2 === 1 ? <strong key={index}>{part}</strong> : part
-  );
+/**
+ * 行内 Markdown：**加粗**、[文字](链接)、`行内代码`。
+ * 更新说明里常带 PR / issue / 贡献者链接，渲染成可点击项让用户能直接跳转参与。
+ */
+function renderInline(
+  value: string,
+  openLink: (url: string) => void,
+  keyPrefix: string
+): ReactNode[] {
+  const pattern = /\*\*(.+?)\*\*|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|`([^`]+)`/g;
+  const nodes: ReactNode[] = [];
+  let last = 0;
+  let seq = 0;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(value)) !== null) {
+    if (match.index > last) nodes.push(value.slice(last, match.index));
+    const key = `${keyPrefix}-${seq++}`;
+    if (match[1] !== undefined) {
+      nodes.push(<strong key={key}>{match[1]}</strong>);
+    } else if (match[2] !== undefined && match[3] !== undefined) {
+      const url = match[3];
+      nodes.push(
+        <a
+          key={key}
+          className="update-note-link"
+          href={url}
+          target="_blank"
+          rel="noreferrer"
+          title={url}
+          onClick={(event) => {
+            event.preventDefault();
+            openLink(url);
+          }}
+        >
+          {match[2]}
+        </a>
+      );
+    } else if (match[4] !== undefined) {
+      nodes.push(<code key={key}>{match[4]}</code>);
+    }
+    last = pattern.lastIndex;
+  }
+  if (last < value.length) nodes.push(value.slice(last));
+  return nodes;
 }
 
-export function ReleaseNotes({ notes }: { notes: string }) {
+export function ReleaseNotes({
+  notes,
+  onOpenLink,
+}: {
+  notes: string;
+  onOpenLink?: (url: string) => void;
+}) {
   const text = notes.trim();
   if (!text) {
     return <p className="update-notes-empty">本次更新没有提供说明。</p>;
   }
 
+  const openLink =
+    onOpenLink ??
+    ((url: string) => {
+      void api.openExternal(url).catch(() => {});
+    });
   const lines = text.split(/\r?\n/);
   const elements: ReactNode[] = [];
   let list: ReactNode[] = [];
@@ -56,6 +110,7 @@ export function ReleaseNotes({ notes }: { notes: string }) {
       flushList();
       continue;
     }
+    const indent = raw.length - raw.trimStart().length;
     if (line.startsWith("### ")) {
       flushList();
       elements.push(<h4 key={`h4-${elements.length}`}>{line.slice(4)}</h4>);
@@ -63,10 +118,21 @@ export function ReleaseNotes({ notes }: { notes: string }) {
       flushList();
       elements.push(<h3 key={`h3-${elements.length}`}>{line.slice(3)}</h3>);
     } else if (line.startsWith("- ")) {
-      list.push(<li key={`li-${elements.length}-${list.length}`}>{renderInline(line.slice(2))}</li>);
+      list.push(
+        <li
+          key={`li-${elements.length}-${list.length}`}
+          className={indent >= 2 ? "nested" : undefined}
+        >
+          {renderInline(line.slice(2), openLink, `li-${elements.length}-${list.length}`)}
+        </li>
+      );
     } else {
       flushList();
-      elements.push(<p key={`p-${elements.length}`}>{renderInline(line)}</p>);
+      elements.push(
+        <p key={`p-${elements.length}`}>
+          {renderInline(line, openLink, `p-${elements.length}`)}
+        </p>
+      );
     }
   }
   flushList();
@@ -86,6 +152,7 @@ export default function UpdateDialog({
   onSkip,
   onRestart,
   onManualDownload,
+  onOpenLink,
 }: Props) {
   if (!open || !update) return null;
 
@@ -157,7 +224,7 @@ export default function UpdateDialog({
 
           <section className="update-notes-block">
             <h3>更新内容</h3>
-            <ReleaseNotes notes={update.notes} />
+            <ReleaseNotes notes={update.notes} onOpenLink={onOpenLink} />
           </section>
         </div>
 

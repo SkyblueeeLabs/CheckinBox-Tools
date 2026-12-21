@@ -66,4 +66,31 @@ describe("UpdateDialog", () => {
     fireEvent.click(button);
     expect(onRestart).toHaveBeenCalled();
   });
+
+  it("更新说明里的 PR / issue / 贡献者链接可点击并交给系统浏览器", () => {
+    const onOpenLink = vi.fn();
+    const url = "https://github.com/SkyblueeeLabs/CheckinBox-Tools/pull/8";
+    const prUrl = "https://github.com/SkyblueeeLabs/CheckinBox-Tools/issues/9";
+    renderDialog({
+      onOpenLink,
+      update: {
+        ...update,
+        notes:
+          "### 新增\n- **账号备注**：感谢 [@Qc-qingci](https://github.com/Qc-qingci) 提交 [PR #8](" +
+          url +
+          ")\n- **轻量模式**：[issue #9](" +
+          prUrl +
+          ")",
+      },
+    });
+    const prLink = screen.getByRole("link", { name: "PR #8" });
+    expect(prLink).toHaveAttribute("href", url);
+    fireEvent.click(prLink);
+    expect(onOpenLink).toHaveBeenCalledWith(url);
+    expect(screen.getByRole("link", { name: "@Qc-qingci" })).toHaveAttribute(
+      "href",
+      "https://github.com/Qc-qingci"
+    );
+    expect(screen.getByRole("link", { name: "issue #9" })).toHaveAttribute("href", prUrl);
+  });
 });

@@ -140,6 +140,21 @@ describe("桌面窗口", () => {
     expect(screen.getByText("欢迎使用 CheckinBox")).toBeInTheDocument();
   });
 
+  it("侧栏版本号可打开更新日志弹窗", async () => {
+    vi.mocked(invoke).mockImplementation(async (command) => {
+      if (command === "overview") return overview;
+      if (command === "get_config") return config;
+      return [];
+    });
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: /进入 CheckinBox/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "查看更新日志" }));
+    const dialog = await screen.findByRole("dialog", { name: "更新日志" });
+    expect(within(dialog).getByText("v0.3.5")).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "关闭" }));
+    expect(screen.queryByRole("dialog", { name: "更新日志" })).not.toBeInTheDocument();
+  });
+
   it("首页公告离线可见，关闭后重启仍隐藏，新公告可正常显示", async () => {
     vi.mocked(invoke).mockImplementation(async (command) => {
       if (command === "overview") return overview;

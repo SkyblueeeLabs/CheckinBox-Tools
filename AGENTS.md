@@ -96,6 +96,8 @@ sh rustup-init.sh -y --default-toolchain stable --profile minimal --no-modify-pa
 
 1. 版本号：改 `package.json` 后跑 `node scripts/sync-version.mjs`（同步 `tauri.conf.json` / `Cargo.toml` /
    `Cargo.lock` / `package-lock.json`）→ CHANGELOG → `release_notes::NOTES` → 官网 `site/index.html` + `site/announcement.json`；
+   CHANGELOG 条目的功能更新末尾附上对应的 PR / issue / 贡献者链接（Markdown 链接写法），
+   更新弹窗会渲染成可点击链接，让用户能直接跳转参与；
 2. **官网下载直链随版本更新**：`site/index.html` 里搜 `releases/download/v<版本>`（hero 与下载区共 8 处：
    Windows exe + macOS dmg × Gitee/GitHub），另有版本横幅与 `releases/tag/v<版本>` 链接要一起改，不发新版会 404；
 3. 打 tag `v<版本>` → Release workflow（Windows + macOS dmg 双平台）→ 核对双更新源 latest 与官网 announcement；
