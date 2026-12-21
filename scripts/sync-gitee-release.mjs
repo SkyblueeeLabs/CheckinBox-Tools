@@ -147,7 +147,7 @@ function listAssetFiles() {
   }
   const files = fs
     .readdirSync(assetsDir)
-    .filter((name) => /\.(exe|msi|sig|txt|dmg)$/i.test(name))
+    .filter((name) => /\.(exe|msi|sig|txt|dmg|gz)$/i.test(name))
     .map((name) => path.join(assetsDir, name));
   if (files.length === 0) throw new Error(`产物目录里没有可上传的文件：${assetsDir}`);
   return files;
@@ -234,6 +234,7 @@ async function verify() {
     `${webBase}/raw/${branch}/latest-cn.json`,
     `${webBase}/releases/download/${tag}/CheckinBox_${version}_x64-setup.exe`,
     `${webBase}/releases/download/${tag}/CheckinBox_${version}_arm64.dmg`,
+    `${webBase}/releases/download/${tag}/CheckinBox_${version}_arm64.app.tar.gz`,
   ];
   // Gitee 会对境外 / 机房 IP 直接返回 403、451，GitHub Actions 的 runner 正好命中；
   // 这种情况只说明「没法从 runner 回读校验」，不代表镜像没推上去。真正的缺文件是
