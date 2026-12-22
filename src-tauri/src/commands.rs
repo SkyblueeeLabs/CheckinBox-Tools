@@ -787,6 +787,7 @@ pub async fn overview(state: State<'_, AppState>) -> Result<Overview, String> { 
                 cli_sync_enabled: cfg.cli_sync_enabled,
                 cli_sync_supported: match provider.id() {
                     "workbuddy" => crate::core::platform::codebuddy_cli::supported(),
+                    "trae" => crate::core::platform::trae_cli::supported(),
                     _ => false,
                 },
             },
@@ -2150,6 +2151,30 @@ pub async fn set_cli_sync(
                 let mut agent = config.scheduler.agent(&provider_id);
                 agent.cli_sync_enabled = enabled;
                 config.scheduler.set_agent(&provider_id, agent);
+                Ok(())
+            })
+        }
+        "trae" => {
+            if enabled {
+                if !crate::core::platform::trae_cli::supported() {
+                    return Err("Trae CLI 登录态同步当前仅支持 Windows 与 macOS".to_string());
+                }
+                match crate::providers::trae::read_local_account() {
+                    Some((_account, cred)) => {
+                        let report = crate::core::platform::trae_cli::sync_account(&cred)?;
+                        if report.action != "synced" {
+                            return Err(report.detail);
+                        }
+                    }
+                    None => crate::core::platform::trae_cli::check_ready_for_enable()?,
+                }
+            } else if let Err(err) = crate::core::platform::trae_cli::cleanup_after_disable() {
+                eprintln!("关闭 Trae CLI 登录态同步时清理失败（不影响关闭开关）：{err}");
+            }
+            state.update_config(|config| {
+                let mut agent = config.scheduler.agent("trae");
+                agent.cli_sync_enabled = enabled;
+                config.scheduler.set_agent("trae", agent);
                 Ok(())
             })
         }
@@ -3791,6 +3816,7 @@ async fn ensure_fresh_trae(
             if process != crate::core::launcher::ClientProcessState::Absent {
                 if cred_expiry_ms(&fresh) > cred_expiry_ms(&latest) {
                     persist_cred(state, account, &fresh);
+                    crate::providers::trae::sync_refreshed_to_cli(&[&latest], &fresh);
                     return fresh;
                 }
                 return latest;
@@ -3807,6 +3833,7 @@ async fn ensure_fresh_trae(
                     {
                         eprintln!("Trae 刷新后回写 storage.json 失败（凭据已保存在账号池）：{e}");
                     }
+                    crate::providers::trae::sync_refreshed_to_cli(&[&latest], &fresh);
                     fresh
                 }
                 Ok(None) => latest,
@@ -3823,6 +3850,7 @@ async fn ensure_fresh_trae(
             match provider.refresh(account, &latest).await {
                 Ok(Some(fresh)) => {
                     persist_cred(state, account, &fresh);
+                    crate::providers::trae::sync_refreshed_to_cli(&[&latest], &fresh);
                     fresh
                 }
                 _ => latest,
@@ -3838,6 +3866,7 @@ async fn ensure_fresh_trae(
                 };
                 if let Ok(Some(fresh)) = provider.refresh(account, &latest).await {
                     persist_cred(state, account, &fresh);
+                    crate::providers::trae::sync_refreshed_to_cli(&[&latest], &fresh);
                     return fresh;
                 }
             }

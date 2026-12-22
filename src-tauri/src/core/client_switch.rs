@@ -304,6 +304,10 @@ pub fn finish_switch(
                         .map_err(|err| format!("CodeBuddy CLI 登录态同步失败（不影响换号）：{err}")),
                 )
             }
+            "trae" if crate::core::platform::trae_cli::supported() => Some(
+                crate::core::platform::trae_cli::sync_account(cred)
+                    .map_err(|err| format!("Trae CLI 登录态同步失败（不影响换号）：{err}")),
+            ),
             _ => None,
         };
         match synced {

@@ -106,6 +106,10 @@ const CLI_SYNC_META: Record<string, { label: string; hint: string }> = {
     label: "同步 CodeBuddy CLI 登录态",
     hint: "开启后，切换 WorkBuddy 账号时同步 CodeBuddy CLI（codebuddy 命令）的默认登录账号，续期后也会更新 token；切换时若检测到 CLI 正在运行会跳过本次同步，重启 CLI 后生效",
   },
+  trae: {
+    label: "同步 Trae CLI 登录态",
+    hint: "开启后，切换 Trae CN 账号时同步 Trae CLI（traecli 命令）的默认登录账号（写入 ~/.trae/cli/auth.json），续期后也会更新凭据；已打开的 CLI 会话重开后生效。注：TRAE CLI 目前需付费会员账号才可对话，免费账号仅可同步登录态",
+  },
 };
 
 /**

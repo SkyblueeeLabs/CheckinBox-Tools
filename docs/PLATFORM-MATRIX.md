@@ -44,6 +44,7 @@
 | Qoder CN | ✅ | ✅ 额度已实测；切号已实测（双向） | 数据目录走 `platform::appdata`（mac `~/Library/Application Support/com.qodercn.app.stable`）；`auth.v1.dat` 的钥匙串服务名是 `Qoder CN App Safe Storage`（目录名是包名，需单独映射）；会话库无账号归属列，本机共享、不搬历史 |
 | CodeArts（码道） | ✅ | ✅ 签到/额度/导入/切号已实测（2026-12-03 双向切号，留两份备份） | `~/Library/Application Support/codearts`（`platform::appdata`）；`secretStorage` 已能解/加密回写。注意：客户端**从未运行过**时读不到 `Local State`，签到会报「读取码道本机密钥失败」，跑过一次客户端后恢复；旧版授权凭据（缺 `client_id`）不能作为切号目标 |
 | Trae CN | ✅ 签到/切号/迁移 | ✅ 签到/导入/切号已实测（2026-12-03 双向切号 Skyblueee_3360 ⇄ Skyblueee，GUI 点击链路 + 多代备份可回滚） | 登录态写入 `~/Library/Application Support/Trae CN/User/globalStorage/storage.json`；**会话迁移永久不支持**：密钥是按安装随机生成的 32 字节，只存在于客户端进程内存，SIP 禁读 → 读写不了 SQLCipher 会话库。UI 不显示开关，切号时自动跳过 |
+| Trae CN → Trae CLI 登录态同步 | ✅ 0.225.0 实测直写 `auth.json` 可用（含完整 Shell/MCP 与设备密钥刷新） | ✅ 通用路径（未在 mac 真机实测） | 直写 `~/.trae/cli/auth.json`（常规 `trae_personal_browser` + `cloud_ide_jwt` + ECDSA P-256 `personal_device`，不走 `--from-app`，避免 Windows 强制 `deny_read` 沙箱闪退及禁用 Shell/MCP）；若此前用过 `--from-app` 会自动把 `traecli.toml` 的 `cli_auth_credentials_store` 切回 `"file"` 并清理 `app-credential-sources.json` 与旧影子目录 |
 | 豆包 | ✅ 导入/状态/自动签到（Win 本地观察中） | ✅ 导入/状态额度/关开客户端已实测；自动签到未在 mac 实测 | userData 两端布局不同：Windows `%LOCALAPPDATA%\Doubao\User Data`，macOS 直接是 `~/Library/Application Support/Doubao`（无 `User Data` 层）；mac 应用包名是 `Doubao.app`（不是「豆包.app」），launcher 的 app_name 已对齐。自动签到依赖本机 Edge / Chrome / Chromium（已写 mac 应用路径探测）；未安装时返回失败提示并回退手动确认 |
 
 ## 已知问题（跨平台共性，与 mac 无关）

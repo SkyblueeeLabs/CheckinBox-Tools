@@ -9,6 +9,7 @@
 //!   * [`timezone`] —— 系统时区 → IANA 名
 //!   * [`safe_storage`] —— Electron safeStorage 的钥匙串密钥（macOS）
 //!   * [`codebuddy_cli`] —— CodeBuddy CLI 登录态同步（当前仅 Windows）
+//!   * [`trae_cli`] —— Trae CLI 登录态同步（Windows / macOS，直写 `~/.trae/cli/auth.json`）
 //!
 //! 还没收进来（M2 待办，见 `docs/PLATFORM-MATRIX.md`）：
 //!   * 客户端 exe 定位（现在散在 `core/launcher.rs`）
@@ -20,6 +21,7 @@ pub mod codebuddy_cli;
 pub mod crypto;
 pub mod safe_storage;
 pub mod timezone;
+pub mod trae_cli;
 pub mod window;
 
 use serde::Serialize;

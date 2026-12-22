@@ -204,6 +204,32 @@ describe("AgentGroupPanel（WorkBuddy 同步 CodeBuddy CLI 登录态开关）", 
     );
     expect(screen.queryByText("同步 CodeBuddy CLI 登录态")).not.toBeInTheDocument();
   });
+
+  it("Trae CN 支持时显示 Trae CLI 同步开关并回调 onCliSyncChange", () => {
+    const onCliSyncChange = vi.fn();
+    const g = group({
+      provider: provider({ id: "trae", name: "Trae CN" }),
+      schedule: {
+        ...group().schedule,
+        cliSyncSupported: true,
+        cliSyncEnabled: false,
+      },
+    });
+    renderPanel(g, noop, {
+      onCliSyncChange,
+      settings: { ...closedSettings, open: true },
+    });
+    const box = screen
+      .getByText("同步 Trae CLI 登录态")
+      .closest("label")!
+      .querySelector("input")! as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    fireEvent.click(box);
+    expect(onCliSyncChange).toHaveBeenCalledWith("trae", true);
+    expect(screen.getByText(/traecli 命令/)).toBeInTheDocument();
+    expect(screen.getByText(/付费会员账号才可对话/)).toBeInTheDocument();
+    expect(screen.queryByText("同步 CodeBuddy CLI 登录态")).not.toBeInTheDocument();
+  });
 });
 
 describe("不代领的平台（ZCode）", () => {

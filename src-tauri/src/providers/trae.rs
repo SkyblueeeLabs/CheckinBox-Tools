@@ -1073,6 +1073,23 @@ fn write_verified_login_storage(app_dir: &Path, storage: &Value, cred: &Value) -
 }
 
 // ---------------------------------------------------------------------------
+// Trae CLI 登录态同步（直写 ~/.trae/cli/auth.json）
+// ---------------------------------------------------------------------------
+
+/// 续期后同步 Trae CLI 登录态（开关开启且 CLI 当前仍是同一账号时才更新）。
+pub(crate) fn sync_refreshed_to_cli(old_creds: &[&Value], new_cred: &Value) {
+    let enabled = crate::core::config::AppConfig::load()
+        .map(|config| config.scheduler.agent("trae").cli_sync_enabled)
+        .unwrap_or(false);
+    if !enabled || !crate::core::platform::trae_cli::supported() {
+        return;
+    }
+    if let Err(err) = crate::core::platform::trae_cli::sync_refreshed_account(old_creds, new_cred) {
+        eprintln!("[Trae] 续期后同步 Trae CLI 登录态失败：{err}");
+    }
+}
+
+// ---------------------------------------------------------------------------
 // 请求/解析
 // ---------------------------------------------------------------------------
 
