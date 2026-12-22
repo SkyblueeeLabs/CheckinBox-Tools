@@ -2096,7 +2096,7 @@ pub async fn set_chat_sync(
 }
 
 /// 设置是否在换号时同步对应 CLI 登录态：
-/// WorkBuddy → CodeBuddy CLI（当前仅 Windows），Trae CN → Trae CLI（Windows / macOS）。
+/// WorkBuddy → CodeBuddy CLI、Trae CN → Trae CLI（均支持 Windows / macOS）。
 ///
 /// 开启时立刻把客户端当前登录账号同步给 CLI；关闭时停止后续同步，并清理
 /// 本工具的临时/覆盖痕迹（CodeBuddy CLI 只移除本工具写入的 token，不碰用户手配配置；
@@ -2111,7 +2111,7 @@ pub async fn set_cli_sync(
         "workbuddy" => {
             if enabled {
                 if !crate::core::platform::codebuddy_cli::supported() {
-                    return Err("CodeBuddy CLI 登录态同步当前仅支持 Windows".to_string());
+                    return Err("CodeBuddy CLI 登录态同步当前仅支持 Windows 与 macOS".to_string());
                 }
                 match crate::core::client_switch::workbuddy_client_login() {
                     Some((_account, cred)) => {

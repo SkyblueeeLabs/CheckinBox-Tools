@@ -1,13 +1,14 @@
-//! CodeBuddy CLI（`codebuddy` 命令）登录态同步 —— 当前仅 Windows 开放。
+//! CodeBuddy CLI（`codebuddy` 命令）登录态同步 —— 支持 Windows 与 macOS。
 //!
 //! 实现思路参考 workbuddy-shift（MIT，https://github.com/magicapple123/workbuddy-shift）：
 //! 不直接改写 CLI 自己的 `Tencent-Cloud.coding-copilot.info` 登录文件，而是在
 //! `~/.codebuddy/settings.json` 的 `env.CODEBUDDY_AUTH_TOKEN` 写入当前 WorkBuddy
 //! 账号的 access token，并同步国内站环境（`CODEBUDDY_INTERNET_ENVIRONMENT=internal`）。
-//! CLI 会优先使用该 token 作为 Bearer 凭据；本工具在 WorkBuddy 续期后会把新 token
-//! 同步过去，避免 CLI 继续拿旧 token。
+//! CLI 会优先使用该 token 作为 Bearer 凭据（`CODEBUDDY_AUTH_TOKEN` 优先级高于 Keychain
+//! 登录态）；本工具在 WorkBuddy 续期后会把新 token 同步过去，避免 CLI 继续拿旧 token。
 //!
-//! macOS 的 `apiKeyHelper` 方案尚未适配，`supported()` 返回 false，UI 不显示开关。
+//! macOS 与 Windows 的 `~/.codebuddy` 目录结构、settings.json 与 local_storage 缓存命名
+//! 完全一致（CLI 2.191.3 实测可用），因此两端共用同一套实现。
 
 use crate::core::paths::atomic_write;
 use serde_json::{json, Value};
@@ -32,9 +33,9 @@ const LIVE_SESSION_STALE_MS: i64 = 120_000;
 
 pub use super::CliSyncReport;
 
-/// 当前平台是否支持同步 CodeBuddy CLI 登录态。
+/// 当前平台是否支持同步 CodeBuddy CLI 登录态（Windows 与 macOS 均写 `~/.codebuddy/settings.json`）。
 pub fn supported() -> bool {
-    cfg!(target_os = "windows")
+    cfg!(any(target_os = "windows", target_os = "macos"))
 }
 
 fn now_ms() -> i64 {
@@ -190,7 +191,7 @@ fn sync_runtime_cache(config_dir: &Path) -> Result<(), String> {
 /// 检查 CLI 是否具备开启同步的条件（开启开关但客户端当前没有登录账号时用）。
 pub fn check_ready_for_enable() -> Result<(), String> {
     if !supported() {
-        return Err("CodeBuddy CLI 登录态同步当前仅支持 Windows".to_string());
+        return Err("CodeBuddy CLI 登录态同步当前仅支持 Windows 与 macOS".to_string());
     }
     if process_env_token_present() {
         return Err(
@@ -213,7 +214,7 @@ pub fn check_ready_for_enable() -> Result<(), String> {
 /// 避免活着的 CLI 会话仍持旧 token 却让人以为已经切过去。
 pub fn sync_account_token(token: &str, honor_live: bool) -> Result<CliSyncReport, String> {
     if !supported() {
-        return Err("CodeBuddy CLI 登录态同步当前仅支持 Windows".to_string());
+        return Err("CodeBuddy CLI 登录态同步当前仅支持 Windows 与 macOS".to_string());
     }
     if process_env_token_present() {
         return Err(
@@ -519,5 +520,35 @@ mod tests {
 
         std::fs::write(dir.path().join("other.json"), r#"{"lastHeartbeat":1000000}"#).unwrap();
         assert!(!has_live_session_in(dir.path(), 1_000_000));
+    }
+
+    #[test]
+    #[ignore = "依赖本机 WorkBuddy 客户端登录态与 CodeBuddy CLI（~/.codebuddy），手动跑：cargo test --lib -- --ignored 本机WorkBuddy账号实机同步到CodeBuddyCLI --nocapture"]
+    fn 本机WorkBuddy账号实机同步到CodeBuddyCLI() {
+        assert!(supported(), "当前平台应支持 CodeBuddy CLI 登录态同步");
+        let (_account, cred) =
+            crate::core::client_switch::workbuddy_client_login().expect("本机 WorkBuddy 客户端未登录");
+        let token = cred["access_token"].as_str().expect("缺少 access_token");
+        let settings = settings_path().expect("无法定位 ~/.codebuddy/settings.json");
+        let previous = std::fs::read_to_string(&settings).ok();
+
+        let report = sync_account_token(token, false).expect("同步 CodeBuddy CLI 登录态失败");
+        assert_eq!(report.action, "synced", "report={report:?}");
+
+        let saved: Value =
+            serde_json::from_str(&std::fs::read_to_string(&settings).unwrap()).unwrap();
+        assert_eq!(settings_env_token(&saved), Some(token.trim()));
+        assert_eq!(
+            saved["env"][INTERNET_ENV_KEY].as_str(),
+            Some(CN_INTERNET_ENV)
+        );
+
+        // 恢复测试前的 settings.json，避免手动测试改掉本机 CLI 登录态
+        match previous {
+            Some(text) => std::fs::write(&settings, text).unwrap(),
+            None => {
+                let _ = std::fs::remove_file(&settings);
+            }
+        }
     }
 }

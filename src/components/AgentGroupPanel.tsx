@@ -37,7 +37,7 @@ interface Props {
   onClaimModeChange?: (providerId: string, mode: ClaimMode) => void;
   /** 改「换号同步聊天记录」开关（仅 WorkBuddy 显示） */
   onChatSyncChange: (providerId: string, enabled: boolean) => void;
-  /** 改「同步对应 CLI 登录态」开关（WorkBuddy 仅 Windows，Trae CN 支持 Windows / macOS） */
+  /** 改「同步对应 CLI 登录态」开关（WorkBuddy / Trae CN 均支持 Windows / macOS） */
   onCliSyncChange: (providerId: string, enabled: boolean) => void;
   settings: {
     open: boolean;

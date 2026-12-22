@@ -8,7 +8,7 @@
 //!   * [`appdata`] —— 用户应用数据目录（`%APPDATA%` / `~/Library/Application Support`）
 //!   * [`timezone`] —— 系统时区 → IANA 名
 //!   * [`safe_storage`] —— Electron safeStorage 的钥匙串密钥（macOS）
-//!   * [`codebuddy_cli`] —— CodeBuddy CLI 登录态同步（当前仅 Windows）
+//!   * [`codebuddy_cli`] —— CodeBuddy CLI 登录态同步（Windows / macOS）
 //!   * [`trae_cli`] —— Trae CLI 登录态同步（Windows / macOS，直写 `~/.trae/cli/auth.json`）
 //!
 //! 还没收进来（M2 待办，见 `docs/PLATFORM-MATRIX.md`）：
