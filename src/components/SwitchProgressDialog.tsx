@@ -34,6 +34,7 @@ export default function SwitchProgressDialog({
   onClose,
 }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const suppressCloseRef = useRef(false);
   const steps = BASE_STEPS.filter((step) => step.key !== "syncing" || chatSyncEnabled);
   const completed = stage === "completed";
   const launchFailed = stage === "launchFailed";
@@ -44,9 +45,15 @@ export default function SwitchProgressDialog({
 
   useEffect(() => {
     const dialog = dialogRef.current;
-    if (dialog && !dialog.open) dialog.showModal();
+    if (!dialog) return;
+    if (!dialog.open) dialog.showModal();
+    const reset = window.setTimeout(() => { suppressCloseRef.current = false; }, 0);
     return () => {
-      if (dialog?.open) dialog.close();
+      window.clearTimeout(reset);
+      // 同 AgentSettingsDialog：StrictMode 清理时 close() 的 close 事件要忽略，
+      // 否则 dev 下切换进度弹窗会被父级立即清掉。
+      suppressCloseRef.current = true;
+      if (dialog.open) dialog.close();
     };
   }, []);
 
@@ -59,7 +66,10 @@ export default function SwitchProgressDialog({
         onCancel={(event) => {
           if (!completed && !failed) event.preventDefault();
         }}
-        onClose={onClose}
+        onClose={() => {
+          if (suppressCloseRef.current) return;
+          onClose();
+        }}
       >
         <div className={`switch-progress-mark ${completed ? "success" : failed ? "failure" : ""}`} aria-hidden="true">
           {completed ? "✓" : failed ? "!" : <span />}

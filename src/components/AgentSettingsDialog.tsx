@@ -22,6 +22,7 @@ export default function AgentSettingsDialog({
   provider, children, prompt, continueLabel, onContinue, onPathChanged, onClose,
 }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const suppressCloseRef = useRef(false);
   const titleId = useId();
   const [status, setStatus] = useState<ClientPathStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -30,8 +31,16 @@ export default function AgentSettingsDialog({
 
   useEffect(() => {
     const dialog = dialogRef.current;
-    if (dialog && !dialog.open) dialog.showModal();
-    return () => { if (dialog?.open) dialog.close(); };
+    if (!dialog) return;
+    if (!dialog.open) dialog.showModal();
+    const reset = window.setTimeout(() => { suppressCloseRef.current = false; }, 0);
+    return () => {
+      window.clearTimeout(reset);
+      // dev 下 StrictMode 会先清理 effect 再重跑：这里的 close() 产生的 close 事件
+      // 不能让 onClose 把父级弹窗状态清掉，否则设置弹窗会一打开就消失。
+      suppressCloseRef.current = true;
+      if (dialog.open) dialog.close();
+    };
   }, []);
 
   useEffect(() => {
@@ -101,7 +110,15 @@ export default function AgentSettingsDialog({
   );
 
   return (
-    <dialog ref={dialogRef} className="agent-settings-dialog" aria-labelledby={titleId} onClose={onClose}>
+    <dialog
+      ref={dialogRef}
+      className="agent-settings-dialog"
+      aria-labelledby={titleId}
+      onClose={() => {
+        if (suppressCloseRef.current) return;
+        onClose();
+      }}
+    >
       <header className="agent-settings-head">
         <h2 id={titleId}>{provider.name} 设置</h2>
         <button className="agent-settings-close" type="button" aria-label="关闭设置" onClick={() => dialogRef.current?.close()}>×</button>
