@@ -92,6 +92,7 @@ pub fn run() {
             commands::set_ui_refresh_interval,
             commands::set_active_account,
             commands::set_alert_threshold,
+            commands::set_alert_enabled,
             commands::set_chat_sync,
             commands::list_chat_backups,
             commands::delete_chat_backup,

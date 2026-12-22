@@ -131,6 +131,8 @@ export const api = {
     invoke<AppConfig>("set_active_account", { providerId, accountId }),
   setAlertThreshold: (providerId: string, value: number) =>
     invoke<AppConfig>("set_alert_threshold", { providerId, value }),
+  setAlertEnabled: (providerId: string, enabled: boolean) =>
+    invoke<AppConfig>("set_alert_enabled", { providerId, enabled }),
   setChatSync: (providerId: string, enabled: boolean) =>
     invoke<AppConfig>("set_chat_sync", { providerId, enabled }),
   listChatBackups: () => invoke<ChatBackupEntry[]>("list_chat_backups"),

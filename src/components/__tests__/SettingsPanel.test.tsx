@@ -53,6 +53,7 @@ function config(): AppConfig {
     },
     activeAccounts: {},
     alertThresholds: {},
+    alertEnabled: {},
     closeAction: "ask",
     notificationsEnabled: true,
     uiRefreshSeconds: 45,
@@ -68,12 +69,17 @@ function renderSettings(
   onUiRefreshInterval: (seconds: number) => void = noop,
   onCatchUpMissedWindow: (enabled: boolean) => void = noop,
   updateSource: UpdateSource = "auto",
-  onUpdateSourceChange: (source: UpdateSource) => void = noop
+  onUpdateSourceChange: (source: UpdateSource) => void = noop,
+  onAlertChange: (providerId: string, value: number) => void = noop,
+  onAlertEnabledChange: (providerId: string, enabled: boolean) => void = noop,
+  configOverride?: AppConfig,
+  focusBlock?: { block: string; nonce: number } | null
 ) {
   return render(
     <SettingsPanel
       overview={overview()}
-      config={config()}
+      config={configOverride ?? config()}
+      focusBlock={focusBlock}
       busy={false}
       syncing={false}
       onSchedulerEnabled={noop}
@@ -91,6 +97,8 @@ function renderSettings(
       autostartEnabled={false}
       onAutostartChange={noop}
       onNotificationsEnabled={onNotificationsEnabled}
+      onAlertChange={onAlertChange}
+      onAlertEnabledChange={onAlertEnabledChange}
       onTestNotification={noop}
     />
   );
@@ -168,6 +176,45 @@ describe("SettingsPanel（设置页 tab）", () => {
 
     fireEvent.click(toggle);
     expect(onNotificationsEnabled).toHaveBeenCalledWith(false);
+  });
+
+  it("应用内提醒里每个 agent 有独立的额度提醒开关和阈值", () => {
+    const onAlertChange = vi.fn();
+    const onAlertEnabledChange = vi.fn();
+    renderSettings(noop, noop, noop, noop, "auto", noop, onAlertChange, onAlertEnabledChange);
+
+    fireEvent.click(screen.getByRole("button", { name: /应用内提醒/ }));
+    const toggle = screen.getByLabelText("Qoder CN 额度提醒") as HTMLInputElement;
+    expect(toggle.checked).toBe(true);
+    fireEvent.click(toggle);
+    expect(onAlertEnabledChange).toHaveBeenCalledWith("qoder", false);
+
+    const threshold = screen.getByLabelText("Qoder CN 预警阈值") as HTMLInputElement;
+    expect(threshold.value).toBe("200");
+    fireEvent.change(threshold, { target: { value: "500" } });
+    expect(onAlertChange).toHaveBeenCalledWith("qoder", 500);
+  });
+
+  it("关闭额度提醒后该 agent 的阈值输入禁用并显示关闭说明", () => {
+    const cfg = config();
+    cfg.alertEnabled = { qoder: false };
+    renderSettings(noop, noop, noop, noop, "auto", noop, noop, noop, cfg);
+
+    fireEvent.click(screen.getByRole("button", { name: /应用内提醒/ }));
+    const toggle = screen.getByLabelText("Qoder CN 额度提醒") as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+    expect((screen.getByLabelText("Qoder CN 预警阈值") as HTMLInputElement).disabled).toBe(true);
+    expect(screen.getByText(/额度提醒已关闭/)).toBeInTheDocument();
+  });
+
+  it("从通知跳转时自动展开并定位到应用内提醒板块", () => {
+    renderSettings(noop, noop, noop, noop, "auto", noop, noop, noop, undefined, {
+      block: "notify",
+      nonce: 1,
+    });
+    const toggle = screen.getByRole("button", { name: /应用内提醒/ });
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByLabelText("Qoder CN 额度提醒")).toBeInTheDocument();
   });
 
   it("「软件更新」里可切换更新源，默认自动", () => {

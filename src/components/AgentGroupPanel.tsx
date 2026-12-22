@@ -33,7 +33,6 @@ interface Props {
   onAddAccount: (providerId: string) => void;
   /** 把客户端切换成这个账号（改写客户端凭据文件） */
   onSwitchClient: (providerId: string, accountId: string) => void;
-  onAlertChange: (providerId: string, value: number) => void;
   /** 手动调整平台分区（自动签到 / 需手动领取 / 仅查看额度） */
   onClaimModeChange?: (providerId: string, mode: ClaimMode) => void;
   /** 改「换号同步聊天记录」开关（仅 WorkBuddy 显示） */
@@ -119,7 +118,6 @@ export default function AgentGroupPanel({
   onDiscover,
   onAddAccount,
   onSwitchClient,
-  onAlertChange,
   onClaimModeChange,
   onScheduleChange,
   onChatSyncChange,
@@ -452,21 +450,6 @@ export default function AgentGroupPanel({
                 </span>
                 <span className="sched-hint">窗内每账号随机错峰执行</span>
                 {RESET_HINT[provider.id] && <span className="sched-hint warn">{RESET_HINT[provider.id]}</span>}
-
-                <label className="sched-win">
-                  <span className="sched-label">额度预警</span>
-                  <input
-                    className="sched-threshold"
-                    type="number"
-                    min={0}
-                    value={schedule.alertThreshold ?? 200}
-                    onChange={(e) => {
-                      const v = Number(e.target.value);
-                      if (Number.isFinite(v) && v >= 0) onAlertChange(provider.id, Math.round(v));
-                    }}
-                  />
-                  <span className="sched-hint">剩余低于此值标红</span>
-                </label>
               </div>
             ) : (
               <p className="agent-settings-note">

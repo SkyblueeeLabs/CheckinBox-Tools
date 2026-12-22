@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { AppConfig, CloseAction, LightweightStyle, Overview, UpdateSource } from "../lib/types";
 import { updateInstallKindLabel } from "../lib/update";
 import { useMotion, useTheme, type ThemePref } from "../lib/theme";
@@ -31,6 +31,7 @@ const UI_REFRESH_PRESETS: Array<{ value: number; label: string }> = [
 
 /** 设置页的可折叠卡片：默认收起，点标题展开。 */
 function SetBlock({
+  id,
   title,
   pill,
   meta,
@@ -40,6 +41,7 @@ function SetBlock({
   onToggle,
   children,
 }: {
+  id?: string;
   title: string;
   pill?: string;
   meta?: string;
@@ -51,7 +53,7 @@ function SetBlock({
   children: ReactNode;
 }) {
   return (
-    <div className={`set-block ${open ? "open" : ""} ${wide ? "wide" : ""}`.trim()}>
+    <div id={id} className={`set-block ${open ? "open" : ""} ${wide ? "wide" : ""}`.trim()}>
       <div className="set-block-head">
         <button
           type="button"
@@ -117,11 +119,15 @@ interface Props {
   autostartEnabled: boolean | null;
   onAutostartChange: (enabled: boolean) => void;
   onNotificationsEnabled: (enabled: boolean) => void;
+  onAlertChange: (providerId: string, value: number) => void;
+  onAlertEnabledChange: (providerId: string, enabled: boolean) => void;
   onTestNotification: () => void;
   /** 重新查看功能引导（切回首页并打开分步高亮） */
   onStartTour?: () => void;
   /** 打开更新日志弹窗 */
   onOpenChangelog?: () => void;
+  /** 从通知等入口跳转过来时，自动展开并定位到指定设置块 */
+  focusBlock?: { block: string; nonce: number } | null;
 }
 
 /**
@@ -161,9 +167,12 @@ export default function SettingsPanel({
   autostartEnabled,
   onAutostartChange,
   onNotificationsEnabled,
+  onAlertChange,
+  onAlertEnabledChange,
   onTestNotification,
   onStartTour,
   onOpenChangelog,
+  focusBlock,
 }: Props) {
   const providers = overview.providers;
   const agents = overview.agents;
@@ -175,6 +184,35 @@ export default function SettingsPanel({
   /** 展开的卡片（默认全收起）。允许多张同时展开。 */
   // 「说明」默认展开：里面是使用边界与风险声明，第一次打开设置就该看到
   const [openBlocks, setOpenBlocks] = useState<Set<string>>(() => new Set(["about"]));
+
+  useEffect(() => {
+    if (!focusBlock) return;
+    setTab("general");
+    setOpenBlocks((prev) => {
+      if (prev.has(focusBlock.block)) return prev;
+      const next = new Set(prev);
+      next.add(focusBlock.block);
+      return next;
+    });
+    const timer = window.setTimeout(() => {
+      const element = document.getElementById(`set-block-${focusBlock.block}`);
+      const scrollRoot = element?.closest(".main") as HTMLElement | null;
+      if (scrollRoot && element) {
+        // 顶部 tab 栏在设置页内吸顶（top: 70px 给顶栏让位），把目标板块定位到
+        // 吸顶 tab 栏下方，既不会太低，也不至于把 tab 栏滚走。
+        const header = scrollRoot.querySelector<HTMLElement>(".set-header");
+        const stickyHeaderHeight = 70 + (header?.offsetHeight ?? 0) + 12;
+        const rootRect = scrollRoot.getBoundingClientRect();
+        const targetRect = element.getBoundingClientRect();
+        const nextTop =
+          scrollRoot.scrollTop + (targetRect.top - rootRect.top) - stickyHeaderHeight;
+        scrollRoot.scrollTop = Math.max(0, nextTop);
+      } else {
+        element?.scrollIntoView?.({ block: "start" });
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [focusBlock]);
   const toggleBlock = (id: string) =>
     setOpenBlocks((prev) => {
       const next = new Set(prev);
@@ -453,6 +491,7 @@ export default function SettingsPanel({
 
         {/* ---------- 应用内提醒 ---------- */}
         <SetBlock
+          id="set-block-notify"
           title="应用内提醒"
           meta="签到失败 · 低额度 · 即将到期"
           open={openBlocks.has("notify")}
@@ -472,6 +511,51 @@ export default function SettingsPanel({
             自动签到失败、额度低于预警线、即将到期或可领取时会生成提醒。
             窗口隐藏时也会保存，可通过窗口顶部或托盘右键的「应用内提醒」查看。
           </p>
+          <div className="set-alert-list">
+            {providers.map((provider) => {
+              const enabled = config.alertEnabled?.[provider.id] ?? true;
+              const threshold = config.alertThresholds?.[provider.id] ?? 200;
+              return (
+                <div className="set-row" key={provider.id}>
+                  <div className="set-row-label">
+                    <span className="set-row-title">{provider.name}</span>
+                    <span className="set-row-desc">
+                      {enabled
+                        ? `剩余低于 ${threshold} 时标红并提醒`
+                        : "额度提醒已关闭：不标红，也不发送低额度 / 到期提醒"}
+                    </span>
+                  </div>
+                  <div className="set-row-control">
+                    <label className="set-inline-input">
+                      <span className="set-row-desc">预警线</span>
+                      <input
+                        type="number"
+                        min={0}
+                        disabled={!enabled}
+                        aria-label={`${provider.name} 预警阈值`}
+                        value={threshold}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          if (Number.isFinite(v) && v >= 0) {
+                            onAlertChange(provider.id, Math.round(v));
+                          }
+                        }}
+                      />
+                    </label>
+                    <label className="switch">
+                      <input
+                        type="checkbox"
+                        checked={enabled}
+                        aria-label={`${provider.name} 额度提醒`}
+                        onChange={(e) => onAlertEnabledChange(provider.id, e.target.checked)}
+                      />
+                      <span>{enabled ? "启用" : "关闭"}</span>
+                    </label>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
           {import.meta.env.DEV && (
             <button
               className="btn small"

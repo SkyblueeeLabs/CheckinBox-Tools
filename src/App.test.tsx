@@ -16,7 +16,7 @@ const overview: Overview = {
 };
 const config: AppConfig = {
   scheduler: { enabled: true, syncEnabled: true, agents: {} },
-  activeAccounts: {}, alertThresholds: {},
+  activeAccounts: {}, alertThresholds: {}, alertEnabled: {},
   closeAction: "ask", notificationsEnabled: true, uiRefreshSeconds: 45,
   agentVisibility: {},
 };

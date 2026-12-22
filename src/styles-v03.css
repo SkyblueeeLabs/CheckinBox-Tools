@@ -1715,6 +1715,15 @@ html[data-platform="macos"] .launch-inner {
   flex-wrap: wrap;
 }
 
+/* 设置页顶部 tab 栏吸顶在顶栏下方：从通知跳转到某个板块时仍能保留 tab 可见 */
+.settings .set-header {
+  position: sticky;
+  top: 70px;
+  z-index: 5;
+  padding: 8px 0;
+  background: var(--surface);
+}
+
 .set-header .set-tabs {
   margin-top: 0;
   padding: 3px;

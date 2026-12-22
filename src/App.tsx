@@ -113,6 +113,8 @@ export default function App() {
   const [notices, setNotices] = useState<Notice[] | null>(null);
   const [noticeError, setNoticeError] = useState<string | null>(null);
   const [noticesOpen, setNoticesOpen] = useState(false);
+  /** 从通知等入口跳转设置页时，要求展开并定位到指定设置块 */
+  const [settingsFocus, setSettingsFocus] = useState<{ block: string; nonce: number } | null>(null);
   const [markingNotices, setMarkingNotices] = useState(false);
   const toastSeq = useRef(0);
   const refreshSeq = useRef(0);
@@ -771,15 +773,41 @@ export default function App() {
   const patchAlert = useCallback((providerId: string, value: number) => {
     setOverview((prev) => {
       if (!prev) return prev;
+      const alertEnabled = prev.agents[providerId]?.alertEnabled ?? true;
       return {
         ...prev,
         accounts: prev.accounts.map((a) =>
-          a.account.provider === providerId ? { ...a, isLow: (a.quota?.totalRemaining ?? 0) < value, alertThreshold: value } : a
+          a.account.provider === providerId
+            ? { ...a, isLow: alertEnabled && (a.quota?.totalRemaining ?? 0) < value, alertThreshold: value }
+            : a
         ),
       };
     });
     void api
       .setAlertThreshold(providerId, value)
+      .then((cfg) => setConfig(cfg))
+      .catch((e) => pushToast("err", `保存失败：${e}`));
+  }, [pushToast]);
+
+  /** 开关某个 agent 的额度提醒 */
+  const patchAlertEnabled = useCallback((providerId: string, enabled: boolean) => {
+    setOverview((prev) => {
+      if (!prev) return prev;
+      const agent = prev.agents[providerId];
+      return {
+        ...prev,
+        agents: agent
+          ? { ...prev.agents, [providerId]: { ...agent, alertEnabled: enabled } }
+          : prev.agents,
+        accounts: prev.accounts.map((a) =>
+          a.account.provider === providerId
+            ? { ...a, isLow: enabled && (a.quota?.totalRemaining ?? 0) < (a.alertThreshold ?? 200) }
+            : a
+        ),
+      };
+    });
+    void api
+      .setAlertEnabled(providerId, enabled)
       .then((cfg) => setConfig(cfg))
       .catch((e) => pushToast("err", `保存失败：${e}`));
   }, [pushToast]);
@@ -1088,6 +1116,16 @@ export default function App() {
     }
   };
 
+  const openSettingsBlock = useCallback((block: string) => {
+    setSettingsFocus({ block, nonce: Date.now() });
+    setSelected(SETTINGS_ID);
+  }, []);
+
+  // 离开设置页后清掉跳转定位，之后从侧栏正常进入设置时恢复默认折叠状态
+  useEffect(() => {
+    if (selected !== SETTINGS_ID) setSettingsFocus(null);
+  }, [selected]);
+
   const unread = notices?.filter((notice) => !notice.read).length ?? 0;
   const noticesButton = (
     <div className="notice-popover-wrap" ref={noticeWrapRef}>
@@ -1121,7 +1159,7 @@ export default function App() {
           onMarkRead={() => void markNoticesRead()}
           onRetry={() => void refreshNotices()}
           onClose={() => setNoticesOpen(false)}
-          onOpenSettings={() => setSelected(SETTINGS_ID)}
+          onOpenSettings={() => openSettingsBlock("notify")}
         />
       )}
     </div>
@@ -1644,9 +1682,12 @@ export default function App() {
             autostartEnabled={autostart}
             onAutostartChange={(enabled) => void changeAutostart(enabled)}
             onNotificationsEnabled={(enabled) => void changeNotifications(enabled)}
+            onAlertChange={patchAlert}
+            onAlertEnabledChange={patchAlertEnabled}
             onTestNotification={() => void testNotification()}
             onStartTour={startTour}
             onOpenChangelog={() => setChangelogOpen(true)}
+            focusBlock={settingsFocus}
           />
         ) : inWebPerks ? (
           <WebPerksPanel onOpenWebsite={openWebsite} />
@@ -1667,7 +1708,6 @@ export default function App() {
             onAddAccount={(id: string) => { void startDeviceAuth(id); }}
             onScheduleChange={(id, patch) => patchSchedule(id, patch)}
             onClaimModeChange={changeClaimMode}
-            onAlertChange={patchAlert}
             onChatSyncChange={patchChatSync}
             settings={{
               open: agentSettings?.providerId === current.provider.id,

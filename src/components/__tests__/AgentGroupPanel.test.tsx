@@ -68,7 +68,6 @@ function renderPanel(
       onDiscover={noop}
       onAddAccount={noop}
       onSwitchClient={noop}
-      onAlertChange={noop}
       onScheduleChange={noop}
       onChatSyncChange={onChatSyncChange}
       settings={closedSettings}

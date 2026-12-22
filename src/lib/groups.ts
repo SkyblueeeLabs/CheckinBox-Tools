@@ -122,6 +122,7 @@ export function buildGroups(overview: Overview): AgentGroup[] {
         alertThreshold: overview.accounts
           .find((a) => a.account.provider === provider.id)
           ?.alertThreshold,
+        alertEnabled: overview.agents[provider.id]?.alertEnabled ?? true,
       },
     };
   });

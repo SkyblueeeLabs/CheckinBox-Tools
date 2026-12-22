@@ -276,6 +276,7 @@ pub struct QuotaPoint {
 #[serde(rename_all = "camelCase")]
 pub struct AgentScheduleView {
     pub enabled: bool,
+    pub alert_enabled: bool,
     pub start_minute: u32,
     pub end_minute: u32,
     pub account_count: usize,
@@ -638,6 +639,7 @@ pub async fn overview(state: State<'_, AppState>) -> Result<Overview, String> { 
                 None => (None, 0, 0),
             };
         let threshold = config.alert_threshold_of(&account.provider);
+        let alert_enabled = config.alert_enabled_of(&account.provider);
         let trend = quota_history::recent_of(&account.provider, &account.id, 7)
             .unwrap_or_default()
             .into_iter()
@@ -646,12 +648,13 @@ pub async fn overview(state: State<'_, AppState>) -> Result<Overview, String> { 
                 remaining: s.remaining,
             })
             .collect();
-        // 积分是否低于预警阈值
-        let is_low = fetched
-            .quota
-            .as_ref()
-            .map(|q| q.total_remaining < threshold as f64)
-            .unwrap_or(false);
+        // 积分是否低于预警阈值（该平台关闭额度提醒时不标红）
+        let is_low = alert_enabled
+            && fetched
+                .quota
+                .as_ref()
+                .map(|q| q.total_remaining < threshold as f64)
+                .unwrap_or(false);
 
         // Qoder 每日 100 的逐包到期：平台接口只给聚合值（expiresAt=9999），
         // 网页端逐包明细需要网页登录态；这里用本地签到日志回填（仅记录本工具领过的批次）。
@@ -763,6 +766,7 @@ pub async fn overview(state: State<'_, AppState>) -> Result<Overview, String> { 
             provider.id().to_string(),
             AgentScheduleView {
                 enabled: cfg.enabled,
+                alert_enabled: config.alert_enabled_of(provider.id()),
                 start_minute: cfg.start_minute,
                 end_minute: cfg.end_minute,
                 account_count: list.len(),
@@ -1973,11 +1977,16 @@ fn maybe_notify_quota(
     let now_ms = chrono::Local::now().timestamp_millis();
     let today = scheduler::today();
 
-    let threshold = state
-        .config
-        .lock()
-        .unwrap()
-        .alert_threshold_of(&account.provider);
+    let (alert_enabled, threshold) = {
+        let config = state.config.lock().unwrap();
+        (
+            config.alert_enabled_of(&account.provider),
+            config.alert_threshold_of(&account.provider),
+        )
+    };
+    if !alert_enabled {
+        return;
+    }
     if quota.total_remaining < threshold as f64 {
         let key = format!("low:{}:{}:{today}", account.provider, account.id);
         send_notification(
@@ -2036,6 +2045,19 @@ pub async fn set_alert_threshold(
 ) -> Result<AppConfig, String> {
     state.update_config(|config| {
         config.set_alert_threshold(&provider_id, value);
+        Ok(())
+    })
+}
+
+/// 开关某个 agent 的额度提醒（关闭后不标红、不发低额度/到期提醒）。
+#[tauri::command]
+pub async fn set_alert_enabled(
+    state: State<'_, AppState>,
+    provider_id: String,
+    enabled: bool,
+) -> Result<AppConfig, String> {
+    state.update_config(|config| {
+        config.set_alert_enabled(&provider_id, enabled);
         Ok(())
     })
 }

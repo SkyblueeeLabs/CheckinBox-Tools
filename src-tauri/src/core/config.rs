@@ -325,6 +325,10 @@ pub struct AppConfig {
     /// 借鉴 Cockpit Tools 的 `*_quota_alert_threshold`。
     #[serde(default)]
     pub alert_thresholds: BTreeMap<String, u32>,
+    /// 每个 agent 的额度提醒开关（缺省开启）。
+    /// 关闭后该平台不再标红，也不生成低额度 / 即将到期提醒。
+    #[serde(default)]
+    pub alert_enabled: BTreeMap<String, bool>,
     /// 侧栏 agent 的显示顺序（拖拽调序后落盘）。
     /// 没列出的平台排在最后（按注册顺序）。
     /// 默认值按「自动签到 → 需手动领取 → 仅查看额度」排好，见 `default_agent_order`。
@@ -402,6 +406,7 @@ impl Default for AppConfig {
             active_accounts: BTreeMap::new(),
             client_paths: BTreeMap::new(),
             alert_thresholds: BTreeMap::new(),
+            alert_enabled: BTreeMap::new(),
             agent_order: default_agent_order(),
             close_action: CloseAction::default(),
             lightweight_enabled: false,
@@ -480,6 +485,15 @@ impl AppConfig {
         self.alert_thresholds.insert(provider.to_string(), value);
     }
 
+    /// 某 agent 的额度提醒开关（默认开启）。
+    pub fn alert_enabled_of(&self, provider: &str) -> bool {
+        self.alert_enabled.get(provider).copied().unwrap_or(true)
+    }
+
+    pub fn set_alert_enabled(&mut self, provider: &str, enabled: bool) {
+        self.alert_enabled.insert(provider.to_string(), enabled);
+    }
+
     /// 某 agent 的数据自动同步间隔（分钟）。
     pub fn refresh_interval_of(&self, provider: &str) -> u32 {
         self.scheduler
@@ -554,6 +568,25 @@ mod tests {
         let raw = r#"{"enabled":true,"startMinute":360,"endMinute":480}"#;
         let parsed: AgentScheduleConfig = serde_json::from_str(raw).unwrap();
         assert!(parsed.chat_sync_enabled);
+    }
+
+    #[test]
+    fn 额度提醒默认开启且按agent独立开关() {
+        let mut config = AppConfig::default();
+        assert!(config.alert_enabled_of("workbuddy"));
+        assert!(config.alert_enabled_of("minimax"));
+
+        config.set_alert_enabled("workbuddy", false);
+        assert!(!config.alert_enabled_of("workbuddy"));
+        assert!(config.alert_enabled_of("minimax"), "只影响被关闭的平台");
+
+        let raw = serde_json::to_string(&config).unwrap();
+        let back: AppConfig = serde_json::from_str(&raw).unwrap();
+        assert!(!back.alert_enabled_of("workbuddy"));
+        assert!(back.alert_enabled_of("minimax"));
+        // 旧配置没有这个字段时按开启处理
+        let old: AppConfig = serde_json::from_str("{}").unwrap();
+        assert!(old.alert_enabled_of("workbuddy"));
     }
 
     #[test]

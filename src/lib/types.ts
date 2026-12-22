@@ -224,6 +224,8 @@ export interface AgentScheduleView {
   todayClaimed: number;
   todayClaimable: number;
   alertThreshold?: number;
+  /** 该 agent 是否开启额度提醒（缺省开启） */
+  alertEnabled?: boolean;
   /** 该 agent 的数据自动同步间隔（分钟） */
   refreshIntervalMinutes: number;
   /** 客户端当前实际登录的账号（读不到就是 undefined） */
@@ -478,6 +480,8 @@ export interface AppConfig {
   /** 每个 agent 当前激活的账号 id */
   activeAccounts: Record<string, string>;
   alertThresholds: Record<string, number>;
+  /** 每个 agent 的额度提醒开关（缺省开启） */
+  alertEnabled: Record<string, boolean>;
   /** 关闭主窗口时的行为（默认每次询问） */
   closeAction: CloseAction;
   /** 是否开启轻量模式：开启后关闭主窗口优先进入轻量模式 */
