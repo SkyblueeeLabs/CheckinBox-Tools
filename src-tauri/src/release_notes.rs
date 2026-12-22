@@ -11,6 +11,18 @@ use crate::notifications::{self, NoticeKind};
 /// (版本号, 说明正文)。正文按行分段展示。
 const NOTES: &[(&str, &str)] = &[
     (
+        "0.3.7",
+        "新增：WorkBuddy → CodeBuddy CLI 登录态同步（Windows / macOS 双端，感谢 [@Aliuyanfeng](https://github.com/Aliuyanfeng) 提出 [issue #10](https://github.com/SkyblueeeLabs/CheckinBox-Tools/issues/10)）——\n\
+         在 WorkBuddy「设置 → 换号」开启开关后，切号与后台续期会自动同步 ~/.codebuddy/settings.json 登录态，不破坏其他 CLI 配置。\n\
+         新增：Trae CN → Trae CLI 登录态同步（Windows / macOS 双端）——在 Trae CN「设置 → 换号」按需开启，切号与续期同步 ~/.trae/cli/auth.json\n\
+         （说明：Trae CLI 对话目前需付费会员，免费账号同步后发起对话会提示升级权益）。\n\
+         新增：按平台独立开关额度提醒——设置页「应用内提醒」可按平台关闭提醒或调整阈值，通知弹窗点「提醒设置」直达对应板块。\n\
+         修复：豆包积分消耗与逐包明细口径（感谢 [@1301104549](https://github.com/1301104549) 反馈 [issue #12](https://github.com/SkyblueeeLabs/CheckinBox-Tools/issues/12)）——\n\
+         展示有效期内各资源包明细与到期时间，不再混入已过期历史活动累计，已消耗与剩余口径一致。\n\
+         优化：WorkBuddy 后台续期对齐官方网关，支持单账号单飞锁、运行期避让、401 自动重试与续期回写。\n\
+         说明：macOS 应用内更新首次实测——若你从 v0.3.6 通过应用内更新升级到本版，欢迎到 [GitHub Issues](https://github.com/SkyblueeeLabs/CheckinBox-Tools/issues) 反馈体验或异常。",
+    ),
+    (
         "0.3.6",
         "新增：macOS 应用内自动更新——从本版起 macOS 也能在应用内检查、下载并安装新版本，不再手动下载 dmg；\n\
          首次安装仍需按 Gatekeeper 指引放行一次，之后升级不再触发。\n\

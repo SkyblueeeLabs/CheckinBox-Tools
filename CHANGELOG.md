@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.3.7] - 2026-12-22
+
+### 新增
+
+- **WorkBuddy → CodeBuddy CLI 登录态同步（Windows / macOS 双端，感谢 [@Aliuyanfeng](https://github.com/Aliuyanfeng) 在 [issue #10](https://github.com/SkyblueeeLabs/CheckinBox-Tools/issues/10) 中提出）**：
+  在 WorkBuddy「设置 → 换号」里开启开关（默认关闭）后，切换账号与后台自动续期时同步更新
+  `~/.codebuddy/settings.json` 中的登录态，不影响 CLI 原有其他配置；开启时若客户端已登录会自动对齐一次。
+- **Trae CN → Trae CLI 登录态同步（Windows / macOS 双端）**：在 Trae CN「设置 → 换号」里开启开关（默认关闭）后，
+  切换账号与令牌续期时同步写入 `~/.trae/cli/auth.json`。说明：Trae CLI 对话功能目前需付费会员，
+  免费账号同步后登录态有效，发起对话会提示升级权益，请按需开启。
+- **按平台独立开关额度提醒**：设置页「应用内提醒」按平台展示额度提醒开关与预警阈值，
+  关闭后卡片不再标红、也不再发送低额度与到期提醒；原平台面板里的预警阈值入口统一收口到设置页，
+  通知弹窗点「提醒设置」可直接跳转并定位到对应板块，设置页 tab 栏吸顶保持可见。
+
+### 修复与优化
+
+- **豆包积分消耗与逐包明细口径（感谢 [@1301104549](https://github.com/1301104549) 在 [issue #12](https://github.com/SkyblueeeLabs/CheckinBox-Tools/issues/12) 中反馈）**：
+  接入豆包逐包额度明细接口，按类型与包名分组展示各有效期批次的已用 / 总量 / 到期时间（默认展开，悬停可看精确到期时刻）；
+  不再把历史已过期活动累计计入总发放，修正已消耗与剩余额度的统计一致性，并避免与月度额度窗口重复展示。
+- **WorkBuddy 后台续期可靠性**：对齐官方刷新网关与续期流程，补齐 token 与 refresh token 过期时间解析、
+  单账号单飞锁、客户端运行期避让及 401 自动续期重试，续期成功后按需回写客户端登录态。
+
+### 说明
+
+- **macOS 应用内更新首次实测**：上版 `v0.3.6` 刚上线 macOS 应用内自动更新，本版是首次完整升级验证——
+  `v0.3.6` 的 macOS 用户欢迎直接在应用内点「立即更新」体验；如遇下载、验签、重启或拦截异常，
+  欢迎到 [GitHub Issues](https://github.com/SkyblueeeLabs/CheckinBox-Tools/issues) 反馈，也可直接下载 dmg 覆盖安装。
+
 ## [0.3.6] - 2026-12-21
 
 ### 新增
