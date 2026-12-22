@@ -765,44 +765,53 @@ fn parse_quota_summary(summary: &Value, detail: Option<&Value>) -> Quota {
     }
 
     // 3) 订阅周期窗口（window_limit_section：按使用百分比展示）
-    if let Some(groups) = data
-        .and_then(|d| d.get("window_limit_section"))
-        .and_then(|w| w.get("window_limit_groups"))
-        .and_then(Value::as_array)
-    {
-        for group in groups {
-            let gname = group
-                .get("feature_group_name")
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            for w in group
-                .get("window_limits")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-            {
-                let Some(used_pct) = w.get("used_percent").and_then(json_f64) else {
-                    continue;
-                };
-                let wt = w.get("window_type").and_then(json_i64).unwrap_or(0);
-                let label = match wt {
-                    1 => "当前时段".to_string(),
-                    2 => "近 7 天".to_string(),
-                    _ if !gname.is_empty() => format!("{gname}·窗口{wt}"),
-                    _ => format!("窗口 {wt}"),
-                };
-                let end_ms = w.get("end_time").and_then(json_i64).map(normalize_ms).unwrap_or(0);
-                let clamped_used = used_pct.clamp(0.0, 100.0);
-                credit_groups.push(CreditGroup {
-                    kind: format!("window_{wt}"),
-                    name: label,
-                    total: 100.0,
-                    used: clamped_used,
-                    remaining: (100.0 - clamped_used).max(0.0),
-                    count: 1,
-                    time_ms: end_ms,
-                    uses_expiry: false,
-                });
+    //    仅在逐包明细缺失时兜底：detail 已包含套餐与赠送分组（含精确金额），
+    //    再叠加 window_limit_section 会重复展示套餐额度（例如 monthly_quota / 窗口 4）。
+    if !used_detail_items {
+        if let Some(groups) = data
+            .and_then(|d| d.get("window_limit_section"))
+            .and_then(|w| w.get("window_limit_groups"))
+            .and_then(Value::as_array)
+        {
+            for group in groups {
+                let gname = group
+                    .get("feature_group_name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                for w in group
+                    .get("window_limits")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                {
+                    let Some(used_pct) = w.get("used_percent").and_then(json_f64) else {
+                        continue;
+                    };
+                    let wt = w.get("window_type").and_then(json_i64).unwrap_or(0);
+                    let label = match wt {
+                        1 => "当前时段".to_string(),
+                        2 => "近 7 天".to_string(),
+                        4 => "月度额度".to_string(),
+                        _ if !gname.is_empty() => format!("{gname}·窗口{wt}"),
+                        _ => format!("窗口 {wt}"),
+                    };
+                    let end_ms = w
+                        .get("end_time")
+                        .and_then(json_i64)
+                        .map(normalize_ms)
+                        .unwrap_or(0);
+                    let clamped_used = used_pct.clamp(0.0, 100.0);
+                    credit_groups.push(CreditGroup {
+                        kind: format!("window_{wt}"),
+                        name: label,
+                        total: 100.0,
+                        used: clamped_used,
+                        remaining: (100.0 - clamped_used).max(0.0),
+                        count: 1,
+                        time_ms: end_ms,
+                        uses_expiry: false,
+                    });
+                }
             }
         }
     }
@@ -2103,6 +2112,102 @@ mod tests {
         assert_eq!(signin.remaining, 200.0);
         assert_eq!(signin.count, 1);
         assert_eq!(signin.time_ms, 1799395260000);
+    }
+
+    #[test]
+    fn 有逐包明细时不再重复追加月度额度窗口() {
+        // 2026-12-22 实测：detail 已返回「套餐」与「赠送」分组，summary 的
+        // window_limit_section 仍会带一份 monthly_quota（window_type=4）百分比窗口，
+        // 旧逻辑会多出一个「窗口 4」分组且把金额显示成 100。
+        let summary = json!({
+            "code": 0,
+            "data": {
+                "quota_remaining_amount": "2,342",
+                "current_subscription": {
+                    "display": { "short_name": "免费体验" }
+                },
+                "window_limit_section": {
+                    "window_limit_groups": [{
+                        "feature_group": "monthly_quota",
+                        "feature_group_name": "",
+                        "window_limits": [{
+                            "end_time": 1799043295597i64,
+                            "total_amount": "2,142",
+                            "used_amount": "0",
+                            "used_percent": 0,
+                            "window_type": 4
+                        }]
+                    }]
+                }
+            }
+        });
+        let detail = json!({
+            "code": 0,
+            "data": {
+                "total_remaining_amount": "2,342",
+                "groups": [
+                    {
+                        "category": 1,
+                        "title": "套餐",
+                        "items": [{
+                            "category": 1,
+                            "display_name": "豆包工作体验套餐",
+                            "end_time": 1799043295597i64,
+                            "time_type": 2,
+                            "total_amount": "2,142",
+                            "used_amount": "0"
+                        }]
+                    },
+                    {
+                        "category": 3,
+                        "title": "赠送",
+                        "items": [{
+                            "category": 3,
+                            "display_name": "每日签到赠送",
+                            "end_time": 1799395260000i64,
+                            "time_type": 2,
+                            "total_amount": "200",
+                            "used_amount": "0"
+                        }]
+                    }
+                ]
+            }
+        });
+
+        let q = parse_quota_summary(&summary, Some(&detail));
+        assert_eq!(q.total_granted, 2342.0);
+        assert_eq!(q.total_consumed, 0.0);
+        assert_eq!(q.total_remaining, 2342.0);
+        assert_eq!(q.credit_groups.len(), 2);
+        assert!(q.credit_groups.iter().any(|g| g.name == "豆包工作体验套餐"));
+        assert!(q.credit_groups.iter().any(|g| g.name == "每日签到赠送"));
+        assert!(q.credit_groups.iter().all(|g| !g.name.contains("窗口")));
+    }
+
+    #[test]
+    fn 无逐包明细时月度窗口回退为月度额度() {
+        let summary = json!({
+            "code": 0,
+            "data": {
+                "quota_remaining_amount": "0",
+                "window_limit_section": {
+                    "window_limit_groups": [{
+                        "feature_group": "monthly_quota",
+                        "feature_group_name": "",
+                        "window_limits": [{
+                            "end_time": 1799043295597i64,
+                            "total_amount": "2,142",
+                            "used_amount": "0",
+                            "used_percent": 0,
+                            "window_type": 4
+                        }]
+                    }]
+                }
+            }
+        });
+        let q = parse_quota_summary(&summary, None);
+        assert_eq!(q.credit_groups.len(), 1);
+        assert_eq!(q.credit_groups[0].name, "月度额度");
     }
 
     #[tokio::test]
