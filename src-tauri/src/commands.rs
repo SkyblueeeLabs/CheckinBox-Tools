@@ -79,8 +79,9 @@ impl AppState {
         // 结果每天固定一个号报 9095。启动时收口一次（幂等，唯一号原样保留）。
         dedupe_trae_checkin_devices(&mut store);
         let store = Arc::new(Mutex::new(store));
-        // 401 抢救路径的凭据读写钩子（见 providers/minimax.rs::set_cred_hooks）
-        crate::providers::minimax::set_cred_hooks(minimax_persist_hook, minimax_fetch_hook);
+        // 401 抢救路径的凭据读写钩子（见 providers/minimax.rs / workbuddy.rs::set_cred_hooks）
+        crate::providers::minimax::set_cred_hooks(pool_persist_hook, pool_fetch_hook);
+        crate::providers::workbuddy::set_cred_hooks(pool_persist_hook, pool_fetch_hook);
         let _ = POOL.set(store.clone());
         Self {
             store,
@@ -119,9 +120,9 @@ impl AppState {
     }
 }
 
-/// 401 抢救刷新后的落盘钩子（providers/minimax.rs 经 set_cred_hooks 调进来）：
+/// 401 抢救刷新后的落盘钩子（providers 经 set_cred_hooks 调进来）：
 /// 只有池里已存在该账号时才回写，绝不凭空造条目。
-fn minimax_persist_hook(provider_id: &str, account_id: &str, cred: &serde_json::Value) {
+fn pool_persist_hook(provider_id: &str, account_id: &str, cred: &serde_json::Value) {
     let Some(pool) = POOL.get() else { return };
     let mut store = pool.lock().unwrap();
     if let Some(account) = store
@@ -134,7 +135,7 @@ fn minimax_persist_hook(provider_id: &str, account_id: &str, cred: &serde_json::
 }
 
 /// 401 抢救时先看一眼池里有没有别的任务刚刷新出的新凭据。
-fn minimax_fetch_hook(provider_id: &str, account_id: &str) -> Option<serde_json::Value> {
+fn pool_fetch_hook(provider_id: &str, account_id: &str) -> Option<serde_json::Value> {
     let pool = POOL.get()?;
     pool.lock()
         .unwrap()
@@ -991,12 +992,18 @@ pub async fn workbuddy_credit_packages(
     page: u32,
 ) -> Result<crate::providers::workbuddy::CreditPackagePage, String> {
     let store = state.store.lock().unwrap().clone();
+    let account = store
+        .list_of("workbuddy")
+        .into_iter()
+        .find(|a| a.id == account_id)
+        .ok_or_else(|| format!("账号不存在：{account_id}"))?;
     let cred = store
         .credential("workbuddy", &account_id)
         .map_err(|e| e.to_string())?;
+    let cred = ensure_fresh_cred(&state, &account, &cred).await;
     state
         .workbuddy
-        .credit_packages(&cred, &kind, expired, page)
+        .credit_packages(&account, &cred, &kind, expired, page)
         .await
         .map_err(|e| e.to_string())
 }
@@ -1008,12 +1015,18 @@ pub async fn workbuddy_credit_usage(
     account_id: String,
 ) -> Result<crate::providers::workbuddy::CreditUsagePage, String> {
     let store = state.store.lock().unwrap().clone();
+    let account = store
+        .list_of("workbuddy")
+        .into_iter()
+        .find(|a| a.id == account_id)
+        .ok_or_else(|| format!("账号不存在：{account_id}"))?;
     let cred = store
         .credential("workbuddy", &account_id)
         .map_err(|e| e.to_string())?;
+    let cred = ensure_fresh_cred(&state, &account, &cred).await;
     state
         .workbuddy
-        .credit_usage(&cred)
+        .credit_usage(&account, &cred)
         .await
         .map_err(|e| e.to_string())
 }
@@ -2401,6 +2414,7 @@ pub async fn fetch_workbuddy_free_models(
     let cred = store
         .credential("workbuddy", &account.id)
         .map_err(|e| e.to_string())?;
+    let cred = ensure_fresh_cred(&state, &account, &cred).await;
     crate::providers::workbuddy::fetch_free_models(&cred)
         .await
         .map_err(|e| e.to_string())
@@ -3500,6 +3514,9 @@ async fn ensure_fresh_cred(
     if account.provider == "codearts" {
         return ensure_fresh_codearts(state, account, cred).await;
     }
+    if account.provider == "workbuddy" {
+        return crate::providers::workbuddy::ensure_fresh(account, cred).await;
+    }
     if account.provider != "minimax" {
         // 其他平台的 token 有效期是「天」级，池里的快照直接够用
         return cred.clone();
@@ -3795,16 +3812,9 @@ fn codearts_needs_refresh(cred: &serde_json::Value, now_ms: i64) -> bool {
 /// WorkBuddy 凭据提前多久算「临期」（30 分钟）。
 const WORKBUDDY_REFRESH_AHEAD_MS: i64 = 30 * 60 * 1000;
 
-/// WorkBuddy 凭据到期时间（ms）：优先 `expires_at`，没有就从 access token 的 exp 推。
+/// WorkBuddy 凭据到期时间（ms）：兼容旧秒级数据，没有就按 JWT exp 推。
 fn workbuddy_expiry_ms(cred: &serde_json::Value) -> i64 {
-    let stored = cred["expires_at"].as_i64().unwrap_or(0);
-    if stored > 0 {
-        return stored;
-    }
-    cred["access_token"]
-        .as_str()
-        .and_then(crate::providers::workbuddy::token_exp_ms)
-        .unwrap_or(0)
+    crate::providers::workbuddy::cred_expiry_ms(cred)
 }
 
 fn trae_needs_refresh(cred: &serde_json::Value, now_ms: i64) -> bool {
@@ -3987,8 +3997,8 @@ async fn switch_cred_guard(
         // 写进客户端的必须是活凭据：池里的快照可能是很久以前捕获的，
         // 它的 refresh token 也可能已被客户端自己轮换（客户端启动后刷新
         // invalid_grant → 退回登录页，用户被迫重新登录）。有效期 28 天，
-        // 只在真正临期时刷新，避免无谓轮换 RT。
-        let lock = refresh_lock_for(account).await;
+        // 只在真正临期时刷新，避免无谓轮换 RT；与后台续期/401 抢救共用同一把锁。
+        let lock = crate::providers::workbuddy::account_lock(account).await;
         let _guard = lock.lock().await;
         let current = state
             .store

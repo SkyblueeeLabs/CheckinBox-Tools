@@ -1036,14 +1036,49 @@ pub fn workbuddy_client_login() -> Option<(crate::core::provider::Account, Value
                 last_used: None,
                 origin: "WorkBuddy 客户端登录态".to_string(),
             };
-            let cred = json!({
+            let last_refresh_at = session["auth"]["lastRefreshTime"]
+                .as_i64()
+                .map(crate::providers::workbuddy::normalize_ms)
+                .unwrap_or(0);
+            let refresh_expires_at = session["auth"]["refreshExpiresAt"]
+                .as_i64()
+                .map(crate::providers::workbuddy::normalize_ms)
+                .unwrap_or(0);
+            let enterprise_id = [
+                &session["enterpriseId"],
+                &session["enterprise_id"],
+                &session["account"]["enterpriseId"],
+                &session["account"]["enterprise_id"],
+            ]
+            .into_iter()
+            .find_map(|value| {
+                value
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+            })
+            .unwrap_or_default();
+            let mut cred = json!({
                 "access_token": access,
                 "refresh_token": session["auth"]["refreshToken"].as_str().unwrap_or(""),
-                "expires_at": session["auth"]["expiresAt"].as_i64().unwrap_or(0),
+                "expires_at": session["auth"]["expiresAt"]
+                    .as_i64()
+                    .map(crate::providers::workbuddy::normalize_ms)
+                    .unwrap_or(0),
                 "uid": uid,
                 "domain": session["auth"]["domain"].as_str().unwrap_or(""),
                 "account_profile": session["account"].clone(),
             });
+            if last_refresh_at > 0 {
+                cred["last_refresh_at"] = json!(last_refresh_at);
+            }
+            if refresh_expires_at > 0 {
+                cred["refresh_expires_at"] = json!(refresh_expires_at);
+            }
+            if !enterprise_id.is_empty() {
+                cred["enterprise_id"] = json!(enterprise_id);
+            }
             return Some((account, cred));
         }
     }
@@ -1066,14 +1101,41 @@ pub fn workbuddy_client_login() -> Option<(crate::core::provider::Account, Value
         last_used: None,
         origin: "WorkBuddy 客户端登录态".to_string(),
     };
-    let cred = json!({
+    let mut cred = json!({
         "access_token": secret["token"].as_str().unwrap_or(""),
         "refresh_token": secret["refreshToken"].as_str().unwrap_or(""),
-        "expires_at": secret["expiresAt"].as_i64().unwrap_or(0),
+        "expires_at": secret["expiresAt"]
+            .as_i64()
+            .map(crate::providers::workbuddy::normalize_ms)
+            .unwrap_or(0),
         "uid": uid,
         "domain": secret["domain"].as_str().unwrap_or(""),
         "account_profile": secret["account"].clone(),
     });
+    if let Some(last) = secret["lastRefreshTime"]
+        .as_i64()
+        .map(crate::providers::workbuddy::normalize_ms)
+        .filter(|v| *v > 0)
+    {
+        cred["last_refresh_at"] = json!(last);
+    }
+    if let Some(exp) = secret["refreshExpiresAt"]
+        .as_i64()
+        .map(crate::providers::workbuddy::normalize_ms)
+        .filter(|v| *v > 0)
+    {
+        cred["refresh_expires_at"] = json!(exp);
+    }
+    let enterprise = secret["enterpriseId"]
+        .as_str()
+        .or_else(|| secret["enterprise_id"].as_str())
+        .or_else(|| secret["account"]["enterpriseId"].as_str())
+        .or_else(|| secret["account"]["enterprise_id"].as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if let Some(ent) = enterprise {
+        cred["enterprise_id"] = json!(ent);
+    }
     Some((account, cred))
 }
 

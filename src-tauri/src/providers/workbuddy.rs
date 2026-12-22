@@ -20,9 +20,13 @@
 //! 积分汇总  POST www.codebuddy.cn/billing/meter/get-user-resource-summary
 //! 包明细    POST /billing/meter/get-user-resource-{paid,free}-packages
 //! 消耗明细  POST /billing/meter/get-user-request-usage（需 X-Client-Platform: workbuddy）
-//! 刷新      POST www.codebuddy.cn/v2/plugin/auth/token/refresh（X-Refresh-Token 头）
+//! 刷新      POST copilot.tencent.com/v2/plugin/auth/token/refresh（X-Refresh-Token / X-Auth-Refresh-Source: plugin）
 //! 浏览器授权 POST /v2/plugin/auth/state?platform=workbuddy → authUrl → 轮询 token → 查询账号
 //! ```
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Instant;
 
 use anyhow::{anyhow, Result};
 use async_trait::async_trait;
@@ -201,6 +205,7 @@ impl WorkBuddyProvider {
         headers
     }
 
+    #[cfg(test)]
     async fn post_json(
         &self,
         path: &str,
@@ -229,6 +234,38 @@ impl WorkBuddyProvider {
         let status = resp.status();
         let body: Value = resp.json().await.unwrap_or(Value::Null);
         Ok((status, body))
+    }
+
+    /// 带鉴权抢救的请求：401 时单飞续期一次并重放一次（不会无限重试）。
+    async fn post_json_auth(
+        &self,
+        path: &str,
+        account: &Account,
+        cred: &Value,
+        body: Value,
+    ) -> Result<(reqwest::StatusCode, Value)> {
+        self.post_json_auth_with_headers(path, account, cred, body, &[])
+            .await
+    }
+
+    async fn post_json_auth_with_headers(
+        &self,
+        path: &str,
+        account: &Account,
+        cred: &Value,
+        body: Value,
+        extra: &[(&str, &str)],
+    ) -> Result<(reqwest::StatusCode, Value)> {
+        let (status, resp) = self
+            .post_json_with_headers(path, cred, body.clone(), extra)
+            .await?;
+        if status.as_u16() != 401 {
+            return Ok((status, resp));
+        }
+        let Some(fresh) = force_refresh_after_401(account, cred).await else {
+            return Ok((status, resp));
+        };
+        self.post_json_with_headers(path, &fresh, body, extra).await
     }
 }
 
@@ -452,6 +489,18 @@ fn browser_token_credential(body: &Value, now_ms: i64) -> Option<Value> {
             .find_map(|data| uid_value(&data["uid"]))
             .unwrap_or_default(),
         "domain": pick(&["domain"]).unwrap_or_default(),
+        "last_refresh_at": now_ms,
+        "refresh_expires_at": payloads(body)
+            .into_iter()
+            .find_map(|data| {
+                response_expiry_ms(
+                    data,
+                    ["refreshExpiresAt", "refresh_expires_at"],
+                    ["refreshExpiresIn", "refresh_expires_in"],
+                    now_ms,
+                )
+            })
+            .unwrap_or(0),
     }))
 }
 
@@ -609,6 +658,379 @@ impl WorkBuddyProvider {
         let profile = self.fetch_account_profile(cred, AUTH_BASE, None).await;
         with_identity(cred.clone(), profile.as_ref()).map(|(_, cred)| cred)
     }
+
+    /// 构造 WorkBuddy 刷新请求：固定走官方插件网关，来源头 `plugin`，
+    /// 账号 domain 只放在 `X-Domain` 头里（不是请求地址）。
+    fn refresh_request(&self, cred: &Value) -> Result<reqwest::RequestBuilder> {
+        let rt = cred["refresh_token"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| anyhow!("凭据里没有 refresh token"))?;
+        let mut req = self
+            .http
+            .post(format!("{AUTH_BASE}{REFRESH_PATH}"))
+            .header(
+                reqwest::header::AUTHORIZATION,
+                format!("Bearer {}", cred["access_token"].as_str().unwrap_or("")),
+            )
+            .header("X-Refresh-Token", rt)
+            .header("X-Auth-Refresh-Source", "plugin")
+            .header("accept", "application/json")
+            .json(&json!({}));
+        if let Some(domain) = non_empty(&cred["domain"]) {
+            req = req.header("X-Domain", domain);
+        }
+        Ok(req)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 凭据续期引擎（对齐 Cockpit Tools v1.6.5 的 WorkBuddy renewal 思路）
+// ---------------------------------------------------------------------------
+
+type CredPersistHook = fn(&str, &str, &Value);
+type CredFetchHook = fn(&str, &str) -> Option<Value>;
+
+static CRED_HOOKS: OnceLock<(CredPersistHook, CredFetchHook)> = OnceLock::new();
+
+/// 注册账号池读写钩子（由 commands 启动时挂上，provider 层不反向依赖 commands）。
+pub fn set_cred_hooks(persist: CredPersistHook, fetch: CredFetchHook) {
+    let _ = CRED_HOOKS.set((persist, fetch));
+}
+
+fn pool_fetch(account: &Account) -> Option<Value> {
+    let (_, fetch) = CRED_HOOKS.get()?;
+    fetch(&account.provider, &account.id)
+}
+
+fn pool_persist(account: &Account, cred: &Value) {
+    if let Some((persist, _)) = CRED_HOOKS.get() {
+        persist(&account.provider, &account.id, cred);
+    }
+}
+
+/// 提前多久开始续期（30 分钟）。
+const REFRESH_AHEAD_MS: i64 = 30 * 60 * 1000;
+/// 同一账号两次续期尝试的最小间隔（防止并发/短时间重复轮换 RT）。
+const RENEW_ATTEMPT_COOLDOWN_MS: u128 = 30_000;
+/// 续期失败后的退避时间。
+const RENEW_FAILURE_BACKOFF_MS: u128 = 15 * 60 * 1000;
+/// 秒/毫秒时间戳的判定阈值（1000 亿以下视为秒）。
+const MS_THRESHOLD: i64 = 100_000_000_000;
+
+static RENEWAL_LOCKS: OnceLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> = OnceLock::new();
+
+/// 每个账号一把续期锁：切号、后台同步、401 抢救共用，保证同一时刻只刷一次。
+pub async fn account_lock(account: &Account) -> Arc<tokio::sync::Mutex<()>> {
+    let locks = RENEWAL_LOCKS.get_or_init(|| Mutex::new(HashMap::new()));
+    let key = format!("{}:{}", account.provider, account.id);
+    let mut map = locks.lock().unwrap_or_else(|e| e.into_inner());
+    map.entry(key)
+        .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
+        .clone()
+}
+
+#[derive(Default)]
+struct RenewalAttempt {
+    last_attempt: Option<Instant>,
+    last_failure: Option<Instant>,
+}
+
+static RENEWAL_ATTEMPTS: OnceLock<Mutex<HashMap<String, RenewalAttempt>>> = OnceLock::new();
+
+fn attempts() -> &'static Mutex<HashMap<String, RenewalAttempt>> {
+    RENEWAL_ATTEMPTS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn begin_renew_attempt(account: &Account) -> bool {
+    let now = Instant::now();
+    let mut map = attempts().lock().unwrap_or_else(|e| e.into_inner());
+    let entry = map.entry(account.id.clone()).or_default();
+    if entry
+        .last_failure
+        .is_some_and(|at| now.saturating_duration_since(at).as_millis() < RENEW_FAILURE_BACKOFF_MS)
+    {
+        return false;
+    }
+    if entry
+        .last_attempt
+        .is_some_and(|at| now.saturating_duration_since(at).as_millis() < RENEW_ATTEMPT_COOLDOWN_MS)
+    {
+        return false;
+    }
+    entry.last_attempt = Some(now);
+    true
+}
+
+fn mark_renew_success(account: &Account) {
+    let mut map = attempts().lock().unwrap_or_else(|e| e.into_inner());
+    let entry = map.entry(account.id.clone()).or_default();
+    entry.last_failure = None;
+}
+
+fn mark_renew_failure(account: &Account) {
+    let mut map = attempts().lock().unwrap_or_else(|e| e.into_inner());
+    let entry = map.entry(account.id.clone()).or_default();
+    entry.last_failure = Some(Instant::now());
+}
+
+/// 秒/毫秒统一成毫秒。
+pub fn normalize_ms(value: i64) -> i64 {
+    if (1..MS_THRESHOLD).contains(&value) {
+        value.saturating_mul(1000)
+    } else {
+        value
+    }
+}
+
+/// 凭据到期时间（毫秒）：优先 `expires_at`（兼容旧秒级），否则从 access token 的 JWT exp 推。
+pub fn cred_expiry_ms(cred: &Value) -> i64 {
+    let stored = cred["expires_at"]
+        .as_i64()
+        .map(normalize_ms)
+        .unwrap_or(0);
+    if stored > 0 {
+        return stored;
+    }
+    cred["access_token"]
+        .as_str()
+        .and_then(token_exp_ms)
+        .unwrap_or(0)
+}
+
+fn cred_last_refresh_ms(cred: &Value) -> Option<i64> {
+    cred["last_refresh_at"]
+        .as_i64()
+        .map(normalize_ms)
+        .filter(|v| *v > 0)
+}
+
+fn cred_enterprise<'a>(cred: &'a Value, keys: &[&str]) -> Option<&'a str> {
+    keys.iter().find_map(|key| {
+        cred.get(*key)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    })
+}
+
+fn enterprise_of(cred: &Value) -> Option<&str> {
+    cred_enterprise(cred, &["enterprise_id", "enterpriseId"]).or_else(|| {
+        cred.get("account_profile")
+            .and_then(|profile| cred_enterprise(profile, &["enterpriseId", "enterprise_id"]))
+    })
+}
+
+/// 同 uid、同企业才算同一个账号（避免把同一 uid 的企业/个人租户凭据串了）。
+fn same_buddy_owner(account: &Account, cred: &Value, local: &Value) -> bool {
+    let target_uid = cred["uid"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| account.id.trim());
+    let local_uid = local["uid"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("");
+    if target_uid.is_empty()
+        || local_uid.is_empty()
+        || !target_uid.eq_ignore_ascii_case(local_uid)
+    {
+        return false;
+    }
+    enterprise_of(cred) == enterprise_of(local)
+}
+
+fn local_same_login(account: &Account, cred: &Value) -> Option<Value> {
+    let (_local_account, local_cred) = crate::core::client_switch::workbuddy_client_login()?;
+    same_buddy_owner(account, cred, &local_cred).then_some(local_cred)
+}
+
+/// 客户端里的凭据是否比池里的新：优先比较 lastRefreshTime，否则比较到期时间。
+fn local_cred_newer(local: &Value, current: &Value) -> bool {
+    let local_access = local["access_token"].as_str().unwrap_or("");
+    let local_refresh = local["refresh_token"].as_str().unwrap_or("");
+    if local_access.trim().is_empty() || local_refresh.trim().is_empty() {
+        return false;
+    }
+    if local_access == current["access_token"].as_str().unwrap_or("")
+        && local_refresh == current["refresh_token"].as_str().unwrap_or("")
+    {
+        return false;
+    }
+    let old_exp = cred_expiry_ms(current);
+    let new_exp = cred_expiry_ms(local);
+    if new_exp <= 0 {
+        return false;
+    }
+    match (cred_last_refresh_ms(current), cred_last_refresh_ms(local)) {
+        (Some(a), Some(b)) => b > a && new_exp >= old_exp,
+        _ => new_exp > old_exp,
+    }
+}
+
+fn adopt_local(current: &Value, local: &Value) -> Value {
+    let mut merged = current.clone();
+    for key in [
+        "access_token",
+        "refresh_token",
+        "expires_at",
+        "refresh_expires_at",
+        "last_refresh_at",
+        "domain",
+        "account_profile",
+    ] {
+        let value = &local[key];
+        let usable = match value {
+            Value::Null => false,
+            Value::String(text) => !text.trim().is_empty(),
+            _ => true,
+        };
+        if usable {
+            merged[key] = value.clone();
+        }
+    }
+    if merged["expires_at"].as_i64().unwrap_or(0) <= 0 {
+        let exp = cred_expiry_ms(local);
+        if exp > 0 {
+            merged["expires_at"] = json!(exp);
+        }
+    }
+    merged
+}
+
+fn needs_refresh(cred: &Value, now_ms: i64) -> bool {
+    let expires = cred_expiry_ms(cred);
+    expires > 0 && expires <= now_ms + REFRESH_AHEAD_MS
+}
+
+fn sync_refreshed_to_client(account: &Account, cred: &Value) {
+    let uid = cred["uid"]
+        .as_str()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or(&account.id);
+    if let Err(err) = crate::core::wb_session::write_refreshed_token(cred, uid) {
+        eprintln!("[WorkBuddy] 刷新后的凭据回写客户端失败（{}）：{err}", account.id);
+    }
+}
+
+async fn refresh_with_provider(account: &Account, current: &Value) -> Result<Value, String> {
+    let provider = WorkBuddyProvider::new();
+    provider
+        .refresh(account, current)
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "WorkBuddy 刷新未返回新凭据".to_string())
+}
+
+/// 后台/签到前的凭据保鲜：临期才处理，先核对本机客户端的最新凭据，
+/// 客户端仍在运行并持有同一账号时交给客户端续期，客户端未运行时自己续期并回写。
+pub async fn ensure_fresh(account: &Account, cred: &Value) -> Value {
+    let lock = account_lock(account).await;
+    let _guard = lock.lock().await;
+
+    let latest = pool_fetch(account).unwrap_or_else(|| cred.clone());
+    if latest != *cred {
+        return latest;
+    }
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    if !needs_refresh(&latest, now_ms) {
+        return latest;
+    }
+
+    let local = local_same_login(account, &latest);
+    if let Some(local_cred) = &local {
+        if local_cred_newer(local_cred, &latest) {
+            let merged = adopt_local(&latest, local_cred);
+            pool_persist(account, &merged);
+            return merged;
+        }
+        let process = crate::core::launcher::client_process_state("workbuddy");
+        if process != crate::core::launcher::ClientProcessState::Absent {
+            // 客户端在跑（或进程状态未知）：RT 可能正被客户端持有，别抢着轮换
+            return latest;
+        }
+    }
+
+    if !begin_renew_attempt(account) {
+        return latest;
+    }
+    match refresh_with_provider(account, &latest).await {
+        Ok(fresh) => {
+            if local.is_some() {
+                sync_refreshed_to_client(account, &fresh);
+            }
+            mark_renew_success(account);
+            pool_persist(account, &fresh);
+            fresh
+        }
+        Err(err) => {
+            eprintln!("[WorkBuddy] 后台续期失败（{}）：{err}", account.id);
+            if let Some(local_cred) = local_same_login(account, &latest) {
+                if local_cred_newer(&local_cred, &latest) {
+                    let merged = adopt_local(&latest, &local_cred);
+                    pool_persist(account, &merged);
+                    return merged;
+                }
+            }
+            mark_renew_failure(account);
+            latest
+        }
+    }
+}
+
+/// 接口返回 401 时的抢救：先看池里是否已有别的任务刷出的新凭据，再核对客户端，
+/// 都没有才强制续期一次并落盘；同一账号同一时刻只允许一个刷新在跑。
+pub async fn force_refresh_after_401(account: &Account, cred: &Value) -> Option<Value> {
+    let lock = account_lock(account).await;
+    let _guard = lock.lock().await;
+
+    let latest = pool_fetch(account).unwrap_or_else(|| cred.clone());
+    let rejected = cred["access_token"].as_str().unwrap_or("");
+    let latest_token = latest["access_token"].as_str().unwrap_or("");
+    if !latest_token.is_empty() && latest_token != rejected {
+        return Some(latest);
+    }
+
+    let local = local_same_login(account, &latest);
+    if let Some(local_cred) = &local {
+        if local_cred_newer(local_cred, &latest) {
+            let merged = adopt_local(&latest, local_cred);
+            pool_persist(account, &merged);
+            return Some(merged);
+        }
+        let process = crate::core::launcher::client_process_state("workbuddy");
+        if process != crate::core::launcher::ClientProcessState::Absent {
+            return None;
+        }
+    }
+
+    if !begin_renew_attempt(account) {
+        return None;
+    }
+    match refresh_with_provider(account, &latest).await {
+        Ok(fresh) => {
+            if local.is_some() {
+                sync_refreshed_to_client(account, &fresh);
+            }
+            mark_renew_success(account);
+            pool_persist(account, &fresh);
+            Some(fresh)
+        }
+        Err(err) => {
+            eprintln!("[WorkBuddy] 401 抢救续期失败（{}）：{err}", account.id);
+            if let Some(local_cred) = local_same_login(account, &latest) {
+                if local_cred_newer(&local_cred, &latest) {
+                    let merged = adopt_local(&latest, &local_cred);
+                    pool_persist(account, &merged);
+                    return Some(merged);
+                }
+            }
+            mark_renew_failure(account);
+            None
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -682,13 +1104,18 @@ impl Provider for WorkBuddyProvider {
         Ok(Vec::new())
     }
 
-    async fn status(&self, _account: &Account, cred: &Value) -> Result<CheckinStatus> {
+    async fn status(&self, account: &Account, cred: &Value) -> Result<CheckinStatus> {
         // 主接口失败（路径变更 / 请求失败）时退回旧路径
-        let tried = self.post_json(STATUS_PATH, cred, json!({})).await;
+        let tried = self
+            .post_json_auth(STATUS_PATH, account, cred, json!({}))
+            .await;
         let (code, body) = match tried {
             Ok(r) if r.0.is_success() => r,
+            Ok(r) if r.0.as_u16() == 401 => {
+                return Err(anyhow!("签到状态接口返回 HTTP 401"));
+            }
             _ => self
-                .post_json(STATUS_PATH_FALLBACK, cred, json!({}))
+                .post_json_auth(STATUS_PATH_FALLBACK, account, cred, json!({}))
                 .await
                 .map_err(|e| anyhow!("签到状态接口请求失败：{e}"))?,
         };
@@ -743,8 +1170,10 @@ impl Provider for WorkBuddyProvider {
         })
     }
 
-    async fn claim(&self, _account: &Account, cred: &Value) -> Result<ClaimOutcome> {
-        let (code, body) = self.post_json(CLAIM_PATH, cred, json!({})).await?;
+    async fn claim(&self, account: &Account, cred: &Value) -> Result<ClaimOutcome> {
+        let (code, body) = self
+            .post_json_auth(CLAIM_PATH, account, cred, json!({}))
+            .await?;
         if !code.is_success() {
             let msg = body["message"]
                 .as_str()
@@ -772,7 +1201,7 @@ impl Provider for WorkBuddyProvider {
         }
     }
 
-    async fn quota(&self, _account: &Account, cred: &Value) -> Result<Quota> {
+    async fn quota(&self, account: &Account, cred: &Value) -> Result<Quota> {
         let now = chrono::Local::now();
         let now_ms = now.timestamp_millis();
         let range_begin = now.format("%Y-%m-%d %H:%M:%S").to_string();
@@ -780,8 +1209,9 @@ impl Provider for WorkBuddyProvider {
             .format("%Y-%m-%d %H:%M:%S")
             .to_string();
         let (items_res, summary_res) = tokio::join!(
-            self.post_json(
+            self.post_json_auth(
                 RESOURCE_PATH,
+                account,
                 cred,
                 json!({
                     "PageNumber": 1,
@@ -792,7 +1222,7 @@ impl Provider for WorkBuddyProvider {
                     "PackageEndTimeRangeEnd": range_end,
                 }),
             ),
-            self.post_json(SUMMARY_PATH, cred, json!({})),
+            self.post_json_auth(SUMMARY_PATH, account, cred, json!({})),
         );
         let (code, body) = items_res?;
         if !code.is_success() {
@@ -892,26 +1322,19 @@ impl Provider for WorkBuddyProvider {
 
     /// token 过期时用 X-Refresh-Token 换新（实测 token 有效期很长，极少触发）。
     async fn refresh(&self, _account: &Account, cred: &Value) -> Result<Option<Value>> {
-        let rt = cred["refresh_token"]
-            .as_str()
-            .filter(|s| !s.is_empty())
-            .ok_or_else(|| anyhow!("凭据里没有 refresh token"))?;
-        let resp = self
-            .http
-            .post(format!("{}{REFRESH_PATH}", base_of(cred)))
-            .header(
-                reqwest::header::AUTHORIZATION,
-                format!("Bearer {}", cred["access_token"].as_str().unwrap_or("")),
-            )
-            .header("X-Refresh-Token", rt)
-            .header("X-Auth-Refresh-Source", "ide-main")
-            .header("accept", "application/json")
-            .send()
-            .await?;
+        let resp = self.refresh_request(cred)?.send().await?;
         if !resp.status().is_success() {
             return Err(anyhow!("token 刷新失败 HTTP {}", resp.status().as_u16()));
         }
         let body: Value = resp.json().await.unwrap_or(Value::Null);
+        if !response_ok(&body) {
+            let msg = body["message"]
+                .as_str()
+                .or_else(|| body["msg"].as_str())
+                .unwrap_or("");
+            let code = body.get("code").map(Value::to_string).unwrap_or_default();
+            return Err(anyhow!("token 刷新失败（code={code} {msg}）"));
+        }
         let data = body.get("data").cloned().unwrap_or_else(|| body.clone());
         let access = data["accessToken"]
             .as_str()
@@ -922,10 +1345,34 @@ impl Provider for WorkBuddyProvider {
         }
         let mut fresh = cred.clone();
         fresh["access_token"] = json!(access);
-        // 到期时间跟着新 token 走：不更新的话凭据会一直停在旧的有效期上，
+        // 到期时间跟着新 token 走：优先用响应里的 expiresAt/expiresIn，
+        // 没有再看 JWT 的 exp；不更新的话凭据会一直停在旧的有效期上，
         // 后续换号/签到会误判「已过期」而反复刷新、把 RT 轮换废。
-        if let Some(exp) = token_exp_ms(access) {
+        let now_ms = chrono::Utc::now().timestamp_millis();
+        let expires = response_expiry_ms(
+            &data,
+            ["expiresAt", "expires_at"],
+            ["expiresIn", "expires_in"],
+            now_ms,
+        )
+        .or_else(|| token_exp_ms(access));
+        if let Some(exp) = expires {
             fresh["expires_at"] = json!(exp);
+        }
+        if let Some(refresh_exp) = response_expiry_ms(
+            &data,
+            ["refreshExpiresAt", "refresh_expires_at"],
+            ["refreshExpiresIn", "refresh_expires_in"],
+            now_ms,
+        ) {
+            fresh["refresh_expires_at"] = json!(refresh_exp);
+        }
+        if let Some(domain) = data["domain"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            fresh["domain"] = json!(domain);
         }
         if let Some(new_rt) = data["refreshToken"]
             .as_str()
@@ -934,6 +1381,7 @@ impl Provider for WorkBuddyProvider {
         {
             fresh["refresh_token"] = json!(new_rt);
         }
+        fresh["last_refresh_at"] = json!(now_ms);
         Ok(Some(fresh))
     }
 }
@@ -1224,6 +1672,7 @@ impl WorkBuddyProvider {
     /// 一个分组可能横跨付费/免费两条路由（如 plan_base），两边都查再合并。
     pub async fn credit_packages(
         &self,
+        account: &Account,
         cred: &Value,
         kind: &str,
         expired: bool,
@@ -1245,8 +1694,8 @@ impl WorkBuddyProvider {
             .collect();
         let body = detail_body(page, expired);
         let (paid_res, free_res) = tokio::join!(
-            self.detail_group(PAID_PACKAGES_PATH, cred, body.clone(), &paid, expired),
-            self.detail_group(FREE_PACKAGES_PATH, cred, body, &free, expired),
+            self.detail_group(PAID_PACKAGES_PATH, account, cred, body.clone(), &paid, expired),
+            self.detail_group(FREE_PACKAGES_PATH, account, cred, body, &free, expired),
         );
         let (mut items, paid_total, paid_more) = paid_res?;
         let (free_items, free_total, free_more) = free_res?;
@@ -1264,6 +1713,7 @@ impl WorkBuddyProvider {
     async fn detail_group(
         &self,
         path: &str,
+        account: &Account,
         cred: &Value,
         mut body: Value,
         codes: &[&str],
@@ -1273,7 +1723,7 @@ impl WorkBuddyProvider {
             return Ok((Vec::new(), 0, false));
         }
         body["PackageCodes"] = json!(codes);
-        let (code, resp) = self.post_json(path, cred, body.clone()).await?;
+        let (code, resp) = self.post_json_auth(path, account, cred, body.clone()).await?;
         if !code.is_success() {
             return Err(anyhow!("积分明细接口返回 HTTP {}", code.as_u16()));
         }
@@ -1304,12 +1754,13 @@ impl WorkBuddyProvider {
     }
 
     /// 近 30 天消耗明细（最近 5 条，与官网「用量」页同口径）。
-    pub async fn credit_usage(&self, cred: &Value) -> Result<CreditUsagePage> {
+    pub async fn credit_usage(&self, account: &Account, cred: &Value) -> Result<CreditUsagePage> {
         let today = chrono::Local::now().date_naive();
         let start = today - chrono::Days::new(30);
         let (code, resp) = self
-            .post_json_with_headers(
+            .post_json_auth_with_headers(
                 USAGE_PATH,
+                account,
                 cred,
                 json!({
                     "startTime": format!("{} 00:00:00", start.format("%Y-%m-%d")),
@@ -1425,6 +1876,26 @@ fn integer_value(value: &Value) -> Option<i64> {
     value.as_i64().or_else(|| value.as_str()?.trim().parse().ok())
 }
 
+/// 从刷新响应里取到期时间（毫秒）：绝对字段兼容秒/毫秒/日期串，相对字段按秒数算。
+fn response_expiry_ms(
+    data: &Value,
+    absolute: [&str; 2],
+    relative: [&str; 2],
+    now_ms: i64,
+) -> Option<i64> {
+    absolute
+        .iter()
+        .find_map(|key| data.get(*key).map(parse_epoch_ms))
+        .filter(|ms| *ms > 0)
+        .or_else(|| {
+            relative
+                .iter()
+                .filter_map(|key| data.get(*key).and_then(integer_value))
+                .find(|secs| *secs > 0)
+                .map(|secs| now_ms.saturating_add(secs.saturating_mul(1000)))
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1490,6 +1961,193 @@ mod tests {
         for access_token in ["opaque-token", "header.invalid.signature"] {
             assert!(with_identity(json!({"access_token": access_token, "uid": ""}), None).is_none());
         }
+    }
+
+    #[test]
+    fn 刷新请求走官方网关并带plugin来源头() {
+        let provider = WorkBuddyProvider::new();
+        let cred = json!({
+            "access_token": "old-access",
+            "refresh_token": "refresh-1",
+            "domain": "www.codebuddy.cn"
+        });
+        let request = provider.refresh_request(&cred).unwrap().build().unwrap();
+        assert_eq!(
+            request.url().as_str(),
+            "https://copilot.tencent.com/v2/plugin/auth/token/refresh"
+        );
+        assert_eq!(request.method(), reqwest::Method::POST);
+        assert_eq!(
+            request.headers()[reqwest::header::AUTHORIZATION],
+            "Bearer old-access"
+        );
+        assert_eq!(request.headers()["x-refresh-token"], "refresh-1");
+        assert_eq!(request.headers()["x-auth-refresh-source"], "plugin");
+        assert_eq!(request.headers()["x-domain"], "www.codebuddy.cn");
+
+        let no_domain = json!({
+            "access_token": "old-access",
+            "refresh_token": "refresh-1",
+            "domain": ""
+        });
+        let request = provider
+            .refresh_request(&no_domain)
+            .unwrap()
+            .build()
+            .unwrap();
+        assert!(request.headers().get("x-domain").is_none());
+        assert_eq!(
+            request.url().as_str(),
+            "https://copilot.tencent.com/v2/plugin/auth/token/refresh"
+        );
+    }
+
+    #[test]
+    fn 刷新响应到期时间兼容秒毫秒与相对秒数() {
+        let now = 1_800_000_000_000i64;
+        let access_abs = ["expiresAt", "expires_at"];
+        let access_rel = ["expiresIn", "expires_in"];
+        assert_eq!(
+            response_expiry_ms(
+                &json!({"expiresAt": 1_800_003_600i64}),
+                access_abs,
+                access_rel,
+                now
+            ),
+            Some(1_800_003_600_000)
+        );
+        assert_eq!(
+            response_expiry_ms(
+                &json!({"expires_at": 1_800_003_600_000i64}),
+                access_abs,
+                access_rel,
+                now
+            ),
+            Some(1_800_003_600_000)
+        );
+        assert_eq!(
+            response_expiry_ms(&json!({"expiresIn": 3600}), access_abs, access_rel, now),
+            Some(now + 3_600_000)
+        );
+        let refresh_abs = ["refreshExpiresAt", "refresh_expires_at"];
+        let refresh_rel = ["refreshExpiresIn", "refresh_expires_in"];
+        assert_eq!(
+            response_expiry_ms(
+                &json!({"refreshExpiresIn": 604800}),
+                refresh_abs,
+                refresh_rel,
+                now
+            ),
+            Some(now + 604_800_000)
+        );
+        assert_eq!(
+            response_expiry_ms(&json!({}), refresh_abs, refresh_rel, now),
+            None
+        );
+        assert_eq!(
+            response_expiry_ms(
+                &json!({"expiresAt": 0, "refreshExpiresAt": 0}),
+                refresh_abs,
+                refresh_rel,
+                now
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn 续期到期时间兼容秒毫秒与JWT() {
+        let now = 1_800_000_000_000i64;
+        assert_eq!(
+            cred_expiry_ms(&json!({"expires_at": 1_800_003_600i64})),
+            1_800_003_600_000
+        );
+        assert_eq!(
+            cred_expiry_ms(&json!({"expires_at": 1_800_003_600_000i64})),
+            1_800_003_600_000
+        );
+        let payload = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .encode(br#"{"sub":"u1","exp":"1800000000"}"#);
+        let cred = json!({"access_token": format!("h.{payload}.s"), "expires_at": 0});
+        assert_eq!(cred_expiry_ms(&cred), 1_800_000_000_000);
+        assert!(needs_refresh(&json!({"expires_at": now + 29 * 60_000}), now));
+        assert!(!needs_refresh(
+            &json!({"expires_at": now + 31 * 60_000}),
+            now
+        ));
+        assert!(!needs_refresh(&json!({"expires_at": 0}), now));
+    }
+
+    #[test]
+    fn 客户端凭据更新判定与采纳保留池内字段() {
+        let now = 1_800_000_000_000i64;
+        let day = 86_400_000i64;
+        let current = json!({
+            "uid": "u1",
+            "enterprise_id": "ent-1",
+            "access_token": "old-access",
+            "refresh_token": "old-refresh",
+            "expires_at": now + day,
+            "domain": "www.codebuddy.cn"
+        });
+        let local = json!({
+            "uid": "u1",
+            "access_token": "new-access",
+            "refresh_token": "new-refresh",
+            "expires_at": now + 2 * day,
+            "last_refresh_at": now,
+            "domain": "www.workbuddy.cn",
+            "account_profile": {"uid": "u1", "nickname": "测试"}
+        });
+        assert!(local_cred_newer(&local, &current));
+        let merged = adopt_local(&current, &local);
+        assert_eq!(merged["access_token"], "new-access");
+        assert_eq!(merged["refresh_token"], "new-refresh");
+        assert_eq!(merged["expires_at"], now + 2 * day);
+        assert_eq!(merged["domain"], "www.workbuddy.cn");
+        assert_eq!(merged["enterprise_id"], "ent-1", "不能吃掉池里的企业字段");
+
+        // 没有 refresh_token 的本地凭据不能采纳
+        let mut incomplete = local.clone();
+        incomplete["refresh_token"] = json!("");
+        assert!(!local_cred_newer(&incomplete, &current));
+
+        // 双方都有 lastRefreshTime 时：更旧的时间不采纳（哪怕到期时间更长）
+        let current_with_time = json!({
+            "access_token": "old-access", "refresh_token": "old-refresh",
+            "expires_at": now + day, "last_refresh_at": now
+        });
+        let older = json!({
+            "uid": "u1", "access_token": "new-access", "refresh_token": "new-refresh",
+            "expires_at": now + 3 * day, "last_refresh_at": now - 60_000
+        });
+        assert!(!local_cred_newer(&older, &current_with_time));
+
+        // 同 uid 但企业不同不视为同一账号
+        let account = Account {
+            id: "U1".into(),
+            provider: "workbuddy".into(),
+            label: "测试".into(),
+            created_at: 0,
+            last_used: None,
+            origin: String::new(),
+        };
+        let cred = json!({"uid": "u1", "enterprise_id": "ent-1"});
+        assert!(same_buddy_owner(
+            &account,
+            &cred,
+            &json!({"uid": "U1", "enterprise_id": "ent-1"})
+        ));
+        assert!(!same_buddy_owner(
+            &account,
+            &cred,
+            &json!({"uid": "u1", "enterpriseId": "ent-2"})
+        ));
+        assert!(!same_buddy_owner(
+            &account,
+            &cred,
+            &json!({"uid": "u2", "enterprise_id": "ent-1"})
+        ));
     }
 
     #[test]

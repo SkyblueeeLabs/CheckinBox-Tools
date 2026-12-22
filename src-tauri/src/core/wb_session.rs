@@ -628,18 +628,28 @@ pub fn build_session(cred: &Value, label: &str, base: Option<&Value>) -> Result<
     );
     auth.insert("lastRefreshTime".to_string(), json!(now_ms));
 
-    let expires_at = cred.get("expires_at").and_then(Value::as_i64).unwrap_or(0);
+    let expires_at = cred
+        .get("expires_at")
+        .and_then(Value::as_i64)
+        .map(crate::providers::workbuddy::normalize_ms)
+        .unwrap_or(0);
     if expires_at > 0 {
         auth.insert("expiresAt".to_string(), json!(expires_at));
         auth.insert(
             "expiresIn".to_string(),
             json!(seconds_until_ms(expires_at, now_ms)),
         );
-        // refresh 有效期凭据里没有；旧文件里有就沿用，没有就跟 access 一致
-        let refresh_expires_at = auth
-            .get("refreshExpiresAt")
+        // refresh 有效期：优先用凭据里记录的，其次沿用旧文件，最后跟 access 一致
+        let refresh_expires_at = cred
+            .get("refresh_expires_at")
             .and_then(Value::as_i64)
+            .map(crate::providers::workbuddy::normalize_ms)
             .filter(|v| *v > 0)
+            .or_else(|| {
+                auth.get("refreshExpiresAt")
+                    .and_then(Value::as_i64)
+                    .filter(|v| *v > 0)
+            })
             .unwrap_or(expires_at);
         auth.insert("refreshExpiresAt".to_string(), json!(refresh_expires_at));
         auth.insert(
@@ -791,6 +801,122 @@ pub fn write_switch(cred: &Value, label: &str) -> Result<(PathBuf, Option<PathBu
         sync_observation_identity(&path, uid, cred);
     }
     Ok((path, backup))
+}
+
+/// 把刷新后的 token / 有效期写回当前登录态（同一账号、客户端未运行时）。
+///
+/// 只改 `auth`（以及 5.11+ 根级副本）里的 token 相关字段，账号档案、
+/// sessionState 之外的字段一律原样保留；返回 `Ok(false)` 表示文件里不是该账号。
+pub fn write_refreshed_token(cred: &Value, expected_uid: &str) -> Result<bool> {
+    let path = auth_file().ok_or_else(|| anyhow!("本机没有 WorkBuddy 共享登录态目录"))?;
+    if !path.is_file() || logout_marker(&path).exists() {
+        return Ok(false);
+    }
+    let before = std::fs::read(&path)?;
+    let raw: Value = serde_json::from_slice(&before)
+        .map_err(|_| anyhow!("现有登录态不是合法 JSON，已停止覆盖"))?;
+    let encrypt = contains_encrypted_wrapper(&raw);
+    let mut session = decode_session(&raw)?;
+    let current_uid = session["account"]["uid"]
+        .as_str()
+        .map(str::trim)
+        .unwrap_or("");
+    if current_uid.is_empty() || !current_uid.eq_ignore_ascii_case(expected_uid.trim()) {
+        return Ok(false);
+    }
+    apply_refreshed_token_fields(&mut session, cred)?;
+    let session = if encrypt {
+        encode_session(&session)?
+    } else {
+        session
+    };
+    let content = serde_json::to_string_pretty(&session)?;
+    let current = std::fs::read(&path).unwrap_or_default();
+    if current != before {
+        return Err(anyhow!("登录态文件在刷新期间被官方客户端更新，跳过回写"));
+    }
+    crate::core::paths::atomic_write(&path, content.as_bytes())?;
+    Ok(true)
+}
+
+/// 只更新会话里的 token/有效期字段（保留 sessionState 等其它内容）。
+fn apply_refreshed_token_fields(session: &mut Value, cred: &Value) -> Result<()> {
+    let access = cred["access_token"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| anyhow!("刷新后的凭据缺少 access_token"))?;
+    let refresh = cred["refresh_token"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let domain = cred["domain"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let expires_at = crate::providers::workbuddy::cred_expiry_ms(cred);
+    let refresh_expires_at = cred["refresh_expires_at"]
+        .as_i64()
+        .map(crate::providers::workbuddy::normalize_ms)
+        .filter(|v| *v > 0);
+    let sid = jwt_sid(access).or_else(|| refresh.and_then(jwt_sid));
+
+    {
+        let auth = session
+            .get_mut("auth")
+            .and_then(Value::as_object_mut)
+            .ok_or_else(|| anyhow!("登录态缺少 auth 对象"))?;
+        auth.insert("accessToken".to_string(), json!(access));
+        if let Some(rt) = refresh {
+            auth.insert("refreshToken".to_string(), json!(rt));
+        }
+        auth.insert("tokenType".to_string(), json!("Bearer"));
+        if let Some(d) = domain {
+            auth.insert("domain".to_string(), json!(d));
+        }
+        auth.insert("lastRefreshTime".to_string(), json!(now_ms));
+        if expires_at > 0 {
+            auth.insert("expiresAt".to_string(), json!(expires_at));
+            auth.insert(
+                "expiresIn".to_string(),
+                json!(seconds_until_ms(expires_at, now_ms)),
+            );
+        }
+        if let Some(end) = refresh_expires_at {
+            auth.insert("refreshExpiresAt".to_string(), json!(end));
+            auth.insert(
+                "refreshExpiresIn".to_string(),
+                json!(seconds_until_ms(end, now_ms)),
+            );
+        }
+        if let Some(sid) = sid.as_deref() {
+            auth.insert("sessionState".to_string(), json!(sid));
+        }
+    }
+
+    // 5.11+ 根级也有一份 token，必须同步换掉，否则客户端会判定身份冲突
+    if session.get("accessToken").is_some() {
+        session["accessToken"] = json!(access);
+        if let Some(rt) = refresh {
+            session["refreshToken"] = json!(rt);
+        }
+        session["tokenType"] = json!("Bearer");
+        if let Some(d) = domain {
+            session["domain"] = json!(d);
+        }
+        if let Some(sid) = sid {
+            session["sessionState"] = json!(sid);
+        }
+        if expires_at > 0 {
+            session["expiresIn"] = json!(seconds_until_ms(expires_at, now_ms));
+            session["refreshExpiresIn"] = json!(seconds_until_ms(
+                refresh_expires_at.unwrap_or(expires_at),
+                now_ms,
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// 登录态旁车：`workbuddy-desktop.info.<hash>.observation.json`（记录当前活跃身份）。
@@ -1150,6 +1276,54 @@ mod tests {
         assert_eq!(all.len(), 2, "allAccounts 也是追加");
         assert_eq!(all[1]["uid"], "new_uid");
         assert_eq!(all[0]["lastLogin"], false);
+    }
+
+    #[test]
+    fn 刷新回写只更新token并同步根级与sessionState() {
+        let access_sid = B64URL.encode(br#"{"sid":"s-new"}"#);
+        let refresh_sid = B64URL.encode(br#"{"sid":"r-new"}"#);
+        let access = format!("h.{access_sid}.s");
+        let refresh = format!("h.{refresh_sid}.s");
+        let mut session = json!({
+            "account": {"uid": "u1", "nickname": "测试"},
+            "auth": {
+                "accessToken": "old", "refreshToken": "old-refresh",
+                "sessionState": "old-sid", "expiresAt": 1,
+                "domain": "www.codebuddy.cn", "extra": "keep"
+            },
+            "accessToken": "old", "refreshToken": "old-refresh",
+            "sessionState": "old-sid",
+            "accounts": [{"uid": "u1", "lastLogin": true}]
+        });
+        let now = chrono::Utc::now().timestamp_millis();
+        let cred = json!({
+            "uid": "u1",
+            "access_token": access,
+            "refresh_token": refresh,
+            "expires_at": now + 3_600_000,
+            "refresh_expires_at": now + 604_800_000,
+            "domain": "www.workbuddy.cn"
+        });
+        apply_refreshed_token_fields(&mut session, &cred).unwrap();
+        let auth = &session["auth"];
+        assert_eq!(auth["accessToken"], cred["access_token"]);
+        assert_eq!(auth["refreshToken"], cred["refresh_token"]);
+        assert_eq!(auth["sessionState"], "s-new");
+        assert_eq!(auth["expiresAt"], now + 3_600_000);
+        assert_eq!(auth["refreshExpiresAt"], now + 604_800_000);
+        assert_eq!(auth["domain"], "www.workbuddy.cn");
+        assert_eq!(auth["extra"], "keep");
+        assert!(auth["lastRefreshTime"].as_i64().unwrap() > 0);
+        // 5.11+ 根级副本同步换掉
+        assert_eq!(session["accessToken"], cred["access_token"]);
+        assert_eq!(session["refreshToken"], cred["refresh_token"]);
+        assert_eq!(session["sessionState"], "s-new");
+        // 档案与其它字段原样保留
+        assert_eq!(session["account"]["nickname"], "测试");
+        assert_eq!(session["accounts"][0]["uid"], "u1");
+
+        let bad = json!({"access_token": "", "refresh_token": "r"});
+        assert!(apply_refreshed_token_fields(&mut session, &bad).is_err());
     }
 
     #[test]
