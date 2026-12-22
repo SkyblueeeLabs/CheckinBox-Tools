@@ -83,6 +83,7 @@ pub fn credential_has_token(cred: &Value) -> bool {
         "token",
         "jwt",
         "sessionid",
+        "session",
         "access_key",
     ]
     .iter()
@@ -241,6 +242,20 @@ fn export_credential(provider: &str, cred: &Value) -> (Value, bool, bool, Option
             true,
             false,
             Some("妙手凭据换机可用性未实测".to_string()),
+        ),
+        "loomy" => (
+            Value::Object(pick(&[
+                "session",
+                "token",
+                "uid",
+                "user_id",
+                "phone",
+                "base_url",
+                "expires_at_ms",
+            ])),
+            true,
+            false,
+            Some("讯飞 Loomy 凭据换机可用性未实测".to_string()),
         ),
         "trae" => (
             // 设备绑定：只导身份，不导 token / 设备密钥

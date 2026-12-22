@@ -12,6 +12,7 @@ export const OFFICIAL_SITES: Record<string, string> = {
   doubao: "https://www.doubao.com/download/desktop",
   zcode: "https://zcode.z.ai/",
   miaoshou: "https://catpaw.meituan.com",
+  loomy: "https://loomy.xunfei.cn/",
 };
 
 export function officialSiteOf(providerId: string): string | undefined {

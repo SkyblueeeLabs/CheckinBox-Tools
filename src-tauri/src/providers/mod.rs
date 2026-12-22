@@ -6,6 +6,7 @@
 
 pub mod codearts;
 pub mod doubao;
+pub mod loomy;
 pub mod miaoshou;
 pub mod minimax;
 pub mod qoder;
@@ -29,6 +30,7 @@ pub fn all() -> Vec<Arc<dyn Provider>> {
         Arc::new(miaoshou::MiaoshouProvider::new()),
         Arc::new(zcode::ZcodeProvider::new()),
         Arc::new(codearts::CodeartsProvider::new()),
+        Arc::new(loomy::LoomyProvider::new()),
     ]
 }
 

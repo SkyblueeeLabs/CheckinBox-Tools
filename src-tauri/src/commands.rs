@@ -67,6 +67,7 @@ impl AppState {
             Arc::new(crate::providers::miaoshou::MiaoshouProvider::new()),
             Arc::new(crate::providers::zcode::ZcodeProvider::new()),
             codearts.clone(),
+            Arc::new(crate::providers::loomy::LoomyProvider::new()),
         ];
         let (mut store, store_warning) = match AccountStore::load() {
             Ok(store) => (store, None),
@@ -723,8 +724,15 @@ pub async fn overview(state: State<'_, AppState>) -> Result<Overview, String> { 
                 docs_url: p.docs_url().to_string(),
                 supports_discovery: matches!(
                     p.id(),
-                    "minimax" | "miaoshou" | "workbuddy" | "zcode" | "qoder" | "trae" | "doubao"
+                    "minimax"
+                        | "miaoshou"
+                        | "workbuddy"
+                        | "zcode"
+                        | "qoder"
+                        | "trae"
+                        | "doubao"
                         | "codearts"
+                        | "loomy"
                 ),
                 supports_oauth: matches!(
                     p.id(),
@@ -2705,6 +2713,7 @@ fn transfer_provider_name(id: &str) -> String {
         "zcode" => "ZCode",
         "doubao" => "豆包",
         "miaoshou" => "妙手",
+        "loomy" => "讯飞 Loomy",
         other => other,
     }
     .to_string()

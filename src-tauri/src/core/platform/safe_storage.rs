@@ -42,6 +42,7 @@ pub fn keychain_password(_service: &str, _account: Option<&str>) -> Option<Strin
 pub fn service_for_app_dir(dir_name: &str) -> String {
     match dir_name {
         "com.qodercn.app.stable" => "Qoder CN App Safe Storage".to_string(),
+        ".loomy" | "loomy" => "Loomy Safe Storage".to_string(),
         other => format!("{other} Safe Storage"),
     }
 }

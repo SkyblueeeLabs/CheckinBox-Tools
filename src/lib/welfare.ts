@@ -123,6 +123,16 @@ export const WELFARE_META: Record<string, WelfareMeta> = {
       url: "https://support.huaweicloud.com/offers-codeartsagent/codeartsagent_offers_0004.html",
     },
   },
+  loomy: {
+    unit: "积分",
+    dailyMode: "auto",
+    dailyNote: "当日有效",
+    extraNote: "支持本机 Loomy（v1/v2）只读导入、每日积分自动刷新与余额/流水查看；暂不做客户端切号",
+    docs: {
+      label: "官方积分说明",
+      url: "https://loomy.xunfei.cn/docs/user-guide/credits",
+    },
+  },
 };
 
 /** 条目类型的固定文案（面板标签 / 首页不重复出现） */
@@ -173,6 +183,11 @@ export const FREE_MODELS: Record<string, FreeModelInfo> = {
   trae: { status: "current", live: true, asOf: "2026-12-09" },
   doubao: { status: "current", note: "豆包官方模型免费对话 · 额度按账号套餐/活动发放", asOf: "2026-11-26" },
   codearts: { status: "none", asOf: "2026-11-28" },
+  loomy: {
+    status: "current",
+    note: "默认星火 X2.6 等限时免费模型 · 以客户端目录为准",
+    asOf: "2026-12-22",
+  },
 };
 
 /** 每日开放领取的实时状态（现在可领 / 未到点）。

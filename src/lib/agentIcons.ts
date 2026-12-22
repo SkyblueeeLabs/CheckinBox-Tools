@@ -6,6 +6,7 @@ import zcode from "../assets/agents/zcode.png";
 import trae from "../assets/agents/trae.png";
 import doubao from "../assets/agents/doubao.png";
 import codearts from "../assets/agents/codearts.png";
+import loomy from "../assets/agents/loomy.png";
 
 /**
  * 各平台的官方图标（从本机客户端提取）：
@@ -28,6 +29,7 @@ export const AGENT_ICONS: Record<string, string> = {
   trae,
   doubao,
   codearts,
+  loomy,
 };
 
 /** 取图标；没有的平台回退到 undefined，由调用方决定兜底显示。 */
