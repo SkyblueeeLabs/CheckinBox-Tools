@@ -177,9 +177,9 @@ export default function QuotaCard({
         </div>
       )}
 
-      {/* WorkBuddy 有独立的分组资源包分页弹窗，不重复展开批次表；其它平台保留可折叠批次明细 */}
+      {/* WorkBuddy 有独立的分组资源包分页弹窗，不重复展开批次表；豆包默认展开逐包消耗，其它平台可折叠 */}
       {items.length > 0 && !(hasGroups && providerId === "workbuddy") && (
-        <details className="quota-details" open={!hasGroups}>
+        <details className="quota-details" open={!hasGroups || providerId === "doubao"}>
           <summary>{items.length} 个发放批次</summary>
           <table>
             <thead>
@@ -198,7 +198,9 @@ export default function QuotaCard({
                   <td className="r" title={exact(item.granted)}>{fmt(item.granted)}</td>
                   <td className="r" title={exact(item.consumed)}>{fmt(item.consumed)}</td>
                   <td className="r" title={exact(item.remaining)}>{fmt(item.remaining)}</td>
-                  <td>{expiryLabel(item.expireAtMs)}</td>
+                  <td title={item.expireAtMs > 0 ? fmtDateTime(item.expireAtMs) : undefined}>
+                    {expiryLabel(item.expireAtMs)}
+                  </td>
                 </tr>
               ))}
             </tbody>

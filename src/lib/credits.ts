@@ -24,9 +24,9 @@ function matchesGroupKind(creditType: string, kind: string): boolean {
   return false;
 }
 
-/** benefit/addon 分组里是否有 3 天内到期的剩余批次（「包含即将到期的积分」标记） */
+/** benefit/addon 或豆包到期分组里是否有 3 天内到期的剩余批次（「包含即将到期的积分」标记） */
 export function groupExpiring(items: CreditItem[], kind: string, now = Date.now()): boolean {
-  if (kind !== "benefit" && kind !== "addon") return false;
+  if (kind !== "benefit" && kind !== "addon" && !kind.startsWith("doubao_")) return false;
   const limit = now + 3 * DAY_MS;
   return items.some(
     (i) =>

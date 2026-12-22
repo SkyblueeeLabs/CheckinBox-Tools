@@ -185,4 +185,67 @@ describe("QuotaCard（WorkBuddy 四分组概览）", () => {
     expect(rem).toHaveTextContent("2.99亿");
     expect(rem).toHaveAttribute("title", "剩余 298,890,433 Token");
   });
+
+  it("豆包有分组时默认展开逐包批次明细，并按分组标记 3 天内即将到期", () => {
+    const quota: Quota = {
+      totalGranted: 1600,
+      totalConsumed: 738,
+      totalRemaining: 862,
+      items: [
+        item({
+          creditType: "doubao_3_0",
+          packageName: "活动赠送额度",
+          granted: 1000,
+          consumed: 738,
+          remaining: 262,
+          expireAtMs: NOW + 2 * DAY,
+        }),
+        item({
+          creditType: "doubao_3_0",
+          packageName: "活动赠送额度",
+          granted: 400,
+          consumed: 0,
+          remaining: 400,
+          expireAtMs: NOW + 5 * DAY,
+        }),
+        item({
+          creditType: "doubao_3_1",
+          packageName: "每日签到赠送",
+          granted: 200,
+          consumed: 0,
+          remaining: 200,
+          expireAtMs: NOW + 15 * DAY,
+        }),
+      ],
+      message: "当前套餐：免费体验",
+      creditGroups: [
+        group({
+          kind: "doubao_3_0",
+          name: "活动赠送额度",
+          total: 1400,
+          used: 738,
+          remaining: 662,
+          count: 2,
+          timeMs: NOW + 2 * DAY,
+          usesExpiry: true,
+        }),
+        group({
+          kind: "doubao_3_1",
+          name: "每日签到赠送",
+          total: 200,
+          used: 0,
+          remaining: 200,
+          count: 1,
+          timeMs: NOW + 15 * DAY,
+          usesExpiry: true,
+        }),
+      ],
+    };
+    const { container } = render(<QuotaCard quota={quota} providerId="doubao" />);
+    expect(screen.getByText("3 个发放批次")).toBeInTheDocument();
+    expect(container.querySelector("details.quota-details")).toHaveAttribute("open");
+    expect(screen.getByText("已使用 738/1,400")).toBeInTheDocument();
+    expect(screen.getByText("262")).toBeInTheDocument();
+    expect(screen.getAllByText("包含即将到期的积分")).toHaveLength(1);
+  });
 });

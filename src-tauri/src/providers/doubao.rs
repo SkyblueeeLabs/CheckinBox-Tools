@@ -29,10 +29,11 @@
 //!        注入账号 Cookie 后用真实鼠标事件点击页面上的「立即签到」按钮（由页面 SDK 生成签名参数）；
 //!     4. 用详情与 `POST /alice/ug/campaign/quota/records/` 复核，确认真的到账才报成功。
 //!   * **额度查询**：
-//!     `POST /alice/commerce/sale/subscription/quota/summary/`（`{"product_line":"membership"}`）
-//!     注意带 `agw-js-conv: str` 时上游会把 int64 序列化成字符串（如 `"200"`），需兼容字符串和数字。
-//!     完整解析 `quota_remaining_amount`、`incentive_quota_section`（含活动赠送额度与到期时间）、
-//!     `quota_blance_usage` 以及 `window_limit_section`。
+//!     并行请求 `POST /alice/commerce/sale/subscription/quota/summary/` 与
+//!     `POST /alice/commerce/sale/subscription/quota_balance/detail/`（`{"product_line":"membership"}`）；
+//!     注意带 `agw-js-conv: str` 时上游会把 int64 序列化成字符串（如 `"200"`、`"1,200"`、`"<1"`）。
+//!     优先解析 `quota_balance/detail/` 里的逐包未过期明细（按来源拆分组与批次），
+//!     失败时回退 `quota/summary/` 的 `incentive_quota_section` / `quota_blance_usage`。
 
 use anyhow::{anyhow, Result};
 use async_trait::async_trait;
@@ -58,6 +59,8 @@ const DESKTOP_QUERY: &str = "version_code=20800&language=zh&device_platform=web&
 const DETAIL_PATH_V3: &str = "/alice/ug/campaign/v3/detail/";
 const DETAIL_PATH_LIST: &str = "/alice/ug/campaign/list/";
 const RECORDS_PATH: &str = "/alice/ug/campaign/quota/records/";
+const QUOTA_SUMMARY_PATH: &str = "/alice/commerce/sale/subscription/quota/summary/";
+const QUOTA_DETAIL_PATH: &str = "/alice/commerce/sale/subscription/quota_balance/detail/";
 
 /// 认证失效业务码（会话已过期或被吊销）
 const CODE_AUTH_EXPIRED: i64 = 710012001;
@@ -377,15 +380,10 @@ struct DailyTaskInfo {
     checked_in_today: bool,
     points: i64,
     streak_days: i32,
-    total_amount: Option<i64>,
 }
 
 fn find_daily_task(detail: &Value) -> Option<DailyTaskInfo> {
     let data = detail.get("data").filter(|d| d.is_object())?;
-    let total_amount = data
-        .get("progress")
-        .and_then(|p| p.get("total_amount"))
-        .and_then(json_i64);
 
     let tasks = data.get("tasks").and_then(Value::as_array)?;
     for t in tasks {
@@ -419,7 +417,6 @@ fn find_daily_task(detail: &Value) -> Option<DailyTaskInfo> {
             checked_in_today: checked,
             points,
             streak_days: streak,
-            total_amount,
         });
     }
     None
@@ -504,11 +501,16 @@ fn today_signin_record_amount(records: &Value) -> Option<i64> {
     None
 }
 
-fn parse_quota_summary(summary: &Value, campaign_total: Option<i64>) -> Quota {
+fn parse_quota_summary(summary: &Value, detail: Option<&Value>) -> Quota {
     let data = summary.get("data").filter(|d| d.is_object());
-    let mut remaining = data
-        .and_then(|d| d.get("quota_remaining_amount"))
+    let detail_data = detail.and_then(|d| d.get("data")).filter(|d| d.is_object());
+    let mut remaining = detail_data
+        .and_then(|d| d.get("total_remaining_amount"))
         .and_then(json_f64)
+        .or_else(|| {
+            data.and_then(|d| d.get("quota_remaining_amount"))
+                .and_then(json_f64)
+        })
         .unwrap_or(0.0);
 
     let sub_name = data
@@ -529,86 +531,236 @@ fn parse_quota_summary(summary: &Value, campaign_total: Option<i64>) -> Quota {
     let mut items = Vec::new();
     let mut granted_sum = 0.0_f64;
     let mut used_sum = 0.0_f64;
-    let mut incentive_remaining_sum = 0.0_f64;
+    let mut detail_remaining_sum = 0.0_f64;
+    let mut used_detail_items = false;
 
-    // 1) 活动赠送额度（incentive_quota_section：带明确 total_amount / used_amount / end_time）
-    if let Some(groups) = data
-        .and_then(|d| d.get("incentive_quota_section"))
-        .and_then(|w| w.get("window_limit_groups"))
+    // 1) 优先从 quota_balance/detail/ 解析逐包未过期明细（每笔活动赠送 / 每日签到 / 套餐包
+    //    各自独立的 total_amount / used_amount / end_time，避免把多笔混成一条汇总）。
+    if let Some(groups) = detail_data
+        .and_then(|d| d.get("groups"))
         .and_then(Value::as_array)
     {
+        // 按 (category, display_name) 保持出现顺序聚合成积分分组，避免把「活动赠送额度」与
+        // 「每日签到赠送」混到同一张分组卡。
+        struct GroupBucket {
+            kind: String,
+            name: String,
+            total: f64,
+            used: f64,
+            remaining: f64,
+            count: i64,
+            earliest_live_ms: i64,
+            earliest_any_ms: i64,
+            uses_expiry: bool,
+        }
+        let mut buckets: Vec<GroupBucket> = Vec::new();
+        let mut key_to_idx: BTreeMap<(i64, String), usize> = BTreeMap::new();
+
         for group in groups {
-            let gname = group
-                .get("feature_group_name")
+            let group_cat = group.get("category").and_then(json_i64).unwrap_or(3);
+            let group_title = group
+                .get("title")
                 .and_then(Value::as_str)
-                .filter(|s| !s.trim().is_empty())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
                 .unwrap_or("活动赠送额度");
-            let gkind = group
-                .get("feature_group")
-                .and_then(Value::as_str)
-                .unwrap_or("incentive");
-            for (idx, w) in group
-                .get("window_limits")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .enumerate()
-            {
-                let total = w.get("total_amount").and_then(json_f64).unwrap_or(0.0);
-                let used = w.get("used_amount").and_then(json_f64).unwrap_or(0.0);
+            let Some(group_items) = group.get("items").and_then(Value::as_array) else {
+                continue;
+            };
+            for row in group_items {
+                let total = row.get("total_amount").and_then(json_f64).unwrap_or(0.0);
+                // 上游极小消耗会返回 "<1"，按 0 计以与 total_remaining_amount 保持整数一致。
+                let used = row.get("used_amount").and_then(json_f64).unwrap_or(0.0);
                 let rem = (total - used).max(0.0);
                 if total <= 0.0 && rem <= 0.0 {
                     continue;
                 }
-                let start_ms = w.get("start_time").and_then(json_i64).map(normalize_ms).unwrap_or(0);
-                let end_ms = w.get("end_time").and_then(json_i64).map(normalize_ms).unwrap_or(0);
+                let cat = row.get("category").and_then(json_i64).unwrap_or(group_cat);
+                let name = row
+                    .get("display_name")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(group_title)
+                    .to_string();
+                let time_type = row.get("time_type").and_then(json_i64).unwrap_or(2);
+                let uses_expiry = time_type != 1;
+                let end_ms = row
+                    .get("end_time")
+                    .and_then(json_i64)
+                    .map(normalize_ms)
+                    .unwrap_or(0);
+                let start_ms = row
+                    .get("start_time")
+                    .and_then(json_i64)
+                    .map(normalize_ms)
+                    .unwrap_or(0);
+
+                let key = (cat, name.clone());
+                let bucket_idx = if let Some(&idx) = key_to_idx.get(&key) {
+                    idx
+                } else {
+                    let idx = buckets.len();
+                    let kind = format!("doubao_{cat}_{idx}");
+                    buckets.push(GroupBucket {
+                        kind,
+                        name: name.clone(),
+                        total: 0.0,
+                        used: 0.0,
+                        remaining: 0.0,
+                        count: 0,
+                        earliest_live_ms: 0,
+                        earliest_any_ms: 0,
+                        uses_expiry,
+                    });
+                    key_to_idx.insert(key, idx);
+                    idx
+                };
+
+                let bucket = &mut buckets[bucket_idx];
+                bucket.total += total;
+                bucket.used += used;
+                bucket.remaining += rem;
+                bucket.count += 1;
+                if end_ms > 0 {
+                    if bucket.earliest_any_ms == 0 || end_ms < bucket.earliest_any_ms {
+                        bucket.earliest_any_ms = end_ms;
+                    }
+                    if rem > 0.0
+                        && (bucket.earliest_live_ms == 0 || end_ms < bucket.earliest_live_ms)
+                    {
+                        bucket.earliest_live_ms = end_ms;
+                    }
+                }
+
+                let kind = bucket.kind.clone();
                 granted_sum += total;
                 used_sum += used;
-                incentive_remaining_sum += rem;
-                credit_groups.push(CreditGroup {
-                    kind: format!("{gkind}_{idx}"),
-                    name: gname.to_string(),
-                    total,
-                    used,
-                    remaining: rem,
-                    count: 1,
-                    time_ms: end_ms,
-                    uses_expiry: end_ms > 0,
-                });
+                detail_remaining_sum += rem;
                 items.push(CreditItem {
-                    credit_type: "free".to_string(),
+                    credit_type: kind,
                     granted: total,
                     consumed: used,
                     remaining: rem,
                     granted_at_ms: start_ms,
-                    expire_at_ms: end_ms,
-                    package_name: gname.to_string(),
-                    refresh_at_ms: 0,
+                    expire_at_ms: if uses_expiry { end_ms } else { 0 },
+                    package_name: name,
+                    refresh_at_ms: if uses_expiry { 0 } else { end_ms },
+                });
+            }
+        }
+
+        if !items.is_empty() {
+            used_detail_items = true;
+            // 按最近到期/刷新时间升序排列，与官网可用额度页顺序一致。
+            items.sort_by_key(|it| {
+                let ts = if it.expire_at_ms > 0 {
+                    it.expire_at_ms
+                } else {
+                    it.refresh_at_ms
+                };
+                (ts == 0, ts)
+            });
+            for b in buckets {
+                let time_ms = if b.earliest_live_ms > 0 {
+                    b.earliest_live_ms
+                } else {
+                    b.earliest_any_ms
+                };
+                credit_groups.push(CreditGroup {
+                    kind: b.kind,
+                    name: b.name,
+                    total: b.total,
+                    used: b.used,
+                    remaining: b.remaining,
+                    count: b.count,
+                    time_ms,
+                    uses_expiry: b.uses_expiry && time_ms > 0,
                 });
             }
         }
     }
 
-    // 2) 汇总余额明细（quota_blance_usage，上游字段拼写就是 blance）
-    if let Some(usages) = data
-        .and_then(|d| d.get("quota_blance_usage"))
-        .or_else(|| data.and_then(|d| d.get("quota_balance_usage")))
-        .and_then(Value::as_array)
-    {
-        let mut usage_total = 0.0_f64;
-        let mut usage_used = 0.0_f64;
-        for row in usages {
-            usage_total += row.get("total_amount").and_then(json_f64).unwrap_or(0.0);
-            usage_used += row.get("used_amount").and_then(json_f64).unwrap_or(0.0);
+    // 2) 回退：若 detail 接口未返回明细，使用 summary 的 incentive_quota_section 与 quota_blance_usage。
+    if !used_detail_items {
+        if let Some(groups) = data
+            .and_then(|d| d.get("incentive_quota_section"))
+            .and_then(|w| w.get("window_limit_groups"))
+            .and_then(Value::as_array)
+        {
+            for group in groups {
+                let gname = group
+                    .get("feature_group_name")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or("活动赠送额度");
+                let gkind = group
+                    .get("feature_group")
+                    .and_then(Value::as_str)
+                    .unwrap_or("incentive");
+                for (idx, w) in group
+                    .get("window_limits")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .enumerate()
+                {
+                    let total = w.get("total_amount").and_then(json_f64).unwrap_or(0.0);
+                    let used = w.get("used_amount").and_then(json_f64).unwrap_or(0.0);
+                    let rem = (total - used).max(0.0);
+                    if total <= 0.0 && rem <= 0.0 {
+                        continue;
+                    }
+                    let start_ms = w.get("start_time").and_then(json_i64).map(normalize_ms).unwrap_or(0);
+                    let end_ms = w.get("end_time").and_then(json_i64).map(normalize_ms).unwrap_or(0);
+                    granted_sum += total;
+                    used_sum += used;
+                    detail_remaining_sum += rem;
+                    credit_groups.push(CreditGroup {
+                        kind: format!("{gkind}_{idx}"),
+                        name: gname.to_string(),
+                        total,
+                        used,
+                        remaining: rem,
+                        count: 1,
+                        time_ms: end_ms,
+                        uses_expiry: end_ms > 0,
+                    });
+                    items.push(CreditItem {
+                        credit_type: "free".to_string(),
+                        granted: total,
+                        consumed: used,
+                        remaining: rem,
+                        granted_at_ms: start_ms,
+                        expire_at_ms: end_ms,
+                        package_name: gname.to_string(),
+                        refresh_at_ms: 0,
+                    });
+                }
+            }
         }
-        if usage_total > granted_sum {
-            granted_sum = usage_total;
-        }
-        if usage_used > used_sum {
-            used_sum = usage_used;
-        }
-        if remaining <= 0.0 && usage_total > usage_used {
-            remaining = (usage_total - usage_used).max(0.0);
+
+        // 汇总余额明细（quota_blance_usage，上游字段拼写就是 blance）
+        if let Some(usages) = data
+            .and_then(|d| d.get("quota_blance_usage"))
+            .or_else(|| data.and_then(|d| d.get("quota_balance_usage")))
+            .and_then(Value::as_array)
+        {
+            let mut usage_total = 0.0_f64;
+            let mut usage_used = 0.0_f64;
+            for row in usages {
+                usage_total += row.get("total_amount").and_then(json_f64).unwrap_or(0.0);
+                usage_used += row.get("used_amount").and_then(json_f64).unwrap_or(0.0);
+            }
+            if usage_total > granted_sum {
+                granted_sum = usage_total;
+            }
+            if usage_used > used_sum {
+                used_sum = usage_used;
+            }
+            if remaining <= 0.0 && usage_total > usage_used {
+                remaining = (usage_total - usage_used).max(0.0);
+            }
         }
     }
 
@@ -655,16 +807,14 @@ fn parse_quota_summary(summary: &Value, campaign_total: Option<i64>) -> Quota {
         }
     }
 
-    // 顶层 quota_remaining_amount 偶尔缺失或为 0（例如刚领取活动额度后），
-    // 但分组里明明还有剩余：取两者较大值，避免把「有额度」显示成 0。
-    if incentive_remaining_sum > remaining {
-        remaining = incentive_remaining_sum;
+    // 顶层 remaining 缺失或为 0（例如刚领取活动额度后），但明细/分组里仍有剩余时兜底。
+    if detail_remaining_sum > remaining {
+        remaining = detail_remaining_sum;
     }
 
-    let granted = granted_sum
-        .max(campaign_total.map(|v| v as f64).unwrap_or(0.0))
-        .max(remaining + used_sum)
-        .max(remaining);
+    // 仅以当前有效积分包口径计算总额与已用，避免把活动历史累计（含已过期额度）混进来导致
+    // `剩余 + 已用 != 总额` 与消耗百分比失真（见 Issue #12）。
+    let granted = granted_sum.max(remaining + used_sum).max(remaining);
     let consumed = if used_sum > 0.0 {
         used_sum
     } else {
@@ -1441,27 +1591,14 @@ impl Provider for DoubaoProvider {
 
     async fn quota(&self, _account: &Account, cred: &Value) -> Result<Quota> {
         let cookie = cookie_header_from_cred(cred)?;
-        let summary = self
-            .post_json(
-                "/alice/commerce/sale/subscription/quota/summary/",
-                DESKTOP_QUERY,
-                &cookie,
-                &json!({ "product_line": "membership" }),
-            )
-            .await?;
-
-        // 可选补充：若账号有投放签到活动，顺带取累计获得额度作为 granted 下界
-        let campaign_total = match self.fetch_launch(&cookie).await {
-            Ok((Some(g), _)) if !g.is_empty() => self
-                .fetch_campaign_detail(&cookie, &g)
-                .await
-                .ok()
-                .and_then(|d| find_daily_task(&d))
-                .and_then(|t| t.total_amount),
-            _ => None,
-        };
-
-        Ok(parse_quota_summary(&summary, campaign_total))
+        let body = json!({ "product_line": "membership" });
+        let (summary_res, detail_res) = tokio::join!(
+            self.post_json(QUOTA_SUMMARY_PATH, DESKTOP_QUERY, &cookie, &body),
+            self.post_json(QUOTA_DETAIL_PATH, DESKTOP_QUERY, &cookie, &body),
+        );
+        let summary = summary_res?;
+        let detail = detail_res.ok();
+        Ok(parse_quota_summary(&summary, detail.as_ref()))
     }
 
     async fn profile(&self, _account: &Account, cred: &Value) -> Result<Option<AccountProfile>> {
@@ -1856,5 +1993,153 @@ mod tests {
         assert_eq!(uid.as_deref(), Some("59804565116907"));
         assert_eq!(name.as_deref(), Some("Skyblueee"));
         assert_eq!(avatar.as_deref(), Some("https://example.com/a.png"));
+    }
+
+    #[test]
+    fn 解析逐包额度明细_拆分活动赠送与每日签到且总额自洽() {
+        // 复现 Issue #12：多笔不同到期时间与消耗的积分包应逐条保留，并按名称分组，
+        // 总额 = 已用 + 剩余，不再被历史活动累计发放（含已过期）污染。
+        let summary = json!({
+            "code": 0,
+            "data": {
+                "quota_remaining_amount": "4,562",
+                "current_subscription": {
+                    "display": { "short_name": "免费体验", "product_name": "个人订阅" }
+                },
+                "incentive_quota_section": {
+                    "entitlement_count": 5,
+                    "window_limit_groups": [{
+                        "feature_group": "doubao_activity_reward_quota",
+                        "feature_group_name": "活动赠送额度",
+                        "window_limits": [{
+                            "end_time": 1798600200000i64,
+                            "total_amount": "5,300",
+                            "used_amount": "738",
+                            "window_type": 3
+                        }]
+                    }]
+                }
+            }
+        });
+        let detail = json!({
+            "code": 0,
+            "data": {
+                "total_remaining_amount": "4,562",
+                "groups": [{
+                    "category": 3,
+                    "title": "赠送",
+                    "items": [
+                        {
+                            "category": 3,
+                            "display_name": "每日签到赠送",
+                            "end_time": 1799395260000i64,
+                            "time_type": 2,
+                            "total_amount": "200",
+                            "used_amount": "0"
+                        },
+                        {
+                            "category": 3,
+                            "display_name": "活动赠送额度",
+                            "end_time": 1798600200000i64,
+                            "time_type": 2,
+                            "total_amount": "1,000",
+                            "used_amount": "738"
+                        },
+                        {
+                            "category": 3,
+                            "display_name": "活动赠送额度",
+                            "end_time": 1798601640000i64,
+                            "time_type": 2,
+                            "total_amount": "400",
+                            "used_amount": "0"
+                        },
+                        {
+                            "category": 3,
+                            "display_name": "活动赠送额度",
+                            "end_time": 1798705080000i64,
+                            "time_type": 2,
+                            "total_amount": "3,700",
+                            "used_amount": "<1"
+                        }
+                    ]
+                }]
+            }
+        });
+
+        let q = parse_quota_summary(&summary, Some(&detail));
+        assert_eq!(q.total_granted, 5300.0);
+        assert_eq!(q.total_consumed, 738.0);
+        assert_eq!(q.total_remaining, 4562.0);
+        assert_eq!(q.message, "当前套餐：免费体验");
+
+        // 4 条逐包明细按到期时间升序排列，首条为已消耗 738/1,000（剩余 262）
+        assert_eq!(q.items.len(), 4);
+        assert_eq!(q.items[0].package_name, "活动赠送额度");
+        assert_eq!(q.items[0].granted, 1000.0);
+        assert_eq!(q.items[0].consumed, 738.0);
+        assert_eq!(q.items[0].remaining, 262.0);
+        assert_eq!(q.items[0].expire_at_ms, 1798600200000);
+        assert_eq!(q.items[1].granted, 400.0);
+        assert_eq!(q.items[1].remaining, 400.0);
+        assert_eq!(q.items[2].granted, 3700.0);
+        assert_eq!(q.items[2].consumed, 0.0); // "<1" 不破坏整数余额自洽
+        assert_eq!(q.items[3].package_name, "每日签到赠送");
+        assert_eq!(q.items[3].granted, 200.0);
+        assert_eq!(q.items[3].remaining, 200.0);
+
+        // 积分分组按展示名拆出「每日签到赠送」与「活动赠送额度」两组
+        assert_eq!(q.credit_groups.len(), 2);
+        let activity = q.credit_groups.iter().find(|g| g.name == "活动赠送额度").unwrap();
+        assert_eq!(activity.total, 5100.0);
+        assert_eq!(activity.used, 738.0);
+        assert_eq!(activity.remaining, 4362.0);
+        assert_eq!(activity.count, 3);
+        assert_eq!(activity.time_ms, 1798600200000);
+        assert!(activity.uses_expiry);
+
+        let signin = q.credit_groups.iter().find(|g| g.name == "每日签到赠送").unwrap();
+        assert_eq!(signin.total, 200.0);
+        assert_eq!(signin.used, 0.0);
+        assert_eq!(signin.remaining, 200.0);
+        assert_eq!(signin.count, 1);
+        assert_eq!(signin.time_ms, 1799395260000);
+    }
+
+    #[tokio::test]
+    #[ignore = "只读探针：验证本机豆包账号拉取逐包额度明细"]
+    async fn 豆包本机额度明细验证() {
+        let store = crate::core::store::AccountStore::load().expect("加载账号池失败");
+        let account = store
+            .list_of("doubao")
+            .into_iter()
+            .next()
+            .expect("账号池里没有 doubao 账号");
+        let cred = store
+            .credential("doubao", &account.id)
+            .expect("凭据解密失败");
+        let provider = DoubaoProvider::new();
+        let q = provider.quota(&account, &cred).await.expect("quota 失败");
+        eprintln!(
+            "remaining={} used={} granted={} groups={} items={}",
+            q.total_remaining,
+            q.total_consumed,
+            q.total_granted,
+            q.credit_groups.len(),
+            q.items.len()
+        );
+        for g in &q.credit_groups {
+            eprintln!(
+                "  group: {} count={} used={}/{} rem={} time={}",
+                g.name, g.count, g.used, g.total, g.remaining, g.time_ms
+            );
+        }
+        for (i, it) in q.items.iter().take(6).enumerate() {
+            eprintln!(
+                "  item[{i}]: {} used={}/{} rem={} exp={}",
+                it.package_name, it.consumed, it.granted, it.remaining, it.expire_at_ms
+            );
+        }
+        assert!(!q.items.is_empty());
+        assert_eq!(q.total_granted, q.total_consumed + q.total_remaining);
     }
 }
