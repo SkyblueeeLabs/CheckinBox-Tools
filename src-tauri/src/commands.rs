@@ -294,6 +294,10 @@ pub struct AgentScheduleView {
     pub chat_sync_supported: bool,
     /// 不支持时的原因（mac 上的 Trae：读不到会话库密钥）
     pub chat_sync_note: Option<String>,
+    /// 换号时是否同步对应 CLI 登录态（WorkBuddy → CodeBuddy CLI，Trae CN → Trae CLI）
+    pub cli_sync_enabled: bool,
+    /// 当前平台/平台是否支持同步对应 CLI 登录态（决定开关显不显示）
+    pub cli_sync_supported: bool,
 }
 
 /// 客户端当前登录的账号。
@@ -780,6 +784,11 @@ pub async fn overview(state: State<'_, AppState>) -> Result<Overview, String> { 
                 chat_sync_supported: crate::core::chat_sync::supports(provider.id()),
                 chat_sync_note: crate::core::chat_sync::unsupported_reason(provider.id())
                     .map(str::to_string),
+                cli_sync_enabled: cfg.cli_sync_enabled,
+                cli_sync_supported: match provider.id() {
+                    "workbuddy" => crate::core::platform::codebuddy_cli::supported(),
+                    _ => false,
+                },
             },
         );
     }
@@ -2083,6 +2092,69 @@ pub async fn set_chat_sync(
         config.scheduler.set_agent(&provider_id, agent);
         Ok(())
     })
+}
+
+/// 设置是否在换号时同步对应 CLI 登录态：
+/// WorkBuddy → CodeBuddy CLI（当前仅 Windows），Trae CN → Trae CLI（Windows / macOS）。
+///
+/// 开启时立刻把客户端当前登录账号同步给 CLI；关闭时停止后续同步，并清理
+/// 本工具的临时/覆盖痕迹（CodeBuddy CLI 只移除本工具写入的 token，不碰用户手配配置；
+/// Trae CLI 保留当前 `auth.json` 正常登录态，只清理旧版影子目录残留）。
+#[tauri::command]
+pub async fn set_cli_sync(
+    state: State<'_, AppState>,
+    provider_id: String,
+    enabled: bool,
+) -> Result<AppConfig, String> {
+    match provider_id.as_str() {
+        "workbuddy" => {
+            if enabled {
+                if !crate::core::platform::codebuddy_cli::supported() {
+                    return Err("CodeBuddy CLI 登录态同步当前仅支持 Windows".to_string());
+                }
+                match crate::core::client_switch::workbuddy_client_login() {
+                    Some((_account, cred)) => {
+                        let token = cred["access_token"].as_str().unwrap_or("");
+                        // 开启时即使 CLI 正在运行也先把配置写好：新开的 CLI 会立即用新账号，
+                        // 已打开的 CLI 重启后生效（不在开关阶段打断用户当前终端）。
+                        let report =
+                            crate::core::platform::codebuddy_cli::sync_account_token(token, false)?;
+                        if report.action != "synced" {
+                            return Err(report.detail);
+                        }
+                    }
+                    None => crate::core::platform::codebuddy_cli::check_ready_for_enable()?,
+                }
+            } else {
+                let mut tokens: Vec<String> = {
+                    let store = state.store.lock().unwrap();
+                    store
+                        .list_of("workbuddy")
+                        .into_iter()
+                        .filter_map(|account| store.credential("workbuddy", &account.id).ok())
+                        .filter_map(|cred| cred["access_token"].as_str().map(str::to_string))
+                        .filter(|token| !token.trim().is_empty())
+                        .collect()
+                };
+                // 客户端当前登录的可能比池里快照更新，也要算作「本工具写入过的 token」
+                if let Some((_account, cred)) = crate::core::client_switch::workbuddy_client_login()
+                {
+                    if let Some(token) = cred["access_token"].as_str().filter(|t| !t.trim().is_empty())
+                    {
+                        tokens.push(token.to_string());
+                    }
+                }
+                crate::core::platform::codebuddy_cli::remove_synced_token(&tokens)?;
+            }
+            state.update_config(|config| {
+                let mut agent = config.scheduler.agent(&provider_id);
+                agent.cli_sync_enabled = enabled;
+                config.scheduler.set_agent(&provider_id, agent);
+                Ok(())
+            })
+        }
+        _ => Err("只有 WorkBuddy / Trae CN 支持同步对应 CLI 登录态".to_string()),
+    }
 }
 
 /// 列出换号聊天记录的备份（设置页「历史备份」）。
@@ -3398,10 +3470,11 @@ async fn switch_account(
     }
     let mut report_progress = |stage: &str| report(&account, stage);
 
-    // 「同步聊天记录」开关：开着且平台支持时，换号会把本地会话记录带给目标账号
-    let chat_sync_enabled = {
+    // 「同步聊天记录」/「同步对应 CLI 登录态」开关
+    let (chat_sync_enabled, cli_sync_enabled) = {
         let config = state.config.lock().unwrap();
-        config.scheduler.agent(provider_id).chat_sync_enabled
+        let agent = config.scheduler.agent(provider_id);
+        (agent.chat_sync_enabled, agent.cli_sync_enabled)
     };
 
     // Trae 的会话库密钥只存在于**运行中的客户端进程内存**里，关客户端之前先扫好存盘；
@@ -3457,6 +3530,7 @@ async fn switch_account(
         account_id,
         &account.label,
         chat_sync_enabled,
+        cli_sync_enabled,
         &exe,
         &mut report_progress,
     )

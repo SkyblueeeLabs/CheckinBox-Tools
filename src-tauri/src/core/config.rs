@@ -41,6 +41,11 @@ pub struct AgentScheduleConfig {
     /// MiniMax 的会话本机共享、不按账号隔离，此开关对它不存在。
     #[serde(default = "default_true")]
     pub chat_sync_enabled: bool,
+    /// 换号时是否同步对应 CLI 登录态（WorkBuddy → CodeBuddy CLI，Trae CN → Trae CLI）。
+    ///
+    /// 开启后，切换客户端账号与后台续期后会同步更新对应 CLI 的登录凭据。
+    #[serde(default)]
+    pub cli_sync_enabled: bool,
 }
 
 fn default_refresh_interval() -> u32 {
@@ -55,6 +60,7 @@ impl Default for AgentScheduleConfig {
             end_minute: 8 * 60,
             refresh_interval_minutes: default_refresh_interval(),
             chat_sync_enabled: true,
+            cli_sync_enabled: false,
         }
     }
 }
@@ -81,6 +87,7 @@ impl AgentScheduleConfig {
             end_minute,
             refresh_interval_minutes: default_refresh_interval(),
             chat_sync_enabled: true,
+            cli_sync_enabled: false,
         }
     }
 }
@@ -568,6 +575,9 @@ mod tests {
         let raw = r#"{"enabled":true,"startMinute":360,"endMinute":480}"#;
         let parsed: AgentScheduleConfig = serde_json::from_str(raw).unwrap();
         assert!(parsed.chat_sync_enabled);
+        // CLI 登录态同步默认关闭（仅在用户显式开启后生效）
+        assert!(!parsed.cli_sync_enabled);
+        assert!(!AgentScheduleConfig::default().cli_sync_enabled);
     }
 
     #[test]

@@ -37,6 +37,8 @@ interface Props {
   onClaimModeChange?: (providerId: string, mode: ClaimMode) => void;
   /** 改「换号同步聊天记录」开关（仅 WorkBuddy 显示） */
   onChatSyncChange: (providerId: string, enabled: boolean) => void;
+  /** 改「同步对应 CLI 登录态」开关（WorkBuddy 仅 Windows，Trae CN 支持 Windows / macOS） */
+  onCliSyncChange: (providerId: string, enabled: boolean) => void;
   settings: {
     open: boolean;
     onOpen: () => void;
@@ -98,6 +100,14 @@ const CHAT_SYNC_NOT_NEEDED: Record<string, string> = {
 const CHAT_SYNC_MINIMAX_NOTE =
   "MiniMax 不受此开关影响：它的会话存在本机且不按账号隔离，换号后看到的是同一份历史";
 
+/** 「同步 CLI 登录态」开关：不同 agent 对应的 CLI 和注意事项不同。 */
+const CLI_SYNC_META: Record<string, { label: string; hint: string }> = {
+  workbuddy: {
+    label: "同步 CodeBuddy CLI 登录态",
+    hint: "开启后，切换 WorkBuddy 账号时同步 CodeBuddy CLI（codebuddy 命令）的默认登录账号，续期后也会更新 token；切换时若检测到 CLI 正在运行会跳过本次同步，重启 CLI 后生效",
+  },
+};
+
 /**
  * 单个 agent 的面板。
  *
@@ -121,6 +131,7 @@ export default function AgentGroupPanel({
   onClaimModeChange,
   onScheduleChange,
   onChatSyncChange,
+  onCliSyncChange,
   settings,
   liveFree,
   onRefreshFree,
@@ -489,6 +500,19 @@ export default function AgentGroupPanel({
                       CHAT_SYNC_NOT_NEEDED[provider.id] ??
                       "换号只切登录态，不动聊天数据：本平台的会话不按账号隔离，不需要迁移"}
                   </span>
+                </div>
+              )}
+              {schedule.cliSyncSupported && CLI_SYNC_META[provider.id] && (
+                <div className="chat-sync">
+                  <label className="switch">
+                    <input
+                      type="checkbox"
+                      checked={schedule.cliSyncEnabled ?? false}
+                      onChange={(e) => onCliSyncChange(provider.id, e.target.checked)}
+                    />
+                    <span>{CLI_SYNC_META[provider.id].label}</span>
+                  </label>
+                  <span className="chat-sync-hint">{CLI_SYNC_META[provider.id].hint}</span>
                 </div>
               )}
             </section>

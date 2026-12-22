@@ -124,6 +124,8 @@ export default function App() {
   const logsSection = useRef<HTMLElement>(null);
   const schedWrapRef = useRef<HTMLDivElement>(null);
   const noticeWrapRef = useRef<HTMLDivElement>(null);
+  /** 正在请求中的 CLI 同步开关（防止用户连续点击并发触发多次 CLI 登录） */
+  const cliSyncPendingRef = useRef(new Set<string>());
 
   const schedTargetLabel = !config
     ? "SCHED · AUTO"
@@ -689,17 +691,20 @@ export default function App() {
     }
     try {
       const result = await api.switchClientAccount(providerId, accountId);
-      const chatNote = result.chatSync ? `；${result.chatSync.detail}` : "";
+      const syncDetail = [result.chatSync?.detail, result.cliSync?.detail]
+        .filter(Boolean)
+        .join("；");
+      const syncNote = syncDetail ? `；${syncDetail}` : "";
       setSwitchProgress((current) => current ? {
         ...current,
         stage: result.launchError ? "launchFailed" : "completed",
         clientExe: result.clientExe,
-        detail: result.chatSync?.detail,
+        detail: syncDetail || undefined,
         error: result.launchError,
       } : current);
       if (result.configError) pushToast("err", result.configError);
       if (!result.launchError) {
-        pushToast("ok", `${label}：已切换客户端账号并重启${result.backup ? "（原登录态已备份）" : ""}${chatNote}`);
+        pushToast("ok", `${label}：已切换客户端账号并重启${result.backup ? "（原登录态已备份）" : ""}${syncNote}`);
       }
       await refresh();
     } catch (e) {
@@ -765,6 +770,38 @@ export default function App() {
         .setChatSync(providerId, enabled)
         .then((cfg) => setConfig(cfg))
         .catch((e) => pushToast("err", `保存失败：${e}`));
+    },
+    [pushToast]
+  );
+
+  /** 改 WorkBuddy / Trae CN 的「同步对应 CLI 登录态」开关（后端校验通过后再更新 UI） */
+  const patchCliSync = useCallback(
+    (providerId: string, enabled: boolean) => {
+      if (cliSyncPendingRef.current.has(providerId)) return;
+      cliSyncPendingRef.current.add(providerId);
+      const cliName = providerId === "trae" ? "Trae CLI" : "CodeBuddy CLI";
+      void api
+        .setCliSync(providerId, enabled)
+        .then((cfg) => {
+          cliSyncPendingRef.current.delete(providerId);
+          setConfig(cfg);
+          setOverview((prev) => {
+            const agent = prev?.agents[providerId];
+            if (!prev || !agent) return prev;
+            return {
+              ...prev,
+              agents: {
+                ...prev.agents,
+                [providerId]: { ...agent, cliSyncEnabled: enabled },
+              },
+            };
+          });
+          pushToast("ok", enabled ? `已开启 ${cliName} 登录态同步` : `已关闭 ${cliName} 登录态同步`);
+        })
+        .catch((e) => {
+          cliSyncPendingRef.current.delete(providerId);
+          pushToast("err", `保存失败：${e}`);
+        });
     },
     [pushToast]
   );
@@ -1709,6 +1746,7 @@ export default function App() {
             onScheduleChange={(id, patch) => patchSchedule(id, patch)}
             onClaimModeChange={changeClaimMode}
             onChatSyncChange={patchChatSync}
+            onCliSyncChange={patchCliSync}
             settings={{
               open: agentSettings?.providerId === current.provider.id,
               onOpen: () => showAgentSettings(current.provider.id),

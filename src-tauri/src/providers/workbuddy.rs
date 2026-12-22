@@ -915,6 +915,34 @@ fn sync_refreshed_to_client(account: &Account, cred: &Value) {
     }
 }
 
+/// 续期/采纳新凭据后，同步更新 CodeBuddy CLI 的 token（开关开启且 CLI 当前仍
+/// 使用旧 token 时才覆盖；失败只记日志，不影响 WorkBuddy 续期本身）。
+fn sync_refreshed_to_cli(old_creds: &[&Value], new_cred: &Value) {
+    let enabled = crate::core::config::AppConfig::load()
+        .map(|config| config.scheduler.agent("workbuddy").cli_sync_enabled)
+        .unwrap_or(false);
+    if !enabled {
+        return;
+    }
+    let new_token = new_cred["access_token"].as_str().unwrap_or("");
+    if new_token.trim().is_empty() {
+        return;
+    }
+    let old_tokens: Vec<&str> = old_creds
+        .iter()
+        .filter_map(|cred| cred["access_token"].as_str())
+        .filter(|token| !token.trim().is_empty() && *token != new_token)
+        .collect();
+    if old_tokens.is_empty() {
+        return;
+    }
+    if let Err(err) =
+        crate::core::platform::codebuddy_cli::sync_refreshed_token(&old_tokens, new_token)
+    {
+        eprintln!("[WorkBuddy] 续期后同步 CodeBuddy CLI 登录态失败：{err}");
+    }
+}
+
 async fn refresh_with_provider(account: &Account, current: &Value) -> Result<Value, String> {
     let provider = WorkBuddyProvider::new();
     provider
@@ -944,6 +972,7 @@ pub async fn ensure_fresh(account: &Account, cred: &Value) -> Value {
         if local_cred_newer(local_cred, &latest) {
             let merged = adopt_local(&latest, local_cred);
             pool_persist(account, &merged);
+            sync_refreshed_to_cli(&[&latest, local_cred], &merged);
             return merged;
         }
         let process = crate::core::launcher::client_process_state("workbuddy");
@@ -963,6 +992,10 @@ pub async fn ensure_fresh(account: &Account, cred: &Value) -> Value {
             }
             mark_renew_success(account);
             pool_persist(account, &fresh);
+            sync_refreshed_to_cli(
+                &[&latest].into_iter().chain(local.as_ref()).collect::<Vec<_>>(),
+                &fresh,
+            );
             fresh
         }
         Err(err) => {
@@ -971,6 +1004,7 @@ pub async fn ensure_fresh(account: &Account, cred: &Value) -> Value {
                 if local_cred_newer(&local_cred, &latest) {
                     let merged = adopt_local(&latest, &local_cred);
                     pool_persist(account, &merged);
+                    sync_refreshed_to_cli(&[&latest, &local_cred], &merged);
                     return merged;
                 }
             }
@@ -998,6 +1032,7 @@ pub async fn force_refresh_after_401(account: &Account, cred: &Value) -> Option<
         if local_cred_newer(local_cred, &latest) {
             let merged = adopt_local(&latest, local_cred);
             pool_persist(account, &merged);
+            sync_refreshed_to_cli(&[&latest, local_cred], &merged);
             return Some(merged);
         }
         let process = crate::core::launcher::client_process_state("workbuddy");
@@ -1016,6 +1051,10 @@ pub async fn force_refresh_after_401(account: &Account, cred: &Value) -> Option<
             }
             mark_renew_success(account);
             pool_persist(account, &fresh);
+            sync_refreshed_to_cli(
+                &[&latest].into_iter().chain(local.as_ref()).collect::<Vec<_>>(),
+                &fresh,
+            );
             Some(fresh)
         }
         Err(err) => {
@@ -1024,6 +1063,7 @@ pub async fn force_refresh_after_401(account: &Account, cred: &Value) -> Option<
                 if local_cred_newer(&local_cred, &latest) {
                     let merged = adopt_local(&latest, &local_cred);
                     pool_persist(account, &merged);
+                    sync_refreshed_to_cli(&[&latest, &local_cred], &merged);
                     return Some(merged);
                 }
             }

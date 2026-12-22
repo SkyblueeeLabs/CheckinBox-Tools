@@ -70,6 +70,7 @@ function renderPanel(
       onSwitchClient={noop}
       onScheduleChange={noop}
       onChatSyncChange={onChatSyncChange}
+      onCliSyncChange={noop}
       settings={closedSettings}
       {...extra}
     />
@@ -168,6 +169,40 @@ describe("AgentGroupPanel（换号同步聊天记录开关）", () => {
       .closest("label")!
       .querySelector("input")! as HTMLInputElement;
     expect(box.checked).toBe(true);
+  });
+});
+
+describe("AgentGroupPanel（WorkBuddy 同步 CodeBuddy CLI 登录态开关）", () => {
+  it("Windows 支持时显示开关，勾选/取消回调 onCliSyncChange", () => {
+    const onCliSyncChange = vi.fn();
+    const g = group({
+      schedule: {
+        ...group().schedule,
+        cliSyncSupported: true,
+        cliSyncEnabled: false,
+      },
+    });
+    renderPanel(g, noop, {
+      onCliSyncChange,
+      settings: { ...closedSettings, open: true },
+    });
+    const box = screen
+      .getByText("同步 CodeBuddy CLI 登录态")
+      .closest("label")!
+      .querySelector("input")! as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    fireEvent.click(box);
+    expect(onCliSyncChange).toHaveBeenCalledWith("workbuddy", true);
+    expect(screen.getByText(/重启 CLI 后生效/)).toBeInTheDocument();
+  });
+
+  it("不支持时（macOS 或其它平台）不渲染 CLI 同步开关", () => {
+    renderSettings(
+      group({
+        schedule: { ...group().schedule, cliSyncSupported: false },
+      })
+    );
+    expect(screen.queryByText("同步 CodeBuddy CLI 登录态")).not.toBeInTheDocument();
   });
 });
 

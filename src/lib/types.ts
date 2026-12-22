@@ -238,6 +238,10 @@ export interface AgentScheduleView {
   chatSyncSupported: boolean;
   /** 会话同步不可用时的原因（mac 上的 Trae） */
   chatSyncNote?: string | null;
+  /** 换号时是否同步对应 CLI 登录态（WorkBuddy → CodeBuddy CLI，Trae CN → Trae CLI） */
+  cliSyncEnabled?: boolean;
+  /** 当前平台是否支持同步对应 CLI 登录态 */
+  cliSyncSupported?: boolean;
 }
 
 /** 客户端当前登录的账号 */
@@ -265,6 +269,11 @@ export interface SwitchOutcome {
     bytes: number;
     added: number;
     replaced: number;
+  };
+  /** CLI 登录态同步结果（开关没开/平台不支持就是 undefined） */
+  cliSync?: {
+    action: string;
+    detail: string;
   };
 }
 
@@ -354,6 +363,8 @@ export interface AgentScheduleConfig {
   refreshIntervalMinutes: number;
   /** 换号时是否同步客户端本地聊天记录 */
   chatSyncEnabled?: boolean;
+  /** 换号时是否同步对应 CLI 登录态（WorkBuddy → CodeBuddy CLI，Trae CN → Trae CLI） */
+  cliSyncEnabled?: boolean;
 }
 
 /** 一条换号聊天记录备份（设置页「历史备份」） */

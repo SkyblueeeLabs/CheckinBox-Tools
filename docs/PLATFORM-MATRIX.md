@@ -40,6 +40,7 @@
 | ZCode（导入/额度） | ✅ | ✅ 已实测（导入 + 额度查询） | JWT 存在 `~/.zcode/v2/credentials.json`（`enc:v2:os:`）；mac 密钥在钥匙串 `ZCode Credential Encryption`，账号是 `credentials.json` 绝对路径的 sha256。首次读取会弹一次授权框 |
 | 妙手（导入/额度/切号） | ✅ | ✅ 已实测（导入 + 状态额度 + 关/开客户端） | `~/.meituan-catpaw` 路径通用；本机只有一个账号，换号未实测 |
 | WorkBuddy（签到/切号/会话迁移） | ✅ | ✅ 已实测（切号双向、会话归属、回滚修复、多代备份） | mac 共享 auth 文件 + 客户端原生 binding 取密钥；会话按 `sessions.user_id` 跟随当前账号 |
+| WorkBuddy → CodeBuddy CLI 登录态同步 | ✅ | ❌ 未实现（UI 隐藏） | Windows 写 `~/.codebuddy/settings.json` 的 `env.CODEBUDDY_AUTH_TOKEN` 与国内站环境缓存，切号/续期时更新；检测到 CLI 运行中跳过。macOS 的 `apiKeyHelper` 方案待适配（`platform::codebuddy_cli::supported()` 返回 false） |
 | Qoder CN | ✅ | ✅ 额度已实测；切号已实测（双向） | 数据目录走 `platform::appdata`（mac `~/Library/Application Support/com.qodercn.app.stable`）；`auth.v1.dat` 的钥匙串服务名是 `Qoder CN App Safe Storage`（目录名是包名，需单独映射）；会话库无账号归属列，本机共享、不搬历史 |
 | CodeArts（码道） | ✅ | ✅ 签到/额度/导入/切号已实测（2026-12-03 双向切号，留两份备份） | `~/Library/Application Support/codearts`（`platform::appdata`）；`secretStorage` 已能解/加密回写。注意：客户端**从未运行过**时读不到 `Local State`，签到会报「读取码道本机密钥失败」，跑过一次客户端后恢复；旧版授权凭据（缺 `client_id`）不能作为切号目标 |
 | Trae CN | ✅ 签到/切号/迁移 | ✅ 签到/导入/切号已实测（2026-12-03 双向切号 Skyblueee_3360 ⇄ Skyblueee，GUI 点击链路 + 多代备份可回滚） | 登录态写入 `~/Library/Application Support/Trae CN/User/globalStorage/storage.json`；**会话迁移永久不支持**：密钥是按安装随机生成的 32 字节，只存在于客户端进程内存，SIP 禁读 → 读写不了 SQLCipher 会话库。UI 不显示开关，切号时自动跳过 |

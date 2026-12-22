@@ -71,6 +71,10 @@ pub struct SwitchOutcome {
     /// 聊天记录同步结果（开关没开 = None；同步失败也在里面如实报告）
     #[serde(skip_serializing_if = "Option::is_none")]
     pub chat_sync: Option<ChatSyncReport>,
+    /// CLI 登录态同步结果（WorkBuddy → CodeBuddy CLI / Trae CN → Trae CLI；
+    /// 开关没开/平台不支持 = None）
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cli_sync: Option<crate::core::platform::CliSyncReport>,
 }
 
 struct WrittenLogin {
@@ -187,6 +191,7 @@ pub fn finish_switch(
     account_id: &str,
     label: &str,
     chat_sync_enabled: bool,
+    cli_sync_enabled: bool,
     exe: &Path,
     on_progress: &mut impl FnMut(&str),
 ) -> Result<SwitchOutcome> {
@@ -288,6 +293,38 @@ pub fn finish_switch(
         "codearts" => switch_codearts(cred)?,
         other => return Err(anyhow!("{other} 不支持切换客户端账号")),
     };
+    // 对应 CLI 登录态同步：用户显式开启且平台支持时执行，失败/跳过都不阻塞换号，
+    // 结果塞进 outcome 让前端如实展示。
+    let cli_sync = if cli_sync_enabled {
+        let synced = match provider {
+            "workbuddy" if crate::core::platform::codebuddy_cli::supported() => {
+                let token = cred["access_token"].as_str().unwrap_or("");
+                Some(
+                    crate::core::platform::codebuddy_cli::sync_account_token(token, true)
+                        .map_err(|err| format!("CodeBuddy CLI 登录态同步失败（不影响换号）：{err}")),
+                )
+            }
+            _ => None,
+        };
+        match synced {
+            Some(Ok(report)) => Some(report),
+            Some(Err(detail)) => {
+                let entry = crate::core::logging::LogEntry::new(
+                    provider,
+                    account_id,
+                    label,
+                    "failed",
+                    0,
+                    detail.clone(),
+                );
+                let _ = crate::core::logging::append(&entry);
+                Some(crate::core::platform::CliSyncReport::failed(detail))
+            }
+            None => None,
+        }
+    } else {
+        None
+    };
     on_progress("launching");
     let launch_error = launcher::launch(provider, exe).err().map(|e| e.to_string());
     Ok(SwitchOutcome {
@@ -297,6 +334,7 @@ pub fn finish_switch(
         launch_error,
         config_error: None,
         chat_sync: chat_sync_report,
+        cli_sync,
     })
 }
 

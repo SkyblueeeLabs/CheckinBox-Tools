@@ -135,6 +135,8 @@ export const api = {
     invoke<AppConfig>("set_alert_enabled", { providerId, enabled }),
   setChatSync: (providerId: string, enabled: boolean) =>
     invoke<AppConfig>("set_chat_sync", { providerId, enabled }),
+  setCliSync: (providerId: string, enabled: boolean) =>
+    invoke<AppConfig>("set_cli_sync", { providerId, enabled }),
   listChatBackups: () => invoke<ChatBackupEntry[]>("list_chat_backups"),
   deleteChatBackup: (provider: string, opId: string) =>
     invoke<ChatBackupEntry[]>("delete_chat_backup", { provider, opId }),
