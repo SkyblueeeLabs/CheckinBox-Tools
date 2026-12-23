@@ -12,7 +12,7 @@
     <meta property="og:title" content="CheckinBox — 今日的赛博鸡蛋，领了嘛？" />
     <meta
       property="og:description"
-      content="启动页每个平台一枚蛋，点一下就能领；自动签到、账号续期、换号保留聊天记录。支持 WorkBuddy / MiniMax Code / Trae CN / CodeArts（华为码道）/ 豆包 / ZCode / Qoder CN / 妙手，按「自动签到 / 需手动领取 / 仅查看额度」分区展示。"
+      content="启动页每个平台一枚蛋，点一下就能领；自动签到、余额低自动切号、WorkBuddy 自动派猫、CLI 登录态同步、换号保留聊天记录。支持 WorkBuddy / MiniMax Code / Trae CN / CodeArts（华为码道）/ 豆包 / Qoder CN / 讯飞 Loomy / WPS 灵犀 / 百度搭子 DuMate / ZCode / 商汤小浣熊 / 妙手 / 千问办公共 13 个平台。"
     />
     <meta property="og:image" content="https://skyblueeelabs.github.io/CheckinBox-Tools/assets/launch.jpg" />
     <meta name="theme-color" content="#f7f4ee" />
@@ -191,13 +191,18 @@
             </article>
             <article class="card">
               <span class="card-icon"><svg class="icon" aria-hidden="true"><use href="#i-sync" /></svg></span>
-              <h3>换号不丢会话</h3>
-              <p>点一下换号：关客户端、备份、写凭据、再启动。WorkBuddy 和 Qoder 的本地聊天记录可以留着，动之前先备份。</p>
+              <h3>换号不丢会话 · 同步 CLI</h3>
+              <p>点一下换号：关客户端、备份、写凭据、再启动。WorkBuddy / Trae CN（Windows）换号自动迁移聊天记录，同时支持同步 CodeBuddy CLI 与 Trae CLI 登录态。</p>
+            </article>
+            <article class="card">
+              <span class="card-icon"><svg class="icon" aria-hidden="true"><use href="#i-bolt" /></svg></span>
+              <h3>余额低自动切号 · 自动派猫</h3>
+              <p>按平台设置余额阈值与倒计时，快用完时自动提醒并切换到下一个有额度的账号（全程不代理不注入）；WorkBuddy 另支持自动派猫旅行领积分。</p>
             </article>
             <article class="card">
               <span class="card-icon"><svg class="icon" aria-hidden="true"><use href="#i-chart" /></svg></span>
               <h3>积分和到期提醒</h3>
-              <p>剩余、已用、发放和批次都能看，还有最近 7 天的趋势。低于阈值标红；7 天内到期或有新的可领，会提醒你。</p>
+              <p>剩余、已用、发放和分桶批次都能看，还有最近 7 天趋势。支持按平台独立开关预警；7 天内到期或有新的可领，会及时提醒。</p>
             </article>
             <article class="card">
               <span class="card-icon"><svg class="icon" aria-hidden="true"><use href="#i-tray" /></svg></span>
@@ -225,7 +230,7 @@
             <article class="platform">
               <img src="assets/workbuddy.png" alt="" width="48" height="48" />
               <h3>WorkBuddy</h3>
-              <p><b>自动签到</b> · 每日 100，注册 2,000 / 每月 500 自动到账</p>
+              <p><b>自动签到</b> · 每日 100，注册 2,000 / 每月 500 自动到账，支持自动派猫与 CodeBuddy CLI 同步</p>
             </article>
             <article class="platform">
               <img src="assets/minimax.png" alt="" width="48" height="48" />
@@ -235,7 +240,7 @@
             <article class="platform">
               <img src="assets/trae.png" alt="" width="48" height="48" />
               <h3>Trae CN</h3>
-              <p><b>自动签到</b> · 每日 50，会员 150（2026-12-14 起由 100/200 下调）</p>
+              <p><b>自动签到</b> · 每日 50，会员 150，支持一键切号与 Trae CLI 登录态同步</p>
             </article>
             <article class="platform">
               <img src="assets/codearts.png" alt="" width="48" height="48" />
@@ -243,14 +248,29 @@
               <p><b>自动签到</b> · 每日 50 积分 · 多账号 / 浏览器授权后可一键切号</p>
             </article>
             <article class="platform">
-              <img src="assets/qoder.png" alt="" width="48" height="48" />
-              <h3>Qoder CN</h3>
-              <p><b>自动签到</b> · 每天 10:00 领取；新注册 / 付费用户可领，免费老用户已停发</p>
-            </article>
-            <article class="platform">
               <img src="assets/doubao.png" alt="" width="48" height="48" />
               <h3>豆包</h3>
               <p><b>自动签到</b> · 每日 200（周一 400），需 Edge / Chrome；遇风控可能失败，少数情况下当天额度无法领取</p>
+            </article>
+            <article class="platform">
+              <img src="assets/loomy.png" alt="" width="48" height="48" />
+              <h3>讯飞 Loomy</h3>
+              <p><b>自动签到</b> · 每日赠送积分自动刷新（当日有效），支持常驻/每日分桶余额查看</p>
+            </article>
+            <article class="platform">
+              <img src="assets/lingxi.png" alt="" width="48" height="48" />
+              <h3>WPS 灵犀</h3>
+              <p><b>自动签到</b> · 7 天连续签到领 100–200 智点，支持本机只读导入与内置登录窗</p>
+            </article>
+            <article class="platform">
+              <img src="assets/dumate.png" alt="" width="48" height="48" />
+              <h3>百度搭子 DuMate</h3>
+              <p><b>自动签到</b> · 每日签到领约 500 积分 + 登录赠送 100 积分，支持多账号只读导入与分桶余额</p>
+            </article>
+            <article class="platform">
+              <img src="assets/qoder.png" alt="" width="48" height="48" />
+              <h3>Qoder CN</h3>
+              <p><b>自动签到</b> · 每天 10:00 领取；新注册 / 付费用户可领，免费老用户已停发</p>
             </article>
             <article class="platform">
               <img src="assets/zcode.png" alt="" width="48" height="48" />
@@ -258,9 +278,19 @@
               <p><b>需手动领取</b> · 新用户 Start Plan 每日额度自动到账；周末 WEEKEND BUILD 在客户端领</p>
             </article>
             <article class="platform">
+              <img src="assets/xiaohuanxiong.png" alt="" width="48" height="48" />
+              <h3>商汤小浣熊</h3>
+              <p><b>需手动领取</b> · 免费版每日 300 积分（需过人机验证），工具自动监测待领状态与 4 分桶余额</p>
+            </article>
+            <article class="platform">
               <img src="assets/miaoshou.png" alt="" width="48" height="48" />
               <h3>妙手</h3>
               <p><b>仅查看额度</b> · 注册送 1,000 + 每月 200，无需每日签到</p>
+            </article>
+            <article class="platform">
+              <img src="assets/qwenwork.png" alt="" width="48" height="48" />
+              <h3>千问办公</h3>
+              <p><b>仅查看额度</b> · 新人送 300（90 天有效）+ 每月 100 积分，只读查询个人钱包与团队额度</p>
             </article>
           </div>
         </div>
@@ -457,7 +487,7 @@
           </details>
           <details>
             <summary>支持哪些平台和系统？</summary>
-            <p>Windows 10/11 与 macOS（仅 Apple Silicon），支持 WorkBuddy、MiniMax Code、Trae CN、CodeArts（华为码道）、Qoder CN、豆包、ZCode、妙手。这些接口不是公开的，客户端一改版就可能变。</p>
+            <p>Windows 10/11 与 macOS（仅 Apple Silicon），支持 WorkBuddy、MiniMax Code、Trae CN、CodeArts（华为码道）、豆包、讯飞 Loomy、WPS 灵犀、百度搭子 DuMate、Qoder CN、ZCode、商汤小浣熊、妙手、千问办公共 13 个平台（其中后 5 个新平台 macOS 端代码已就绪、待真机陆续实测）。这些接口不是公开的，客户端一改版就可能变。</p>
           </details>
         </div>
       </section>

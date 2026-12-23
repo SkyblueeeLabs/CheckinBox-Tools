@@ -63,7 +63,7 @@
 - **换区**：把侧栏平台拖到别的区，或在平台「设置 → 自动化」里三选一；配置落盘（`config.claimModes`），切回「自动签到」会清掉当天已处理标记。
 - **拖拽调序**：同区内按住上下拖，浮动卡 + 骨架槽 + 平滑让位，顺序持久化；隐藏平台不会打乱剩余平台的顺序。
 - **默认全显示**：所有平台默认同时出现在首页卡片、侧栏和启动页封面蛋里；在侧栏 Agents 旁的眼睛按钮（「管理平台显示」）里可以分别关掉某平台的侧栏 / 首页卡片 / 封面蛋。隐藏只影响显示，自动签到与后台同步照常运行。
-- 「自动签到」档位的平台默认就开着自动签到（WorkBuddy / MiniMax Code / Trae CN / CodeArts / 豆包 / Qoder CN，Qoder 排在最后）；ZCode 默认是「需手动领取」，妙手是「仅查看额度」。
+- 「自动签到」档位的平台默认就开着自动签到（WorkBuddy / MiniMax Code / Trae CN / CodeArts / 豆包 / 讯飞 Loomy / WPS 灵犀 / 百度搭子 DuMate / Qoder CN，Qoder 排在最后）；ZCode 与商汤小浣熊默认是「需手动领取」，妙手与千问办公是「仅查看额度」。
 
 ### 自动领取积分
 
@@ -76,7 +76,8 @@
 
 ### 账号管理
 
-- **两个入口**：点「从本机导入」读取本机客户端登录态（WorkBuddy / MiniMax Code / Trae CN / CodeArts（华为码道）/ 豆包 / ZCode / Qoder CN / 妙手）；WorkBuddy / MiniMax / Trae CN / Qoder CN / 豆包 / CodeArts（华为码道）也可以点「添加账号」走浏览器授权。
+- **两个入口**：13 个平台全部支持点「从本机导入」读取本机客户端登录态；WorkBuddy / MiniMax / Trae CN / Qoder CN / CodeArts（华为码道）另支持「添加账号」走浏览器授权，豆包 / WPS 灵犀 / 商汤小浣熊支持内置登录窗添加多账号。
+- **官网直达与福利折叠**：平台标题旁直接挂「官网 ↗」与「福利说明 ▾」胶囊，默认收起节省纵向空间，点开可查看每日/注册/每月福利与实时免费模型清单。
 - **账号池里的每个号都是「活的」**：客户端同一时刻只能登一个账号，但 CheckinBox 会给不在客户端的账号自动续期（refresh token 轮换后回写），早上的自动签到照样能签。码道通过「添加账号」授权的账号自带独立凭据，客户端切到别的号也不影响它续期和签到。
 - **一眼分清账号**：账号卡显示「客户端登录」徽标和平台色头像描边；支持设为当前账号、签到、打开/切换客户端、查看明细、刷新积分或额度、移除账号。
 - **侧栏拖拽调序**，顺序持久化；隐藏平台不会打乱剩余平台的顺序。
@@ -103,6 +104,14 @@
   （首次启动 copy 一份并留下 `.migrated` 标记），之后只认新位置。本工具按客户端同一规则读写，不用手动处理；
   若你在 5.13 之后用旧版切过号、出现「账号没变 / 会话变空」，升级到 v0.3.2 后**任意切换一次账号**即可恢复，历史不会丢。
 
+### 余额低自动切号与 WorkBuddy 自动派猫
+
+- **余额低自动切号**：纯积分阈值驱动（不做网络代理、不注入客户端进程），默认关闭，首次开启前先弹风险确认。支持 WorkBuddy / MiniMax Code / Qoder CN / CodeArts / Trae CN（Windows；macOS Trae 因 SIP 无法同步会话、妙手不做会话同步均不开放）。
+  - 每个平台独立开关、阈值（默认 100 积分）与选项：客户端运行中可选「倒计时确认（可点立即切 / 取消，默认 20s；轻量模式后台唤起时自动补足至 ≥30s 并弹系统通知且自动切到目标平台界面）」或「直接切号」；客户端未运行时可选「静默写入凭据 / 跳过 / 写入并启动」；目标账号支持按「剩余积分最多」或「临近到期优先」排序，且可限定参与自动切号的账号范围。
+  - 触发前强制回刷实时额度与客户端实际账号（防陈旧快照误判），切完后带 5 分钟冷却与连续 3 次失败熔断保护。
+- **WorkBuddy 自动派猫（Buddy 旅行）**：支持 WorkBuddy 成长中心「Buddy 旅行」（每日 5–10 积分，仅国内站账号生效、国际站自动跳过）。外放在 WorkBuddy 面板顶部控制栏，提供「自动派猫」开关与「立即派猫」按钮，后台按预计到站时间动态退避，到站自动领奖并可继续派出。
+- **CLI 登录态同步**：WorkBuddy 切号/续期可同步写入 `~/.codebuddy/settings.json`（CodeBuddy CLI）；Trae CN 可同步写入 `~/.trae/cli/auth.json`（Trae CLI，需付费套餐可用），检测到 CLI 运行中自动跳过。
+
 ### 换电脑迁移账号
 
 设置 → **账号迁移**：
@@ -111,12 +120,12 @@
   明文导出需要勾两次确认。也可以勾「兼容 cockpit-tools 格式」，导出对方能直接导入的迁移包。
 - **导入账号…**：先解析预览（谁会进来、谁已存在、谁需重新授权），确认后才写库；导入前自动给账号池留
   `accounts.json.pre-import-<时间戳>` 快照。默认跳过已存在账号，可勾选覆盖。
-- **凭据端口性**：WorkBuddy / MiniMax Code / Qoder / CodeArts（浏览器授权）/ ZCode / 豆包 / 妙手 的令牌可直接换机使用；
+- **凭据端口性**：WorkBuddy / MiniMax Code / Qoder / CodeArts（浏览器授权）/ ZCode / 豆包 / 妙手 / 讯飞 Loomy / WPS 灵犀 / 商汤小浣熊 / 千问办公 / 百度搭子 DuMate 的令牌可直接换机使用；
   **Trae CN 的令牌按设备绑定**，只导出账号身份，导入后需在新机器重新授权；本机导入的「薄凭据」（只有 user_id、
   没有令牌）同样会被标为需重新授权。
 - 兼容范围：cockpit-tools 兼容包支持 **WorkBuddy / MiniMax Code / Qoder CN（`qoder_cn`） / ZCode** 四个平台双向互通
   （导出后请在 Cockpit Tools「设置 → 数据管理 → 数据导入」导入；ZCode 需通过本机导入捕获 OAuth 令牌后才可导出给 Cockpit）；
-  **Trae CN** 因设备绑定只做单向身份提示、不会写入 Cockpit 包，**CodeArts / 豆包 / 妙手**因 Cockpit 无对应平台不会写入。
+  **Trae CN** 因设备绑定只做单向身份提示、不会写入 Cockpit 包，其余 Cockpit 无对应平台的账号不会写入。
   反向导入同时兼容 Cockpit 新版 `cockpit-tools.data-transfer`、旧版 `cockpit-tools.account-transfer` 与单平台 JSON 导出。
   方案与格式细节见 `docs/account-transfer.md`。
 
@@ -129,7 +138,7 @@
 | Qoder CN | `main.sqlite`，无账号字段 | 照常可见 | 不要（本机共享） | 无，面板里写明原因 |
 | CodeArts（码道） | `~/.codearts/kernel/sessions/`，无账号字段 | 照常可见 | 不要（本机共享） | 无，面板里写明原因 |
 | MiniMax Code | `~/.minimax/v2/sqlite/runtime-state.sqlite`（`local_runtime_sessions`，无账号字段） | 照常可见 | 不要（本机共享） | 无，面板里写明原因 |
-| 豆包 / ZCode | 网页账号态 / 本地工程目录 | — | 不涉及 | 不支持在工具内切号 |
+| 豆包 / ZCode / 讯飞 Loomy / WPS 灵犀 / 商汤小浣熊 / 千问办公 / 百度搭子 DuMate | 客户端本地目录或网页账号态 | — | 不涉及 | 不支持在工具内切号（只读导入 / 查额 / 签到） |
 | 妙手 | `%APPDATA%\catpaw-moon\catpaw-memory-<uid>.db`（按账号分库）+ `~/.meituan-catpaw/<uid>/` | 不迁移，切回原账号仍可见 | 不做（积分只有注册奖励与每月发放，无每日签到） | 无，面板里写明原因 |
 
 ### 托盘、后台与提醒
@@ -148,8 +157,13 @@
 > Qoder CN <https://qoder.com.cn> ·
 > CodeArts（华为码道）<https://codearts.huaweicloud.com/> ·
 > 豆包 <https://www.doubao.com/download/desktop> ·
+> 讯飞 Loomy <https://loomy.xunfei.cn/> ·
+> WPS 灵犀 <https://lingxi.wps.cn/> ·
+> 百度搭子 DuMate <https://www.dumate.cn/> ·
 > ZCode <https://zcode.z.ai/> ·
-> 妙手（美团 CatPaw）<https://catpaw.meituan.com>
+> 商汤小浣熊 <https://www.xiaohuanxiong.com/> ·
+> 妙手（美团 CatPaw）<https://catpaw.meituan.com> ·
+> 千问办公 <https://qwenwork.cn/>
 
 
 侧栏与首页都按「**能不能自动领**」分成三区。拖拽侧栏里的平台就能换区，也可以在平台「设置 → 自动化」里三选一，自动签到会跟着改。
@@ -163,6 +177,9 @@
 | **Trae CN**（字节 TRAE 国内版） | `%APPDATA%\Trae CN\User\globalStorage\storage.json`（tc 加密） | 每日 50（会员 150，2026-12-14 起；注册 1,000、每月 500 自动到账） | ✅ | ✅ A↔B 实测 | 本机导入 / 浏览器授权 |
 | **CodeArts（华为码道）** | `%APPDATA%\codearts\secretStorage`（safeStorage + DPAPI） | 每日 50 积分（AK/SK 签名直连策略中心） | ✅ 含即将到期 | ✅ 需浏览器授权 | 本机导入 / 浏览器授权 |
 | **豆包**（Doubao） | `%LOCALAPPDATA%\Doubao\User Data\Local State`（多账号 sessionid） | 每日 200 额度（周一翻倍 400）；自动签到为**实验功能**，通过本机 Edge / Chrome 打开官方活动页；需安装 Edge 或 Chrome，遇风控可能失败，少数情况下当天额度无法领取 | ✅ 额度 / 签到状态 | ❌ | 本机导入 / 内置登录窗 |
+| **讯飞 Loomy** | `Cache/official-models/session.enc`（os_crypt）及旧版 `auth-session.json` | 每日登录赠送积分刷新（当日有效） | ✅ 常驻 / 每日分桶 | ❌ | 本机导入 |
+| **WPS 灵犀** | `WPS 灵犀/Partitions/lingxi-*/Network/Cookies`（只读，不碰 WPS 主目录） | 7 天连续签到（前 6 天每日 100 智点，第 7 天 200 智点） | ✅ 逐笔到期明细 | ❌ | 本机导入 / 内置登录窗 |
+| **百度搭子 DuMate** | `<roaming>/qianfan-desktop-app/auth.json` + `.cookie-key`（AES-256-GCM） | 每日签到约 500 积分（30 天有效，按前后差值记账）+ 每日登录赠 100 积分 | ✅ 4 分桶（对齐客户端） | ❌ | 本机导入（支持多 profile） |
 | **Qoder CN** | Electron safeStorage（`auth.v1.dat`） | 活动领取制，每天 10:00 刷新（体验版免费老用户已停发，新注册 / 付费用户每日可领） | ✅ | ✅ | 本机导入 / 浏览器授权 |
 
 > Qoder CN 放在自动签到区**最后一个**：免费老用户 2026-11-19 起没有每日签到了，但新注册用户和付费用户仍每天可领，所以它仍按自动签到处理。
@@ -172,12 +189,14 @@
 | 平台 | 客户端登录态 | 福利口径 | 积分查询 | 换号 | 账号导入方式 |
 |---|---|---|---|---|---|
 | **ZCode**（智谱 Z.ai） | `~/.zcode/v2/credentials.json`（AES-256-GCM） | 新用户 Start Plan 每日额度自动到账；周末 WEEKEND BUILD 周五晚开放、需在客户端领 | ✅ 余额 / 已用 / 到期 | ❌ 客户端内切换，工具只读展示 | 本机导入 |
+| **商汤小浣熊** | `~/.office-raccoon/agent/config/auth.json` | 免费版每日 300 积分（领取需过阿里云人机验证，工具只自动监测待领状态与分桶余额） | ✅ 4 分桶余额 | ❌ | 本机导入 / 内置登录窗 |
 
 ### 仅查看额度（没有每日签到）
 
 | 平台 | 客户端登录态 | 福利口径 | 积分查询 | 换号 | 账号导入方式 |
 |---|---|---|---|---|---|
 | **妙手**（美团 CatPaw） | `~/.meituan-catpaw/auth.json`（明文） | 注册送 1,000，每月自动发 200 额度 | ✅ | ✅ | 本机导入 |
+| **千问办公** | `<roaming>/QwenWorkCN/auth-v2.dat`（os_crypt） | 新人送 300 积分（90 天有效），每月 1 号自动发 100 积分，无每日签到 | ✅ 个人钱包 / 团队额度 | ❌ | 本机导入 |
 
 > **分区是「能力」而不是「平台」**：同一个平台换了套餐可能从「自动签到」掉到「仅查看额度」（比如 Qoder CN 的体验版免费老用户），
 > 拖到别的区只是改展示与自动签到行为，账号、积分与历史记录都不动。
@@ -278,7 +297,7 @@ macOS 版只做了 ad-hoc 签名，没有 Apple Developer ID 签名与公证，�
 
 ### 第一次使用
 
-1. **导入账号**：点「从本机导入」读取本机客户端登录态（WorkBuddy / MiniMax Code / Trae CN / CodeArts（华为码道）/ 豆包 / ZCode / Qoder CN / 妙手）；WorkBuddy / MiniMax / Trae CN / Qoder CN / 豆包 / CodeArts（华为码道）也可以点「添加账号」走浏览器授权。
+1. **导入账号**：点「从本机导入」读取本机已登录客户端的账号（13 个平台均支持）；WorkBuddy / MiniMax / Trae CN / Qoder CN / CodeArts 可点「添加账号」走浏览器授权，豆包 / WPS 灵犀 / 商汤小浣熊支持内置登录窗加多号。
 2. **启动页领蛋**：每天打开先看赛博孵化舱，点「一键领蛋」或单个平台的「领」。
 3. **进入主界面**：首页看总览，平台面板管理账号、积分和调度。
 4. **自动签到**：确认总闸和每个平台的时间窗，之后交给托盘常驻。
@@ -457,6 +476,14 @@ npx tsc --noEmit                            # 前端类型检查
 - 没有每日签到；注册送 1,000 积分，之后每月自动发 200 积分，不用领取。
 - `nextRefreshTime` 是套餐刷新时间而不是积分到期；到期取订阅接口的 `expireTime`。
 
+### 讯飞 Loomy / WPS 灵犀 / 商汤小浣熊 / 千问办公 / 百度搭子 DuMate
+
+- **讯飞 Loomy**：兼容 v2 加密 `Cache/official-models/session.enc`（走 `os_crypt`，读取 `Cache/auth/profile.json` 昵称/脱敏手机）与旧版 v1 `auth-session.json`，接入每日赠送积分刷新与常驻/每日分桶余额。
+- **WPS 灵犀**：只读 `WPS 灵犀/Partitions/lingxi-*/Network/Cookies`（兼容明文与 Chromium 130 `os_crypt` Cookie，不触碰 WPS 主程序目录），并支持内置登录窗多账号；接入 7 天签到表（100–200 智点）与逐笔智点到期明细。
+- **商汤小浣熊**：只读 `~/.office-raccoon/agent/config/auth.json` 或走内置登录窗导入；因每日 300 积分领取强制阿里云 Captcha 2.0 人机验证，按 `manual` 档仅自动监测待领状态与 4 分桶余额，不代签。
+- **千问办公**：只读 `QwenWorkCN/auth-v2.dat`（与 Qoder 同源的 `os_crypt`），走纯 REST 接口查个人钱包分桶与团队额度（无每日签到、不轮换 `refresh_token`）。
+- **百度搭子 DuMate**：只读 `qianfan-desktop-app/auth.json`（多 profile）+ `.cookie-key`（32 字节 AES-256-GCM `[12B iv][16B auth_tag][ciphertext]`）；`dumate.baidu.com` / `www.dumate.cn` 双域容灾（空 HTTP 200 绝不当余额 0），签到与状态查询统一带完整 6 个桌面头并按前后 `totalPoints` 差值记账，余额统计所有未过期活跃积分包并与客户端可用积分对齐（跨产品共享包在明细里标注「Comate 通用」）。
+
 详细的协议、踩坑记录与加固设计见 [docs/PROJECT-STATUS.md](docs/PROJECT-STATUS.md) 和
 [docs/minimax-hardening/](docs/minimax-hardening/)。
 
@@ -500,30 +527,34 @@ npx tsc --noEmit                            # 前端类型检查
 src/                        React 前端
   App.tsx                   全局状态 + 命令调用 + 轮询
   components/               LaunchScreen / VisibilityMenu / DashboardPanel / Sidebar
-                            AgentGroupPanel / AccountCard / QuotaCard / TrendLine
-                            LogPanel / SettingsPanel / BackupPanel
+                            AgentGroupPanel / AutoSwitchBar / AutoSwitchCountdown
+                            AccountCard / QuotaCard / TrendLine / LogPanel
+                            NotificationsDialog / SettingsPanel / BackupPanel
   lib/api.ts                invoke 封装 + 事件订阅
   lib/groups.ts             overview → 分组（账号排序）
+  lib/officialSites.ts      各平台官方下载/说明地址
   lib/welfare.ts            福利与免费模型口径
   lib/mask.ts               账号 id 打码
-  styles.css                全部样式（单文件，按区块分节注释）
+  styles.css / styles-v03.css 样式表
 src-tauri/src/
 ├── core/
 │   ├── provider.rs         Provider trait + 领域模型
-│   ├── store.rs            账号池持久化（DPAPI 加密凭据）
-│   ├── dpapi.rs            CryptProtectData / CryptUnprotectData 绑定
+│   ├── store.rs            账号池持久化（DPAPI / Keychain 加密凭据）
+│   ├── platform/           Windows / macOS 平台分支（crypto / appdata / timezone / safe_storage / cli）
 │   ├── os_crypt.rs         Electron safeStorage（OSCrypt v10）加解密
-│   ├── config.rs           应用配置（调度/间隔/阈值/顺序/显示开关）
+│   ├── config.rs           应用配置（调度/间隔/阈值/顺序/显示开关/自动切号）
 │   ├── scheduler.rs        时间窗 + 确定性随机偏移 + 跨天重排
+│   ├── auto_switch.rs      余额低于阈值自动切号引擎（冷却 / 熔断 / 倒计时）
+│   ├── wb_travel.rs        WorkBuddy 自动派猫旅行状态机
 │   ├── logging.rs          签到流水（按月 JSONL）
 │   ├── quota_history.rs    积分快照
 │   ├── paths.rs            数据目录布局 + 原子写
-│   ├── launcher.rs         客户端 exe 定位 + 进程检测 + 关闭/启动
+│   ├── launcher.rs         客户端 exe / .app 定位 + 进程检测 + 关闭/启动
 │   ├── client_switch.rs    改写客户端登录态实现换号
-│   ├── chat_sync.rs        换号会话处理与备份管理
-│   └── tz.rs               Windows 时区名 → IANA
+│   └── chat_sync.rs        换号会话处理与备份管理
 ├── providers/              minimax.rs / qoder.rs / miaoshou.rs / workbuddy.rs
 │                           zcode.rs / trae.rs / doubao.rs / codearts.rs
+│                           loomy.rs / lingxi.rs / xiaohuanxiong.rs / qwenwork.rs / dumate.rs
 ├── commands.rs             Tauri 命令层 + 调度器后台循环
 ├── tray.rs                 系统托盘
 ├── selftest.rs             --selftest 自检
