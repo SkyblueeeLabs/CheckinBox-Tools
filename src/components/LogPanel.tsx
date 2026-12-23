@@ -27,6 +27,8 @@ interface Props {
 const STATUS_TEXT: Record<string, string> = {
   success: "成功",
   already: "已签",
+  travel: "派猫",
+  switch: "切号",
   failed: "失败",
   skipped: "跳过",
 };
@@ -70,11 +72,23 @@ export default function LogPanel({
   const toggleMask = () => setMasked(maskKeyOf(providerId), !masked);
 
   const shown = providerId ? logs.filter((l) => l.provider === providerId) : logs;
-  const okCount = shown.filter((l) => l.status === "success" || l.status === "already").length;
+  const okCount = shown.filter(
+    (l) =>
+      l.status === "success" ||
+      l.status === "already" ||
+      l.status === "travel" ||
+      l.status === "switch"
+  ).length;
   const errCount = shown.filter((l) => l.status === "failed").length;
   const drawerItems =
     filter === "ok"
-      ? shown.filter((l) => l.status === "success" || l.status === "already")
+      ? shown.filter(
+          (l) =>
+            l.status === "success" ||
+            l.status === "already" ||
+            l.status === "travel" ||
+            l.status === "switch"
+        )
       : filter === "err"
         ? shown.filter((l) => l.status === "failed")
         : shown;

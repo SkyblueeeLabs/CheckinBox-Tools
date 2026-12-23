@@ -8,6 +8,7 @@
 | 能力 | Windows | macOS | 差异说明 |
 |---|---|---|---|
 | UI（启动页/首页/设置/图表） | ✅ | ✅ | React 单份代码，两端共用同一份 `dist/` |
+| 余额低于阈值自动切号 | ✅ WorkBuddy / MiniMax / Qoder / CodeArts / Trae CN | ✅ WorkBuddy / MiniMax / Qoder / CodeArts；❌ Trae CN | 纯积分阈值驱动（零代理/零注入），按平台独立开关与选项（运行中倒计时/立即切、未运行时静默写入/跳过/写入并启动、剩余最多/临近到期排序、全号/勾选范围）；macOS Trae 因 SIP 无法同步会话、妙手不做会话同步均不开放 |
 | 账号池 / 调度器 / 积分流水 | ✅ | ✅ | 纯逻辑，无平台分支 |
 | 换电脑迁移（导出/导入） | ✅ | ✅ | `core/transfer.rs` 只依赖文件系统与加密原语 |
 | 托盘 / 单实例 | ✅ | ✅ | Tauri 插件自带 mac 支持 |
@@ -40,6 +41,7 @@
 | ZCode（导入/额度） | ✅ | ✅ 已实测（导入 + 额度查询） | JWT 存在 `~/.zcode/v2/credentials.json`（`enc:v2:os:`）；mac 密钥在钥匙串 `ZCode Credential Encryption`，账号是 `credentials.json` 绝对路径的 sha256。首次读取会弹一次授权框 |
 | 妙手（导入/额度/切号） | ✅ | ✅ 已实测（导入 + 状态额度 + 关/开客户端） | `~/.meituan-catpaw` 路径通用；本机只有一个账号，换号未实测 |
 | WorkBuddy（签到/切号/会话迁移） | ✅ | ✅ 已实测（切号双向、会话归属、回滚修复、多代备份） | mac 共享 auth 文件 + 客户端原生 binding 取密钥；会话按 `sessions.user_id` 跟随当前账号 |
+| WorkBuddy 自动派猫（Buddy 旅行） | ✅ 接口与状态机已实测（2026-12-23） | ✅ 纯 HTTP + 通用缓存，两端同源 | 仅国内站（`codebuddy.cn` / `workbuddy.cn`）账号生效，国际站自动跳过；默认关闭，外放在 WorkBuddy 面板顶栏（开关 + 一键派猫），后台按预计到站时间动态退避，跨日保留在途行程 |
 | WorkBuddy → CodeBuddy CLI 登录态同步 | ✅ | ✅ 已实测（CLI 2.191.3，settings.json env token 认证成功） | 写 `~/.codebuddy/settings.json` 的 `env.CODEBUDDY_AUTH_TOKEN` 与国内站环境缓存，切号/续期时更新；检测到 CLI 运行中跳过。两端目录与缓存命名一致，共用 `platform::codebuddy_cli` 实现（`CODEBUDDY_AUTH_TOKEN` 优先级高于 macOS Keychain 登录态） |
 | Qoder CN | ✅ | ✅ 额度已实测；切号已实测（双向） | 数据目录走 `platform::appdata`（mac `~/Library/Application Support/com.qodercn.app.stable`）；`auth.v1.dat` 的钥匙串服务名是 `Qoder CN App Safe Storage`（目录名是包名，需单独映射）；会话库无账号归属列，本机共享、不搬历史 |
 | CodeArts（码道） | ✅ | ✅ 签到/额度/导入/切号已实测（2026-12-03 双向切号，留两份备份） | `~/Library/Application Support/codearts`（`platform::appdata`）；`secretStorage` 已能解/加密回写。注意：客户端**从未运行过**时读不到 `Local State`，签到会报「读取码道本机密钥失败」，跑过一次客户端后恢复；旧版授权凭据（缺 `client_id`）不能作为切号目标 |

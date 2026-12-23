@@ -106,6 +106,11 @@ pub fn scheduler_state_file() -> PathBuf {
     data_dir().join("scheduler_state.json")
 }
 
+/// WorkBuddy 自动派猫的当日状态与到站缓存。
+pub fn workbuddy_travel_file() -> PathBuf {
+    data_dir().join("workbuddy_travel.json")
+}
+
 /// 待完成的设备授权会话（Qoder 用）。
 ///
 /// 设备授权需要用户在浏览器里点一次确认，这期间应用可能被重启或前端被热更新。

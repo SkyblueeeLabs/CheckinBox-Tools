@@ -483,4 +483,56 @@ describe("AccountCard（方块卡片与快捷操作）", () => {
     expand();
     expect(screen.getByText("可领 +200（需到豆包官方页面签到）")).toBeInTheDocument();
   });
+
+  it("WorkBuddy 卡片展示派猫到站与旅行状态，到站态可直接点「领奖」", () => {
+    const onRunTravel = vi.fn();
+    const { unmount } = renderCard(
+      {
+        account: { id: "wb1", provider: "workbuddy", label: "WorkBuddy 号", createdAt: 0, origin: "本机" },
+        providerName: "WorkBuddy",
+        travelStatus: {
+          accountId: "wb1",
+          state: "arrived",
+          locationName: "咖啡馆",
+          departAtMs: 1_793_088_894_000,
+          arriveAtMs: 1_793_092_494_000,
+          recordId: 32293755,
+          rewardCredit: 6,
+          claimedToday: false,
+          dailyLimitReached: false,
+          message: "已到站待领奖",
+          updatedAtMs: 1_793_092_494_000,
+          nextCheckAtMs: 1_793_092_554_000,
+        },
+      },
+      true,
+      { onRunTravel }
+    );
+    expect(screen.getByText("派猫已到站 · +6")).toBeInTheDocument();
+    expect(screen.getByText("来自「咖啡馆」")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "领奖" }));
+    expect(onRunTravel).toHaveBeenCalledOnce();
+    unmount();
+
+    renderCard({
+      account: { id: "wb2", provider: "workbuddy", label: "WorkBuddy 号2", createdAt: 0, origin: "本机" },
+      providerName: "WorkBuddy",
+      travelStatus: {
+        accountId: "wb2",
+        state: "traveling",
+        locationName: "古镇客栈",
+        departAtMs: 1_797_990_000_000,
+        arriveAtMs: 1_797_997_200_000,
+        recordId: 88,
+        rewardCredit: 0,
+        claimedToday: false,
+        dailyLimitReached: false,
+        message: "旅行中",
+        updatedAtMs: 1_797_990_000_000,
+        nextCheckAtMs: 1_797_997_260_000,
+      },
+    });
+    expect(screen.getByText("派猫中 · 古镇客栈")).toBeInTheDocument();
+    expect(screen.getByText(/预计 \d{2}:\d{2} 到站/)).toBeInTheDocument();
+  });
 });

@@ -1,5 +1,11 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { accountDisplayName, accountPrimaryName, type AccountView, type RemarkPrimary } from "../lib/types";
+import {
+  accountDisplayName,
+  accountPrimaryName,
+  type AccountView,
+  type RemarkPrimary,
+  type TravelAccountState,
+} from "../lib/types";
 import { fmtPoints, fmtQuotaAmount, quotaLabels } from "../lib/api";
 import { accountExpiryBadge } from "../lib/expiry";
 import { maskId, useMasked } from "../lib/mask";
@@ -20,6 +26,91 @@ interface Props {
   onLaunch: () => void;
   onRemove: () => void;
   onSetRemark: (remark: string, primary: RemarkPrimary) => void | Promise<void>;
+  /** WorkBuddy 自动派猫操作状态与单账号触发（仅 WorkBuddy 使用） */
+  travelBusy?: boolean;
+  onRunTravel?: () => void;
+}
+
+function formatArriveClock(arriveAtMs: number): string | null {
+  if (!arriveAtMs || arriveAtMs <= 0) return null;
+  const d = new Date(arriveAtMs);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
+}
+
+function formatTravelDisplay(travel: TravelAccountState): {
+  tone: "traveling" | "arrived" | "done" | "error" | "muted";
+  label: string;
+  meta: string | null;
+  actionLabel: string | null;
+  title: string;
+} {
+  const clock = formatArriveClock(travel.arriveAtMs);
+  const loc = travel.locationName?.trim();
+  switch (travel.state) {
+    case "traveling":
+      return {
+        tone: "traveling",
+        label: loc ? `派猫中 · ${loc}` : "派猫旅行中",
+        meta: clock ? `预计 ${clock} 到站` : null,
+        actionLabel: null,
+        title: travel.message || (clock ? `预计 ${clock} 到站自动领奖` : "Buddy 旅行中"),
+      };
+    case "arrived":
+      return {
+        tone: "arrived",
+        label:
+          travel.rewardCredit > 0
+            ? `派猫已到站 · +${fmtPoints(travel.rewardCredit)}`
+            : "派猫已到站",
+        meta: loc ? `来自「${loc}」` : "待领奖",
+        actionLabel: "领奖",
+        title: travel.message || "Buddy 已到站，点击领取积分奖励",
+      };
+    case "done":
+      return {
+        tone: "done",
+        label:
+          travel.claimedToday && travel.rewardCredit > 0
+            ? `今日派猫 +${fmtPoints(travel.rewardCredit)}`
+            : "今日已派猫",
+        meta: null,
+        actionLabel: null,
+        title: travel.message || "今日派猫已完成",
+      };
+    case "noBuddy":
+      return {
+        tone: "muted",
+        label: "暂无 Buddy",
+        meta: "需先在客户端启用",
+        actionLabel: null,
+        title: travel.message || "当前账号暂无激活 Buddy",
+      };
+    case "unsupported":
+      return {
+        tone: "muted",
+        label: "国际站不支持派猫",
+        meta: null,
+        actionLabel: null,
+        title: travel.message || "成长中心派猫仅支持国内站账号",
+      };
+    case "error":
+      return {
+        tone: "error",
+        label: "派猫失败",
+        meta: null,
+        actionLabel: "重试",
+        title: travel.message || "派猫状态同步失败",
+      };
+    default:
+      return {
+        tone: "muted",
+        label: "待派猫",
+        meta: null,
+        actionLabel: "派猫",
+        title: travel.message || "今日尚未派猫",
+      };
+  }
 }
 
 /**
@@ -90,6 +181,8 @@ export default function AccountCard({
   onLaunch,
   onRemove,
   onSetRemark,
+  travelBusy = false,
+  onRunTravel,
 }: Props) {
   const [open, setOpen] = useState(false);
   const [creditsOpen, setCreditsOpen] = useState(false);
@@ -307,6 +400,27 @@ export default function AccountCard({
           <span className={`acct-badge ${hasError ? "error" : state}`}>{badge}</span>
           {summary !== badge && <span className="acct-mini-summary" title={summary}>{summary}</span>}
         </div>
+        {account.provider === "workbuddy" && view.travelStatus && (() => {
+          const travel = formatTravelDisplay(view.travelStatus);
+          return (
+            <div className={`acct-travel-line ${travel.tone}`} title={travel.title}>
+              <span className="acct-travel-tag">{travel.label}</span>
+              <span className="acct-travel-right">
+                {travel.meta && <span className="acct-travel-meta">{travel.meta}</span>}
+                {travel.actionLabel && onRunTravel && (
+                  <button
+                    type="button"
+                    className="acct-travel-btn"
+                    disabled={busy || travelBusy}
+                    onClick={onRunTravel}
+                  >
+                    {travelBusy ? "…" : travel.actionLabel}
+                  </button>
+                )}
+              </span>
+            </div>
+          );
+        })()}
       </div>
 
       <div className="acct-footer" role="group" aria-label="账号操作">

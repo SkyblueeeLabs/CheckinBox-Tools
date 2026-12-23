@@ -1,11 +1,19 @@
 import { useEffect, useState } from "react";
-import { accountDisplayName, type AgentGroup, type ClaimMode, type LiveFreeModels } from "../lib/types";
+import {
+  accountDisplayName,
+  type AgentGroup,
+  type AutoSwitchConfig,
+  type ClaimMode,
+  type LiveFreeModels,
+} from "../lib/types";
 import { api, fmtQuotaAmount, quotaLabels } from "../lib/api";
 import { WELFARE_KIND_TEXT, WELFARE_META, FREE_MODELS, FREE_STATUS_TEXT, welfareOpenState, welfareOf } from "../lib/welfare";
+import { officialSiteOf } from "../lib/officialSites";
 import TimeInput from "./TimeInput";
 import { agentIcon, iconNeedsPad } from "../lib/agentIcons";
 import AccountCard from "./AccountCard";
 import AgentSettingsDialog from "./AgentSettingsDialog";
+import AutoSwitchBar from "./AutoSwitchBar";
 
 interface Props {
   group: AgentGroup;
@@ -39,6 +47,13 @@ interface Props {
   onChatSyncChange: (providerId: string, enabled: boolean) => void;
   /** 改「同步对应 CLI 登录态」开关（WorkBuddy / Trae CN 均支持 Windows / macOS） */
   onCliSyncChange: (providerId: string, enabled: boolean) => void;
+  /** WorkBuddy 自动派猫开关与一键触发（外放在面板顶栏，不藏在设置里） */
+  travelBusy?: boolean;
+  onTravelEnabledChange?: (enabled: boolean) => void;
+  onRunTravel?: (accountId?: string) => void;
+  /** 余额低于阈值自动切号（仅会话可同步或本地共享的平台展示） */
+  onAutoSwitchChange?: (providerId: string, config: AutoSwitchConfig) => void;
+  onResumeAutoSwitch?: (providerId: string) => void;
   settings: {
     open: boolean;
     onOpen: () => void;
@@ -136,6 +151,11 @@ export default function AgentGroupPanel({
   onScheduleChange,
   onChatSyncChange,
   onCliSyncChange,
+  travelBusy = false,
+  onTravelEnabledChange,
+  onRunTravel,
+  onAutoSwitchChange,
+  onResumeAutoSwitch,
   settings,
   liveFree,
   onRefreshFree,
@@ -167,6 +187,7 @@ export default function AgentGroupPanel({
   const openState = welfareOpenState(provider.id);
   const welfare = welfareOf(group);
   const meta = WELFARE_META[provider.id];
+  const officialSite = officialSiteOf(provider.id) ?? provider.docsUrl;
   const [welfareOpen, setWelfareOpen] = useState(false);
   useEffect(() => {
     setWelfareOpen(false);
@@ -189,6 +210,32 @@ export default function AgentGroupPanel({
   ].filter(Boolean).join(" · ");
   // 缺省视为已就绪；Trae 首版先展示「即将开放」。
   const oauthReady = provider.oauthReady !== false;
+  const hasTravel = provider.id === "workbuddy";
+  const hasAutoSwitch = Boolean(
+    schedule.autoSwitchSupported && schedule.autoSwitch && onAutoSwitchChange
+  );
+  const travelSummary = (() => {
+    if (!hasTravel) return null;
+    const states = accounts
+      .map((a) => a.travelStatus)
+      .filter((t): t is NonNullable<typeof t> => !!t);
+    if (states.length === 0) {
+      return "每日 5–10 积分";
+    }
+    const arrived = states.filter((s) => s.state === "arrived").length;
+    const traveling = states.filter((s) => s.state === "traveling").length;
+    const done = states.filter((s) => s.state === "done").length;
+    const claimedCredits = states
+      .filter((s) => s.claimedToday && s.rewardCredit > 0)
+      .reduce((sum, s) => sum + s.rewardCredit, 0);
+    const parts: string[] = [];
+    if (arrived > 0) parts.push(`${arrived} 个已到站待领奖`);
+    if (traveling > 0) parts.push(`${traveling} 只旅行中`);
+    if (claimedCredits > 0) parts.push(`已领 +${claimedCredits}`);
+    else if (done > 0) parts.push(`${done} 个已完成`);
+    if (parts.length === 0) return "每日 5–10 积分";
+    return parts.join(" · ");
+  })();
 
   return (
     <section className="panel agent-panel" style={{ ["--agent-accent" as string]: accent }}>
@@ -203,7 +250,37 @@ export default function AgentGroupPanel({
             />
           </span>
           <div>
-            <h2>{provider.name}</h2>
+            <div className="panel-title-row">
+              <h2>{provider.name}</h2>
+              {officialSite && (
+                <a
+                  className="panel-site-link"
+                  href={officialSite}
+                  target="_blank"
+                  rel="noreferrer"
+                  title={`打开 ${provider.name} 官网下载与说明`}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    void api.openExternal(officialSite);
+                  }}
+                >
+                  官网 ↗
+                </a>
+              )}
+              {meta && (
+                <button
+                  type="button"
+                  className={`panel-welfare-pill ${welfareOpen ? "open" : ""}`}
+                  aria-expanded={welfareOpen}
+                  aria-label={welfareOpen ? `收起 ${provider.name} 福利说明` : `展开 ${provider.name} 福利说明`}
+                  title={welfareSummary || welfare.title}
+                  onClick={() => setWelfareOpen((v) => !v)}
+                >
+                  <span>福利说明</span>
+                  <span aria-hidden="true">{welfareOpen ? "▴" : "▾"}</span>
+                </button>
+              )}
+            </div>
             <p className="panel-sub">
               {accounts.length} 个账号
               {claimMode === "none"
@@ -290,123 +367,165 @@ export default function AgentGroupPanel({
         </div>
       </header>
 
-      {/* 福利统一口径：默认单行摘要，点击展开积分/额度与免费模型详情 */}
-      {meta && (
+      {/* 福利说明：默认收在标题旁胶囊里节省纵向空间，点击后展开完整积分/额度与免费模型详情 */}
+      {meta && welfareOpen && (
         <div
-          className={`welfare-brief ${welfareOpen ? "open" : ""}`}
+          className="welfare-brief open"
           role="note"
           aria-label={`${provider.name} 福利`}
         >
-          <button
-            type="button"
-            className="wb-summary-bar"
-            aria-expanded={welfareOpen}
-            onClick={() => setWelfareOpen((v) => !v)}
-            title={welfare.title}
-          >
-            <span className="wb-summary-text">
-              <b className="wb-summary-title">福利说明</b>
-              <span className="wb-summary-sep" aria-hidden="true">·</span>
-              <span className="wb-summary-content">{welfareSummary}</span>
-            </span>
-            <span className="wb-toggle">
-              {welfareOpen ? "收起详情 ▴" : "展开详情 ▾"}
-            </span>
-          </button>
-          {welfareOpen && (
-            <div className="wb-details">
-              <div className="wb-row">
-                <span className="wb-label">积分/额度</span>
-                {welfare.benefits.map((b) => (
-                  <span className="wb-benefit" key={b.kind}>
-                    <span className="wb-cadence">{WELFARE_KIND_TEXT[b.kind]}</span>
-                    <span className="wb-credits">{b.label}</span>
-                    {b.modeText && <span className={`wb-mode ${b.mode}`}>{b.modeText}</span>}
-                  </span>
-                ))}
-                {openState && (
-                  <span className={`wb-open ${openState.open ? "on" : ""}`}>{openState.label}</span>
-                )}
-                {welfare.note && <span className="wb-note">{welfare.note}</span>}
-                {welfare.extraNote && (
-                  <span className="wb-note">{welfare.extraNote}</span>
-                )}
-                {welfare.docs && (
-                  <button
-                    type="button"
-                    className="wb-docs"
-                    onClick={() => void api.openExternal(welfare.docs!.url)}
-                  >
-                    {welfare.docs.label} ↗
-                  </button>
-                )}
-              </div>
-              {free && (
-                <div className="wb-row">
-                  <span className="wb-label">免费模型</span>
-                  {hasLiveFree ? (
-                    <>
-                      {liveFree?.models
-                        .filter((m) => m.free)
-                        .map((m) => (
-                          <span key={m.id} className="wb-chip" title={`计费倍率 ${m.credits || "未知"}`}>
-                            {m.name}
-                          </span>
-                        ))}
-                      {liveFree &&
-                        !liveFree.loading &&
-                        !liveFree.error &&
-                        !liveFree.models.some((m) => m.free) && (
-                          <span className="wb-none">
-                            {provider.id === "workbuddy"
-                              ? "本期目录暂无免费模型"
-                              : "本期暂无免费模型"}
-                          </span>
-                        )}
-                      {!liveFree && <span className="wb-none">有免费模型 · 待实时核对</span>}
-                      {liveFree?.loading && <span className="wb-none">核对中…</span>}
-                      {liveFree?.error && (
-                        <span className="wb-none">有免费模型 · 实时核对不可用</span>
-                      )}
-                      {liveFree && !liveFree.loading && !liveFree.error && (
-                        <span className="wb-live">
-                          实时{" "}
-                          {new Date(liveFree.fetchedAt).toLocaleTimeString("zh-CN", {
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })}
-                        </span>
-                      )}
-                      {onRefreshFree && (
-                        <button
-                          className={`wb-refresh ${liveFree?.loading ? "is-loading" : ""}`}
-                          onClick={onRefreshFree}
-                          disabled={liveFree?.loading}
-                          aria-label="核对最新免费模型"
-                          title={
-                            provider.id === "workbuddy"
-                              ? "从 WorkBuddy 模型目录实时核对当前免费模型"
-                              : "从官方活动文档核对当前免费模型"
-                          }
-                        >
-                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                            <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
-                            <path d="M21 3v5h-5" />
-                          </svg>
-                        </button>
-                      )}
-                    </>
-                  ) : free.models?.length ? (
-                    free.models.map((m) => (
-                      <span key={m} className="wb-chip">{m}</span>
-                    ))
-                  ) : (
-                    <span className="wb-none">{free.note ?? FREE_STATUS_TEXT[free.status]}</span>
-                  )}
-                  {free.asOf && <span className="wb-asof">核对 {free.asOf}</span>}
-                </div>
+          <div className="wb-details">
+            <div className="wb-row">
+              <span className="wb-label">积分/额度</span>
+              {welfare.benefits.map((b) => (
+                <span className="wb-benefit" key={b.kind}>
+                  <span className="wb-cadence">{WELFARE_KIND_TEXT[b.kind]}</span>
+                  <span className="wb-credits">{b.label}</span>
+                  {b.modeText && <span className={`wb-mode ${b.mode}`}>{b.modeText}</span>}
+                </span>
+              ))}
+              {openState && (
+                <span className={`wb-open ${openState.open ? "on" : ""}`}>{openState.label}</span>
+              )}
+              {welfare.note && <span className="wb-note">{welfare.note}</span>}
+              {welfare.extraNote && (
+                <span className="wb-note">{welfare.extraNote}</span>
+              )}
+              {welfare.docs && (
+                <button
+                  type="button"
+                  className="wb-docs"
+                  onClick={() => void api.openExternal(welfare.docs!.url)}
+                >
+                  {welfare.docs.label} ↗
+                </button>
               )}
             </div>
+            {free && (
+              <div className="wb-row">
+                <span className="wb-label">免费模型</span>
+                {hasLiveFree ? (
+                  <>
+                    {liveFree?.models
+                      .filter((m) => m.free)
+                      .map((m) => (
+                        <span key={m.id} className="wb-chip" title={`计费倍率 ${m.credits || "未知"}`}>
+                          {m.name}
+                        </span>
+                      ))}
+                    {liveFree &&
+                      !liveFree.loading &&
+                      !liveFree.error &&
+                      !liveFree.models.some((m) => m.free) && (
+                        <span className="wb-none">
+                          {provider.id === "workbuddy"
+                            ? "本期目录暂无免费模型"
+                            : "本期暂无免费模型"}
+                        </span>
+                      )}
+                    {!liveFree && <span className="wb-none">有免费模型 · 待实时核对</span>}
+                    {liveFree?.loading && <span className="wb-none">核对中…</span>}
+                    {liveFree?.error && (
+                      <span className="wb-none">有免费模型 · 实时核对不可用</span>
+                    )}
+                    {liveFree && !liveFree.loading && !liveFree.error && (
+                      <span className="wb-live">
+                        实时{" "}
+                        {new Date(liveFree.fetchedAt).toLocaleTimeString("zh-CN", {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </span>
+                    )}
+                    {onRefreshFree && (
+                      <button
+                        className={`wb-refresh ${liveFree?.loading ? "is-loading" : ""}`}
+                        onClick={onRefreshFree}
+                        disabled={liveFree?.loading}
+                        aria-label="核对最新免费模型"
+                        title={
+                          provider.id === "workbuddy"
+                            ? "从 WorkBuddy 模型目录实时核对当前免费模型"
+                            : "从官方活动文档核对当前免费模型"
+                        }
+                      >
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
+                          <path d="M21 3v5h-5" />
+                        </svg>
+                      </button>
+                    )}
+                  </>
+                ) : free.models?.length ? (
+                  free.models.map((m) => (
+                    <span key={m} className="wb-chip">{m}</span>
+                  ))
+                ) : (
+                  <span className="wb-none">{free.note ?? FREE_STATUS_TEXT[free.status]}</span>
+                )}
+                {free.asOf && <span className="wb-asof">核对 {free.asOf}</span>}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* 快捷自动化单行栏：WorkBuddy 合并展示「派猫 + 自动切号」，其他支持平台展示单行「自动切号」 */}
+      {(hasTravel || hasAutoSwitch) && (
+        <div className={`agent-quickbar ${hasTravel && hasAutoSwitch ? "is-split" : ""}`}>
+          {hasTravel && (
+            <div className="wb-travel-inline" role="region" aria-label="WorkBuddy 自动派猫">
+              <div className="wb-travel-main">
+                <span className="wb-travel-title">Buddy 派猫</span>
+                <span className="wb-travel-summary" title={travelSummary ?? undefined}>
+                  {travelSummary}
+                </span>
+              </div>
+              <div className="wb-travel-actions">
+                <label
+                  className="switch"
+                  title="开启后后台自动派发 Buddy 旅行并在到站后自动领奖（仅国内站账号生效）"
+                >
+                  <input
+                    type="checkbox"
+                    checked={schedule.travelEnabled ?? false}
+                    disabled={busy}
+                    onChange={(e) => onTravelEnabledChange?.(e.target.checked)}
+                  />
+                  <span>自动派猫</span>
+                </label>
+                <button
+                  type="button"
+                  className="btn small wb-travel-run-btn"
+                  disabled={busy || travelBusy || accounts.length === 0}
+                  title="立刻检查所有 WorkBuddy 账号的 Buddy 状态，已到站自动领奖，空闲则派出旅行"
+                  onClick={() => onRunTravel?.()}
+                >
+                  {travelBusy ? "派猫中…" : "立即派猫"}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {hasTravel && hasAutoSwitch && (
+            <span className="agent-quickbar-divider" aria-hidden="true" />
+          )}
+
+          {hasAutoSwitch && schedule.autoSwitch && onAutoSwitchChange && (
+            <AutoSwitchBar
+              providerId={provider.id}
+              providerName={provider.name}
+              config={schedule.autoSwitch}
+              runtime={schedule.autoSwitchRuntime}
+              accounts={accounts}
+              chatSyncEnabled={schedule.chatSyncEnabled}
+              busy={busy}
+              inline={hasTravel}
+              onChange={(next) => onAutoSwitchChange(provider.id, next)}
+              onResume={
+                onResumeAutoSwitch ? () => onResumeAutoSwitch(provider.id) : undefined
+              }
+            />
           )}
         </div>
       )}
@@ -519,6 +638,11 @@ export default function AgentGroupPanel({
                   <span className="chat-sync-hint">{CLI_SYNC_META[provider.id].hint}</span>
                 </div>
               )}
+              {!schedule.autoSwitchSupported && schedule.autoSwitchNote && (
+                <div className="chat-sync">
+                  <span className="chat-sync-hint">{schedule.autoSwitchNote}</span>
+                </div>
+              )}
             </section>
           )}
         </AgentSettingsDialog>
@@ -580,6 +704,12 @@ export default function AgentGroupPanel({
                 }
                 onSetRemark={(remark, primary) =>
                   onSetRemark(view.account.provider, view.account.id, remark, primary)
+                }
+                travelBusy={travelBusy}
+                onRunTravel={
+                  provider.id === "workbuddy" && onRunTravel
+                    ? () => onRunTravel(view.account.id)
+                    : undefined
                 }
               />
             ))}

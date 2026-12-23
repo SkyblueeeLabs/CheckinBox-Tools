@@ -70,7 +70,13 @@ export const WELFARE_META: Record<string, WelfareMeta> = {
     extraNote: "新注册用户限时领取，付费用户每日可领；体验版（免费）老用户已停发",
     docs: { label: "官方说明", url: "https://docs.qoder.cn/events/100credits" },
   },
-  workbuddy: { unit: "积分", dailyMode: "auto", signup: 2000, monthly: 500 },
+  workbuddy: {
+    unit: "积分",
+    dailyMode: "auto",
+    signup: 2000,
+    monthly: 500,
+    extraNote: "含成长中心 Buddy 派猫旅行（每日 5–10 积分，可在面板顶栏开启自动派猫或一键派猫）",
+  },
   zcode: {
     unit: "Token",
     // 新用户 Start Plan：每日 0 点重置（GLM-5.4 300 万 + GLM-5.3-Flash 500 万），自动到账

@@ -312,12 +312,144 @@ impl UpdateConfig {
     }
 }
 
+/// WorkBuddy 专属自动化配置（自动派猫等；默认关闭，按需开启）。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkbuddyAutomationConfig {
+    /// 是否开启 WorkBuddy 自动派猫（成长中心 Buddy 旅行自动派发与到站领奖）
+    #[serde(default)]
+    pub travel_enabled: bool,
+}
+
+/// 客户端运行中触发自动切号时的处理方式。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AutoSwitchRunningMode {
+    /// 切前倒计时（默认 20 秒），允许用户点「取消本次」或「立即切换」
+    #[default]
+    Countdown,
+    /// 无人值守：直接关闭并重启客户端完成切换
+    Immediate,
+}
+
+/// 客户端未运行触发自动切号时的处理方式。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AutoSwitchOfflineMode {
+    /// 客户端未运行时跳过，等运行时再判断
+    Skip,
+    /// 静默写入登录态（与会话），不自动拉起客户端（默认；Trae 自动降级为 Skip）
+    #[default]
+    SilentWrite,
+    /// 写入登录态并自动启动客户端
+    SwitchAndLaunch,
+}
+
+/// 候选账号选择顺序。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AutoSwitchOrder {
+    /// 剩余总积分最多优先（默认）
+    #[default]
+    RemainingDesc,
+    /// 有临近到期积分且余额高于阈值者优先，再按剩余最多
+    ExpiringFirst,
+}
+
+/// 参与自动切号的账号范围。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AutoSwitchAccountScope {
+    #[default]
+    All,
+    Selected,
+}
+
+fn default_auto_switch_threshold() -> u32 {
+    100
+}
+
+fn default_auto_switch_countdown_secs() -> u32 {
+    20
+}
+
+/// 单个平台的「余额低于阈值自动切号」配置（默认关闭）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutoSwitchConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    /// 剩余总积分低于此值时触发自动切号
+    #[serde(default = "default_auto_switch_threshold")]
+    pub threshold: u32,
+    #[serde(default)]
+    pub running_mode: AutoSwitchRunningMode,
+    /// 倒计时秒数（仅 Countdown 模式生效，范围 5–120）
+    #[serde(default = "default_auto_switch_countdown_secs")]
+    pub countdown_secs: u32,
+    #[serde(default)]
+    pub offline_mode: AutoSwitchOfflineMode,
+    #[serde(default)]
+    pub order: AutoSwitchOrder,
+    #[serde(default)]
+    pub account_scope: AutoSwitchAccountScope,
+    #[serde(default)]
+    pub selected_account_ids: Vec<String>,
+    /// 用户是否已确认风险告知（首次开启弹窗确认后置 true）
+    #[serde(default)]
+    pub risk_acknowledged: bool,
+}
+
+impl Default for AutoSwitchConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            threshold: default_auto_switch_threshold(),
+            running_mode: AutoSwitchRunningMode::Countdown,
+            countdown_secs: default_auto_switch_countdown_secs(),
+            offline_mode: AutoSwitchOfflineMode::SilentWrite,
+            order: AutoSwitchOrder::RemainingDesc,
+            account_scope: AutoSwitchAccountScope::All,
+            selected_account_ids: Vec::new(),
+            risk_acknowledged: false,
+        }
+    }
+}
+
+impl AutoSwitchConfig {
+    pub fn default_for(provider: &str) -> Self {
+        let mut cfg = Self::default();
+        if provider == "trae" {
+            // Trae Win 迁移会话需要运行中进程扫内存密钥，未运行时默认跳过
+            cfg.offline_mode = AutoSwitchOfflineMode::Skip;
+        }
+        cfg
+    }
+
+    pub fn normalized(mut self, provider: &str) -> Self {
+        self.countdown_secs = self.countdown_secs.clamp(5, 120);
+        if provider == "trae" && self.offline_mode == AutoSwitchOfflineMode::SilentWrite {
+            self.offline_mode = AutoSwitchOfflineMode::Skip;
+        }
+        self.selected_account_ids.retain(|id| !id.trim().is_empty());
+        self.selected_account_ids.sort();
+        self.selected_account_ids.dedup();
+        self
+    }
+}
+
 /// 应用配置。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppConfig {
     #[serde(default)]
     pub scheduler: SchedulerConfig,
+    /// WorkBuddy 专属自动化（自动派猫等）。
+    #[serde(default)]
+    pub workbuddy_automation: WorkbuddyAutomationConfig,
+    /// 各平台独立的「余额低自动切号」配置（默认全部关闭）。
+    #[serde(default)]
+    pub auto_switch: BTreeMap<String, AutoSwitchConfig>,
     /// 自动更新设置。
     #[serde(default)]
     pub update: UpdateConfig,
@@ -407,6 +539,8 @@ impl Default for AppConfig {
     fn default() -> Self {
         Self {
             scheduler: SchedulerConfig::default(),
+            workbuddy_automation: WorkbuddyAutomationConfig::default(),
+            auto_switch: BTreeMap::new(),
             update: UpdateConfig::default(),
             // 全新安装：默认值已经是「换号同步聊天记录=开」，无需再迁移一次
             chat_sync_default_on_migrated: true,
@@ -476,6 +610,21 @@ impl AppConfig {
     /// 取某 agent 当前激活的账号 id。
     pub fn active_of(&self, provider: &str) -> Option<String> {
         self.active_accounts.get(provider).cloned()
+    }
+
+    /// 取某平台的自动切号配置（未配置时按平台默认值返回）。
+    pub fn auto_switch_of(&self, provider: &str) -> AutoSwitchConfig {
+        self.auto_switch
+            .get(provider)
+            .cloned()
+            .unwrap_or_else(|| AutoSwitchConfig::default_for(provider))
+            .normalized(provider)
+    }
+
+    /// 写回某平台的自动切号配置。
+    pub fn set_auto_switch(&mut self, provider: &str, cfg: AutoSwitchConfig) {
+        self.auto_switch
+            .insert(provider.to_string(), cfg.normalized(provider));
     }
 
     pub fn set_active(&mut self, provider: &str, account_id: &str) {
@@ -778,5 +927,55 @@ mod tests {
             AgentVisibility { sidebar: false, home: true, launch: false }
         );
         assert!(back.visibility_of("workbuddy").sidebar);
+    }
+
+    #[test]
+    fn 派猫配置默认关闭并按camelCase落盘兼容旧配置() {
+        let defaults = AppConfig::default();
+        assert!(!defaults.workbuddy_automation.travel_enabled);
+
+        let old: AppConfig = serde_json::from_str("{}").unwrap();
+        assert!(!old.workbuddy_automation.travel_enabled);
+
+        let mut enabled = AppConfig::default();
+        enabled.workbuddy_automation.travel_enabled = true;
+        let json = serde_json::to_string(&enabled).unwrap();
+        assert!(json.contains("\"workbuddyAutomation\":{\"travelEnabled\":true}"));
+        let back: AppConfig = serde_json::from_str(&json).unwrap();
+        assert!(back.workbuddy_automation.travel_enabled);
+    }
+
+    #[test]
+    fn 自动切号配置按平台默认值与归一化并兼容旧配置() {
+        let old: AppConfig = serde_json::from_str("{}").unwrap();
+        assert!(!old.auto_switch_of("workbuddy").enabled);
+        assert_eq!(old.auto_switch_of("workbuddy").threshold, 100);
+        assert_eq!(old.auto_switch_of("codearts").threshold, 100);
+        assert_eq!(
+            old.auto_switch_of("trae").offline_mode,
+            AutoSwitchOfflineMode::Skip
+        );
+
+        let mut cfg = AppConfig::default();
+        cfg.set_auto_switch(
+            "trae",
+            AutoSwitchConfig {
+                enabled: true,
+                threshold: 15,
+                countdown_secs: 999,
+                offline_mode: AutoSwitchOfflineMode::SilentWrite,
+                selected_account_ids: vec!["b".into(), "a".into(), "a".into(), " ".into()],
+                risk_acknowledged: true,
+                ..Default::default()
+            },
+        );
+        let trae = cfg.auto_switch_of("trae");
+        assert_eq!(trae.countdown_secs, 120);
+        assert_eq!(trae.offline_mode, AutoSwitchOfflineMode::Skip);
+        assert_eq!(trae.selected_account_ids, vec!["a", "b"]);
+        let json = serde_json::to_string(&cfg).unwrap();
+        assert!(json.contains("\"autoSwitch\""));
+        let back: AppConfig = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.auto_switch_of("trae"), trae);
     }
 }

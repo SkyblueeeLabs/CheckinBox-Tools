@@ -1,9 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, onAccountsChanged, onNoticesChanged, onSwitchProgress, onWindowRequested } from "./lib/api";
+import {
+  api,
+  onAccountsChanged,
+  onAutoSwitchCountdown,
+  onNoticesChanged,
+  onSwitchProgress,
+  onWindowRequested,
+} from "./lib/api";
 import { buildGroups, checkinProgress } from "./lib/groups";
 import type {
   AgentVisibility,
   AppConfig,
+  AutoSwitchConfig,
+  AutoSwitchCountdownEvent,
   ClaimMode,
   CloseAction,
   LightweightStyle,
@@ -18,6 +27,7 @@ import type {
 import Sidebar, { SETTINGS_ID, WEB_PERKS_ID } from "./components/Sidebar";
 import WebPerksPanel from "./components/WebPerks";
 import AgentGroupPanel from "./components/AgentGroupPanel";
+import AutoSwitchCountdown from "./components/AutoSwitchCountdown";
 import DashboardPanel from "./components/DashboardPanel";
 import FeatureTour, { TOUR_SEEN_KEY, type TourRoute } from "./components/FeatureTour";
 import HomeAnnouncement from "./components/HomeAnnouncement";
@@ -87,6 +97,9 @@ export default function App() {
   const [switchProgress, setSwitchProgress] = useState<SwitchProgressState | null>(null);
   const [agentSettings, setAgentSettings] = useState<AgentSettingsRequest | null>(null);
   const [syncing, setSyncing] = useState(false);
+  const [travelBusy, setTravelBusy] = useState(false);
+  const [autoSwitchCountdown, setAutoSwitchCountdown] =
+    useState<AutoSwitchCountdownEvent | null>(null);
   const [quotaLoadingId, setQuotaLoadingId] = useState<string | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [authSession, setAuthSession] = useState<string | null>(null);
@@ -126,6 +139,8 @@ export default function App() {
   const noticeWrapRef = useRef<HTMLDivElement>(null);
   /** 正在请求中的 CLI 同步开关（防止用户连续点击并发触发多次 CLI 登录） */
   const cliSyncPendingRef = useRef(new Set<string>());
+  /** 已自动跳转过对应平台页面的倒计时 id（同一次倒计时只跳一次，不跟用户抢焦点） */
+  const autoSwitchNavigatedIdRef = useRef<string | null>(null);
 
   const schedTargetLabel = !config
     ? "SCHED · AUTO"
@@ -285,6 +300,26 @@ export default function App() {
         if (active) pushToast("err", `读取窗口操作失败：${e}`);
       });
     });
+    const countdowns = onAutoSwitchCountdown((event) => {
+      if (!active) return;
+      if (event.phase === "done" || event.secondsLeft <= 0) {
+        if (autoSwitchNavigatedIdRef.current === event.countdownId) {
+          autoSwitchNavigatedIdRef.current = null;
+        }
+        setAutoSwitchCountdown((prev) =>
+          prev && prev.countdownId === event.countdownId ? null : prev
+        );
+      } else {
+        setAutoSwitchCountdown(event);
+        // 同一轮倒计时首次到达时，自动跳过启动页并直接切到触发切号的对应平台面板
+        if (autoSwitchNavigatedIdRef.current !== event.countdownId) {
+          autoSwitchNavigatedIdRef.current = event.countdownId;
+          setLaunchDone(true);
+          setCoverOpen(false);
+          setSelected(event.providerId);
+        }
+      }
+    });
     // 先建立订阅，再读取状态，覆盖窗口尚未加载时产生的提醒与托盘操作。
     void reminders.then(() => { if (active) void refreshNotices(); })
       .catch((e) => { if (active) setNoticeError(String(e)); });
@@ -297,7 +332,7 @@ export default function App() {
       active = false;
       ++refreshSeq.current;
       ++noticesSeq.current;
-      for (const subscription of [accounts, reminders, windows]) {
+      for (const subscription of [accounts, reminders, windows, countdowns]) {
         void subscription.then((unlisten) => unlisten()).catch(() => {});
       }
     };
@@ -806,6 +841,167 @@ export default function App() {
     [pushToast]
   );
 
+  /** 开关 WorkBuddy 自动派猫（外放在 WorkBuddy 面板顶栏） */
+  const patchWorkbuddyTravelEnabled = useCallback(
+    (enabled: boolean) => {
+      const prevEnabled = overview?.agents.workbuddy?.travelEnabled ?? false;
+      setOverview((prev) => {
+        const agent = prev?.agents.workbuddy;
+        if (!prev || !agent) return prev;
+        return {
+          ...prev,
+          agents: {
+            ...prev.agents,
+            workbuddy: { ...agent, travelEnabled: enabled },
+          },
+        };
+      });
+      void api
+        .setWorkbuddyTravelEnabled(enabled)
+        .then((cfg) => {
+          setConfig(cfg);
+          pushToast(
+            "ok",
+            enabled
+              ? "已开启 WorkBuddy 自动派猫，后台将自动派发与到站领奖"
+              : "已关闭 WorkBuddy 自动派猫"
+          );
+        })
+        .catch((e) => {
+          setOverview((prev) => {
+            const agent = prev?.agents.workbuddy;
+            if (!prev || !agent) return prev;
+            return {
+              ...prev,
+              agents: {
+                ...prev.agents,
+                workbuddy: { ...agent, travelEnabled: prevEnabled },
+              },
+            };
+          });
+          pushToast("err", `保存派猫开关失败：${e}`);
+        });
+    },
+    [overview?.agents.workbuddy?.travelEnabled, pushToast]
+  );
+
+  /** 手动一键执行 WorkBuddy 派猫（全量或单账号） */
+  const runWorkbuddyTravel = useCallback(
+    (accountId?: string) => {
+      if (travelBusy) return;
+      setTravelBusy(true);
+      void api
+        .runWorkbuddyTravel(accountId)
+        .then(async (outcome) => {
+          const kind: NoticeKind =
+            outcome.errors > 0 && outcome.claimed === 0 && outcome.departed === 0
+              ? "warn"
+              : "ok";
+          pushToast(kind, outcome.message);
+          await refresh();
+        })
+        .catch((e) => {
+          pushToast("err", `派猫失败：${e}`);
+        })
+        .finally(() => {
+          setTravelBusy(false);
+        });
+    },
+    [pushToast, refresh, travelBusy]
+  );
+
+  /** 保存某平台的余额低于阈值自动切号配置 */
+  const patchAutoSwitchConfig = useCallback(
+    (providerId: string, next: AutoSwitchConfig) => {
+      const prevCfg = overview?.agents[providerId]?.autoSwitch;
+      setOverview((prev) => {
+        const agent = prev?.agents[providerId];
+        if (!prev || !agent) return prev;
+        return {
+          ...prev,
+          agents: {
+            ...prev.agents,
+            [providerId]: {
+              ...agent,
+              autoSwitch: next,
+              autoSwitchRuntime: {
+                ...(agent.autoSwitchRuntime ?? { consecutiveFailures: 0 }),
+                pausedReason: null,
+                consecutiveFailures: 0,
+              },
+            },
+          },
+        };
+      });
+      void api
+        .setAutoSwitchConfig(providerId, next)
+        .then((cfg) => {
+          setConfig(cfg);
+          const turnedOn = !prevCfg?.enabled && next.enabled;
+          const turnedOff = prevCfg?.enabled && !next.enabled;
+          pushToast(
+            "ok",
+            turnedOn
+              ? `已开启自动切号（低于 ${next.threshold} 积分触发）`
+              : turnedOff
+                ? "已关闭自动切号"
+                : "已保存自动切号设置"
+          );
+        })
+        .catch((e) => {
+          if (prevCfg) {
+            setOverview((prev) => {
+              const agent = prev?.agents[providerId];
+              if (!prev || !agent) return prev;
+              return {
+                ...prev,
+                agents: {
+                  ...prev.agents,
+                  [providerId]: { ...agent, autoSwitch: prevCfg },
+                },
+              };
+            });
+          }
+          pushToast("err", `保存自动切号设置失败：${e}`);
+        });
+    },
+    [overview?.agents, pushToast]
+  );
+
+  const handleResumeAutoSwitch = useCallback(
+    (providerId: string) => {
+      void api
+        .resumeAutoSwitch(providerId)
+        .then(async () => {
+          pushToast("ok", "已恢复自动切号");
+          await refresh();
+        })
+        .catch((e) => pushToast("err", `恢复自动切号失败：${e}`));
+    },
+    [pushToast, refresh]
+  );
+
+  const handleCancelAutoSwitch = useCallback(
+    (providerId: string, countdownId: string) => {
+      setAutoSwitchCountdown(null);
+      void api
+        .cancelAutoSwitch(providerId, countdownId)
+        .then(() => pushToast("ok", "已取消本次自动切号（换号前不再重复提醒）"))
+        .catch((e) => pushToast("err", `取消自动切号失败：${e}`));
+    },
+    [pushToast]
+  );
+
+  const handleConfirmAutoSwitchNow = useCallback(
+    (providerId: string, countdownId: string) => {
+      setAutoSwitchCountdown(null);
+      void api
+        .confirmAutoSwitchNow(providerId, countdownId)
+        .catch((e) => pushToast("err", `立即切号失败：${e}`));
+    },
+    [pushToast]
+  );
+
   /** 改某个 agent 的积分预警阈值 */
   const patchAlert = useCallback((providerId: string, value: number) => {
     setOverview((prev) => {
@@ -1268,6 +1464,11 @@ export default function App() {
           onOpenLink={openWebsite}
         />
       )}
+      <AutoSwitchCountdown
+        event={autoSwitchCountdown}
+        onCancel={handleCancelAutoSwitch}
+        onConfirmNow={handleConfirmAutoSwitchNow}
+      />
     </>
   );
 
@@ -1747,6 +1948,11 @@ export default function App() {
             onClaimModeChange={changeClaimMode}
             onChatSyncChange={patchChatSync}
             onCliSyncChange={patchCliSync}
+            travelBusy={travelBusy}
+            onTravelEnabledChange={patchWorkbuddyTravelEnabled}
+            onRunTravel={runWorkbuddyTravel}
+            onAutoSwitchChange={patchAutoSwitchConfig}
+            onResumeAutoSwitch={handleResumeAutoSwitch}
             settings={{
               open: agentSettings?.providerId === current.provider.id,
               onOpen: () => showAgentSettings(current.provider.id),

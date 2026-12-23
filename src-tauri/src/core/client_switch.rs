@@ -195,6 +195,31 @@ pub fn finish_switch(
     exe: &Path,
     on_progress: &mut impl FnMut(&str),
 ) -> Result<SwitchOutcome> {
+    finish_switch_with_launch(
+        provider,
+        cred,
+        account_id,
+        label,
+        chat_sync_enabled,
+        cli_sync_enabled,
+        exe,
+        true,
+        on_progress,
+    )
+}
+
+/// 切换客户端登录的账号（可选是否启动客户端：自动切号在客户端未运行时可静默只写登录态）。
+pub fn finish_switch_with_launch(
+    provider: &str,
+    cred: &Value,
+    account_id: &str,
+    label: &str,
+    chat_sync_enabled: bool,
+    cli_sync_enabled: bool,
+    exe: &Path,
+    launch_after: bool,
+    on_progress: &mut impl FnMut(&str),
+) -> Result<SwitchOutcome> {
     // 切换期间客户端又被打开了（用户手动/其他工具）：顶着运行中的客户端写
     // 会被它的退出回写覆盖，直接拒绝
     ensure_client_stopped(provider)?;
@@ -329,8 +354,12 @@ pub fn finish_switch(
     } else {
         None
     };
-    on_progress("launching");
-    let launch_error = launcher::launch(provider, exe).err().map(|e| e.to_string());
+    let launch_error = if launch_after {
+        on_progress("launching");
+        launcher::launch(provider, exe).err().map(|e| e.to_string())
+    } else {
+        None
+    };
     Ok(SwitchOutcome {
         backup: written.backup,
         target_file: written.target_file,

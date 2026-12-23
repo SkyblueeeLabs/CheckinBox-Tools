@@ -5,6 +5,8 @@ import type {
   AccountResult,
   AppConfig,
   AuthChallenge,
+  AutoSwitchConfig,
+  AutoSwitchCountdownEvent,
   ChatBackupEntry,
   ClientAccountView,
   ClientPathStatus,
@@ -20,6 +22,7 @@ import type {
   SwitchOutcome,
   SwitchProgress,
   TaskSummary,
+  TravelRunOutcome,
   WindowRequest,
   ExportOutcome,
   ImportPreview,
@@ -137,6 +140,20 @@ export const api = {
     invoke<AppConfig>("set_chat_sync", { providerId, enabled }),
   setCliSync: (providerId: string, enabled: boolean) =>
     invoke<AppConfig>("set_cli_sync", { providerId, enabled }),
+  setWorkbuddyTravelEnabled: (enabled: boolean) =>
+    invoke<AppConfig>("set_workbuddy_travel_enabled", { enabled }),
+  runWorkbuddyTravel: (accountId?: string) =>
+    invoke<TravelRunOutcome>("run_workbuddy_travel", {
+      accountId: accountId ?? null,
+    }),
+  setAutoSwitchConfig: (providerId: string, config: AutoSwitchConfig) =>
+    invoke<AppConfig>("set_auto_switch_config", { providerId, config }),
+  cancelAutoSwitch: (providerId: string, countdownId: string) =>
+    invoke<boolean>("cancel_auto_switch", { providerId, countdownId }),
+  confirmAutoSwitchNow: (providerId: string, countdownId: string) =>
+    invoke<boolean>("confirm_auto_switch_now", { providerId, countdownId }),
+  resumeAutoSwitch: (providerId: string) =>
+    invoke<void>("resume_auto_switch", { providerId }),
   listChatBackups: () => invoke<ChatBackupEntry[]>("list_chat_backups"),
   deleteChatBackup: (provider: string, opId: string) =>
     invoke<ChatBackupEntry[]>("delete_chat_backup", { provider, opId }),
@@ -186,6 +203,14 @@ export function onAccountsChanged(handler: () => void): Promise<UnlistenFn> {
 
 export function onSwitchProgress(handler: (progress: SwitchProgress) => void): Promise<UnlistenFn> {
   return listen<SwitchProgress>("switch-progress", ({ payload }) => handler(payload));
+}
+
+export function onAutoSwitchCountdown(
+  handler: (event: AutoSwitchCountdownEvent) => void
+): Promise<UnlistenFn> {
+  return listen<AutoSwitchCountdownEvent>("auto-switch-countdown", ({ payload }) =>
+    handler(payload)
+  );
 }
 
 export function onWindowRequested(handler: () => void): Promise<UnlistenFn> {

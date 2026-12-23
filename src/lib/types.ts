@@ -151,6 +151,90 @@ export function accountDisplayName(label: string, remark?: AccountRemark | null)
   return remark?.primary === "remark" ? `${text}（${label}）` : `${label}（${text}）`;
 }
 
+/** WorkBuddy 成长中心自动派猫单账号状态 */
+export type TravelPhase =
+  | "idle"
+  | "traveling"
+  | "arrived"
+  | "done"
+  | "noBuddy"
+  | "unsupported"
+  | "error";
+
+export interface TravelAccountState {
+  accountId: string;
+  state: TravelPhase;
+  locationName: string;
+  departAtMs: number;
+  arriveAtMs: number;
+  recordId: number;
+  rewardCredit: number;
+  claimedToday: boolean;
+  dailyLimitReached: boolean;
+  message: string;
+  updatedAtMs: number;
+  nextCheckAtMs: number;
+}
+
+export interface TravelRunOutcome {
+  status: "ok" | "busy" | "noAccounts";
+  departed: number;
+  claimed: number;
+  claimedCredits: number;
+  traveling: number;
+  alreadyDone: number;
+  skipped: number;
+  errors: number;
+  message: string;
+  accounts: Record<string, TravelAccountState>;
+}
+
+export interface WorkbuddyAutomationConfig {
+  travelEnabled: boolean;
+}
+
+export type AutoSwitchRunningMode = "countdown" | "immediate";
+export type AutoSwitchOfflineMode = "skip" | "silentWrite" | "switchAndLaunch";
+export type AutoSwitchOrder = "remainingDesc" | "expiringFirst";
+export type AutoSwitchAccountScope = "all" | "selected";
+
+export interface AutoSwitchConfig {
+  enabled: boolean;
+  threshold: number;
+  runningMode: AutoSwitchRunningMode;
+  countdownSecs: number;
+  offlineMode: AutoSwitchOfflineMode;
+  order: AutoSwitchOrder;
+  accountScope: AutoSwitchAccountScope;
+  selectedAccountIds: string[];
+  riskAcknowledged: boolean;
+}
+
+/** 自动切号在运行期的状态摘要（用于展示暂停原因/恢复按钮） */
+export interface AutoSwitchRuntimeView {
+  pausedReason?: string | null;
+  consecutiveFailures: number;
+  lastSwitchAtMs?: number | null;
+}
+
+/** 切前倒计时事件载荷（后端 `auto-switch-countdown` 广播） */
+export interface AutoSwitchCountdownEvent {
+  providerId: string;
+  providerName: string;
+  countdownId: string;
+  fromAccountId: string;
+  fromLabel: string;
+  fromRemaining: number;
+  toAccountId: string;
+  toLabel: string;
+  toRemaining: number;
+  threshold: number;
+  /** 剩余秒数；0 表示倒计时结束或已被取消/清理 */
+  secondsLeft: number;
+  /** active = 倒计时中 / done = 已清除 */
+  phase: "active" | "done";
+}
+
 export interface AccountView {
   account: Account;
   /** 用户备注（独立对照表 remarks.json，不写进账号池） */
@@ -184,6 +268,8 @@ export interface AccountView {
   claimMode?: ClaimMode;
   /** 不能代签时给用户看的原因（有值时展示置灰不可点的签到按钮） */
   claimBlockedReason?: string | null;
+  /** WorkBuddy 成长中心自动派猫状态（仅 WorkBuddy 有值） */
+  travelStatus?: TravelAccountState | null;
 }
 
 /** 每日福利获取方式（与后端 ClaimMode 对应） */
@@ -242,6 +328,16 @@ export interface AgentScheduleView {
   cliSyncEnabled?: boolean;
   /** 当前平台是否支持同步对应 CLI 登录态 */
   cliSyncSupported?: boolean;
+  /** WorkBuddy 自动派猫开关（仅 WorkBuddy 有意义） */
+  travelEnabled?: boolean;
+  /** 当前平台是否支持余额低自动切号（仅会话可同步或本地共享的平台支持） */
+  autoSwitchSupported?: boolean;
+  /** 不支持自动切号时的说明（如 macOS Trae） */
+  autoSwitchNote?: string | null;
+  /** 该平台的自动切号配置 */
+  autoSwitch?: AutoSwitchConfig;
+  /** 自动切号运行期状态（如连续失败暂停原因） */
+  autoSwitchRuntime?: AutoSwitchRuntimeView;
 }
 
 /** 客户端当前登录的账号 */
@@ -486,6 +582,10 @@ export interface InstallInfo {
 
 export interface AppConfig {
   scheduler: SchedulerConfig;
+  /** WorkBuddy 专属自动化（自动派猫等） */
+  workbuddyAutomation?: WorkbuddyAutomationConfig;
+  /** 各平台独立的余额低自动切号配置 */
+  autoSwitch?: Record<string, AutoSwitchConfig>;
   /** 自动更新设置；缺省按默认值处理 */
   update?: UpdateConfig;
   /** 每个 agent 当前激活的账号 id */

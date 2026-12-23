@@ -61,6 +61,37 @@ const SUMMARY_PATH: &str = "/billing/meter/get-user-resource-summary";
 const PAID_PACKAGES_PATH: &str = "/billing/meter/get-user-resource-paid-packages";
 const FREE_PACKAGES_PATH: &str = "/billing/meter/get-user-resource-free-packages";
 const USAGE_PATH: &str = "/billing/meter/get-user-request-usage";
+// 成长中心 · Buddy 派猫旅行接口（仅 CN 站 codebuddy.cn，无 /v2 前缀）
+const TRAVEL_CONFIG_PATH: &str = "/activity/growth/buddy/travel/config";
+const TRAVEL_STATUS_PATH: &str = "/activity/growth/buddy/travel/status";
+const TRAVEL_DEPART_PATH: &str = "/activity/growth/buddy/travel/depart";
+const TRAVEL_CLAIM_PATH: &str = "/activity/growth/buddy/travel/claim";
+const TRAVEL_EXTRA_HEADERS: [(&str, &str); 3] = [
+    ("x-client-platform", "web"),
+    ("Origin", "https://www.codebuddy.cn"),
+    ("Referer", "https://www.codebuddy.cn/profile/growth-center"),
+];
+
+/// 判断凭据是否属于国内 CN 站（`codebuddy.cn` / `workbuddy.cn` / 空域名）。
+///
+/// Buddy 旅行属于国内成长中心功能，国际站（`codebuddy.ai`）无对应入口，必须跳过。
+pub fn is_cn_account(cred: &Value) -> bool {
+    let raw = cred["domain"].as_str().map(str::trim).unwrap_or("");
+    if raw.is_empty() {
+        return true;
+    }
+    let host = raw
+        .trim_start_matches("https://")
+        .trim_start_matches("http://")
+        .split('/')
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    host == "codebuddy.cn"
+        || host.ends_with(".codebuddy.cn")
+        || host == "workbuddy.cn"
+        || host.ends_with(".workbuddy.cn")
+}
 
 /// 实时模型目录里的一条模型（与客户端对话选择器同源）。
 #[derive(Debug, Clone, serde::Serialize)]
@@ -248,6 +279,42 @@ impl WorkBuddyProvider {
             .await
     }
 
+    async fn get_json_with_headers(
+        &self,
+        path: &str,
+        cred: &Value,
+        extra: &[(&str, &str)],
+    ) -> Result<(reqwest::StatusCode, Value)> {
+        let mut req = self
+            .http
+            .get(format!("{}{path}", base_of(cred)))
+            .headers(Self::auth_headers(cred));
+        for (k, v) in extra {
+            req = req.header(*k, *v);
+        }
+        let resp = req.send().await?;
+        let status = resp.status();
+        let body: Value = resp.json().await.unwrap_or(Value::Null);
+        Ok((status, body))
+    }
+
+    async fn get_json_auth_with_headers(
+        &self,
+        path: &str,
+        account: &Account,
+        cred: &Value,
+        extra: &[(&str, &str)],
+    ) -> Result<(reqwest::StatusCode, Value)> {
+        let (status, resp) = self.get_json_with_headers(path, cred, extra).await?;
+        if status.as_u16() != 401 {
+            return Ok((status, resp));
+        }
+        let Some(fresh) = force_refresh_after_401(account, cred).await else {
+            return Ok((status, resp));
+        };
+        self.get_json_with_headers(path, &fresh, extra).await
+    }
+
     async fn post_json_auth_with_headers(
         &self,
         path: &str,
@@ -266,6 +333,65 @@ impl WorkBuddyProvider {
             return Ok((status, resp));
         };
         self.post_json_with_headers(path, &fresh, body, extra).await
+    }
+
+    /// 成长中心 · 获取派猫旅行配置（地点列表等）。
+    pub async fn travel_config(
+        &self,
+        account: &Account,
+        cred: &Value,
+    ) -> Result<(reqwest::StatusCode, Value)> {
+        self.get_json_auth_with_headers(TRAVEL_CONFIG_PATH, account, cred, &TRAVEL_EXTRA_HEADERS)
+            .await
+    }
+
+    /// 成长中心 · 获取当前派猫旅行状态。
+    pub async fn travel_status(
+        &self,
+        account: &Account,
+        cred: &Value,
+    ) -> Result<(reqwest::StatusCode, Value)> {
+        self.get_json_auth_with_headers(TRAVEL_STATUS_PATH, account, cred, &TRAVEL_EXTRA_HEADERS)
+            .await
+    }
+
+    /// 成长中心 · 派出 Buddy 旅行。
+    pub async fn travel_depart(
+        &self,
+        account: &Account,
+        cred: &Value,
+        location_id: &Value,
+    ) -> Result<(reqwest::StatusCode, Value)> {
+        self.post_json_auth_with_headers(
+            TRAVEL_DEPART_PATH,
+            account,
+            cred,
+            json!({ "location_id": location_id }),
+            &TRAVEL_EXTRA_HEADERS,
+        )
+        .await
+    }
+
+    /// 成长中心 · 领取到站旅行奖励。
+    pub async fn travel_claim(
+        &self,
+        account: &Account,
+        cred: &Value,
+        record_id: i64,
+    ) -> Result<(reqwest::StatusCode, Value)> {
+        let body = if record_id > 0 {
+            json!({ "record_id": record_id })
+        } else {
+            json!({})
+        };
+        self.post_json_auth_with_headers(
+            TRAVEL_CLAIM_PATH,
+            account,
+            cred,
+            body,
+            &TRAVEL_EXTRA_HEADERS,
+        )
+        .await
     }
 }
 
@@ -2591,6 +2717,37 @@ mod tests {
             eprintln!(
                 "[usage] http={code} body={}",
                 serde_json::to_string(&usage).unwrap_or_default()
+            );
+        }
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn live_probe_workbuddy_travel() {
+        let store = crate::core::store::AccountStore::load().expect("读取账号池失败");
+        let accounts = store.list_of("workbuddy");
+        assert!(!accounts.is_empty(), "本地账号池没有 WorkBuddy 账号");
+        let p = WorkBuddyProvider::new();
+        for acc in accounts {
+            let cred = store.credential("workbuddy", &acc.id).expect("读凭据失败");
+            let cn = is_cn_account(&cred);
+            eprintln!(
+                "[travel-probe] account={} label={} domain={:?} cn={}",
+                acc.id, acc.label, cred["domain"], cn
+            );
+            if !cn {
+                continue;
+            }
+            let cred = ensure_fresh(&acc, &cred).await;
+            let (c_code, cfg) = p.travel_config(&acc, &cred).await.expect("config 请求失败");
+            eprintln!(
+                "[travel-config] http={c_code} body={}",
+                serde_json::to_string(&cfg).unwrap_or_default()
+            );
+            let (s_code, st) = p.travel_status(&acc, &cred).await.expect("status 请求失败");
+            eprintln!(
+                "[travel-status] http={s_code} body={}",
+                serde_json::to_string(&st).unwrap_or_default()
             );
         }
     }

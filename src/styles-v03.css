@@ -1082,14 +1082,120 @@ body {
   color: var(--red);
 }
 
+/* 平台标题行：平台名 + 官网入口胶囊 + 福利说明胶囊 */
+.panel-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.panel-site-link,
+.panel-welfare-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 0.14s, border-color 0.14s, color 0.14s;
+}
+
+.panel-site-link:hover,
+.panel-welfare-pill:hover {
+  background: var(--surface-2);
+  border-color: var(--blue-line, var(--line));
+  color: var(--blue);
+}
+
+.panel-welfare-pill.open {
+  background: var(--blue-soft);
+  border-color: var(--blue-line, var(--line));
+  color: var(--blue);
+}
+
+/* 平台快捷自动化单行控制栏（WorkBuddy 合并派猫 + 自动切号，其他支持平台展示自动切号） */
+.agent-quickbar {
+  margin-top: 10px;
+}
+
+.agent-quickbar.is-split {
+  padding: 8px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.agent-quickbar:not(.is-split) .wb-travel-inline {
+  padding: 9px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
+}
+
+.agent-quickbar:not(.is-split) .auto-switch-bar {
+  margin-top: 0;
+}
+
+.wb-travel-inline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex: 1 1 300px;
+  min-width: 0;
+}
+
+.agent-quickbar-divider {
+  width: 1px;
+  height: 22px;
+  background: var(--line);
+  flex: none;
+}
+
+.auto-switch-bar.is-inline {
+  margin-top: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  flex: 1 1 310px;
+  min-width: 0;
+}
+
+.auto-switch-bar.is-inline .auto-switch-main {
+  flex: 0 1 auto;
+}
+
 /* 平台详情页：福利说明可折叠条（对齐 preview-b2 .welfare-card） */
 .welfare-brief {
+  margin-top: 10px;
   border-radius: 12px;
   border: 1px solid var(--line);
   background: var(--surface);
   box-shadow: var(--shadow-xs);
   padding: 0;
   overflow: hidden;
+}
+
+.welfare-brief.open .wb-details {
+  border-top: none;
 }
 
 .wb-summary-bar {
@@ -1130,6 +1236,460 @@ body {
   padding: 11px 14px;
   border-top: 1px solid var(--line);
   background: color-mix(in srgb, var(--surface-2) 55%, var(--surface));
+}
+
+/* WorkBuddy 专属：外放顶栏「Buddy 派猫」快捷控制条（不藏在设置弹窗里） */
+.wb-travel-bar {
+  margin-top: 10px;
+  padding: 9px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.wb-travel-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.wb-travel-title {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--agent-accent, var(--blue)) 14%, transparent);
+  color: var(--agent-accent, var(--blue));
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.wb-travel-summary {
+  font-size: 12px;
+  color: var(--text-2);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wb-travel-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+}
+
+.wb-travel-actions .switch {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.wb-travel-run-btn {
+  border: 1px solid color-mix(in srgb, var(--agent-accent, var(--blue)) 36%, var(--line));
+  background: color-mix(in srgb, var(--agent-accent, var(--blue)) 11%, var(--surface));
+  color: var(--agent-accent, var(--blue));
+  font-weight: 600;
+}
+
+.wb-travel-run-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--agent-accent, var(--blue)) 18%, var(--surface));
+}
+
+/* WorkBuddy 账号卡片内的派猫状态副行 */
+.acct-travel-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 7px;
+  padding-top: 7px;
+  border-top: 1px dashed var(--line);
+  font-size: 10.5px;
+  color: var(--text-2);
+}
+
+.acct-travel-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 550;
+}
+
+.acct-travel-tag::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  flex: none;
+  background: currentColor;
+}
+
+.acct-travel-line.traveling .acct-travel-tag {
+  color: var(--blue);
+}
+
+.acct-travel-line.arrived .acct-travel-tag {
+  color: #b8820a;
+}
+
+.acct-travel-line.done .acct-travel-tag {
+  color: var(--green);
+}
+
+.acct-travel-line.error .acct-travel-tag {
+  color: var(--red);
+}
+
+.acct-travel-line.muted .acct-travel-tag {
+  color: var(--text-3);
+}
+
+.acct-travel-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.acct-travel-meta {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.acct-travel-btn {
+  padding: 1px 7px;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.acct-travel-btn:hover:not(:disabled) {
+  background: var(--surface-3);
+}
+
+.acct-travel-line.arrived .acct-travel-btn {
+  border-color: color-mix(in srgb, #b8820a 40%, var(--line));
+  background: color-mix(in srgb, #b8820a 14%, var(--surface));
+  color: #9a6b00;
+}
+
+[data-theme="dark"] .acct-travel-line.arrived .acct-travel-tag,
+[data-theme="dark"] .acct-travel-line.arrived .acct-travel-btn {
+  color: #f0b840;
+}
+
+/* 平台面板顶栏外放「余额低自动切号」控制条与选项/风险弹窗 */
+.auto-switch-bar {
+  margin-top: 10px;
+  padding: 9px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.auto-switch-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.auto-switch-title {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--amber, #b8820a) 15%, transparent);
+  color: #9a6b00;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+[data-theme="dark"] .auto-switch-title {
+  color: #f0b840;
+}
+
+.auto-switch-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-2);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.auto-switch-resume-btn {
+  padding: 1px 8px;
+  border-radius: 5px;
+  border: 1px solid color-mix(in srgb, var(--red) 40%, var(--line));
+  background: color-mix(in srgb, var(--red) 12%, var(--surface));
+  color: var(--red);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.auto-switch-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  flex-wrap: wrap;
+}
+
+.auto-switch-actions .switch {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.auto-switch-threshold {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--text-2);
+}
+
+.auto-switch-threshold input {
+  width: 64px;
+  height: 26px;
+  padding: 0 7px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.auto-switch-opts-btn {
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+}
+
+.auto-switch-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgb(11 11 13 / 36%);
+  backdrop-filter: blur(3px);
+}
+
+[data-theme="dark"] .auto-switch-modal-backdrop {
+  background: rgba(5, 6, 9, 0.65);
+}
+
+.auto-switch-dialog {
+  width: min(480px, calc(100vw - 40px));
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+  padding: 20px;
+  border-radius: var(--r-lg, 14px);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-lg, var(--shadow));
+}
+
+.auto-switch-dialog h3 {
+  margin: 0 0 12px;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.auto-switch-risk-list {
+  margin: 0 0 16px;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-2);
+}
+
+.auto-switch-option-group {
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.auto-switch-option-group h4 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--text-2);
+}
+
+.auto-switch-option-group > input[type="number"] {
+  width: 110px;
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+
+.auto-switch-radio {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.auto-switch-inline-field {
+  margin-left: 22px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.auto-switch-inline-field input {
+  width: 64px;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12px;
+  text-align: center;
+}
+
+.auto-switch-hint {
+  margin-left: 22px;
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+
+.auto-switch-account-list {
+  margin-left: 22px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 160px;
+  overflow: auto;
+}
+
+.auto-switch-account-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.auto-switch-account-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.auto-switch-account-quota {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.auto-switch-dialog-footer {
+  margin-top: 16px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* 全局浮层：自动切号倒计时卡片 */
+.auto-switch-countdown {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 120;
+  width: min(360px, calc(100vw - 32px));
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, #b8820a 45%, var(--line));
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-lg, var(--shadow));
+}
+
+.auto-switch-countdown-title {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 650;
+  color: #9a6b00;
+}
+
+[data-theme="dark"] .auto-switch-countdown-title {
+  color: #f0b840;
+}
+
+.auto-switch-countdown-body {
+  margin: 0 0 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+
+.auto-switch-countdown-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 .dash-agent-wrap .dash-agent-head {
@@ -1619,6 +2179,12 @@ html[data-platform="macos"] .launch-inner {
 [data-theme="dark"] .set-block,
 [data-theme="dark"] .logs:not(.logs-in-drawer),
 [data-theme="dark"] .welfare-brief,
+[data-theme="dark"] .wb-travel-bar,
+[data-theme="dark"] .agent-quickbar.is-split,
+[data-theme="dark"] .agent-quickbar:not(.is-split) .wb-travel-inline,
+[data-theme="dark"] .auto-switch-bar:not(.is-inline),
+[data-theme="dark"] .auto-switch-dialog,
+[data-theme="dark"] .auto-switch-countdown,
 [data-theme="dark"] .home-announcement,
 [data-theme="dark"] .quota-card,
 [data-theme="dark"] .summary-card {

@@ -8,7 +8,8 @@ use chrono::TimeZone;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State, Webview};
 
-use crate::core::config::{AppConfig, CloseAction, LightweightStyle};
+use crate::core::auto_switch;
+use crate::core::config::{AppConfig, AutoSwitchConfig, CloseAction, LightweightStyle};
 use crate::core::launcher;
 use crate::core::logging::{self, LogEntry};
 use crate::core::provider::{
@@ -17,6 +18,7 @@ use crate::core::provider::{
 use crate::core::quota_history;
 use crate::core::scheduler::{self, SchedulerState};
 use crate::core::store::AccountStore;
+use crate::core::wb_travel;
 use crate::notifications::{self, Inbox, NoticeKind};
 use crate::providers::{minimax, qoder, trae};
 use qoder::AuthSession;
@@ -31,10 +33,14 @@ pub struct AppState {
     pub store_warning: Option<String>,
     pub config: Mutex<AppConfig>,
     pub scheduler: Mutex<SchedulerState>,
+    pub wb_travel: Mutex<wb_travel::TravelCache>,
+    pub auto_switch: Mutex<auto_switch::AutoSwitchRuntime>,
     pub auth_sessions: Mutex<BTreeMap<String, AuthSession>>,
     pub inbox: Inbox,
     checkin_running: tokio::sync::Mutex<()>,
     sync_running: tokio::sync::Mutex<()>,
+    travel_running: tokio::sync::Mutex<()>,
+    auto_switch_running: tokio::sync::Mutex<()>,
     client_switch_running: tokio::sync::Mutex<()>,
     pub providers: Vec<Arc<dyn Provider>>,
     /// 各平台适配器的具体类型（浏览器授权导入不走通用 trait，需要单独拿到）
@@ -97,10 +103,14 @@ impl AppState {
             store_warning,
             config: Mutex::new(AppConfig::load().unwrap_or_default()),
             scheduler: Mutex::new(SchedulerState::load().unwrap_or_default()),
+            wb_travel: Mutex::new(wb_travel::TravelCache::load()),
+            auto_switch: Mutex::new(auto_switch::AutoSwitchRuntime::default()),
             auth_sessions: Mutex::new(load_pending_auth()),
             inbox: Inbox::new(),
             checkin_running: tokio::sync::Mutex::new(()),
             sync_running: tokio::sync::Mutex::new(()),
+            travel_running: tokio::sync::Mutex::new(()),
+            auto_switch_running: tokio::sync::Mutex::new(()),
             client_switch_running: tokio::sync::Mutex::new(()),
             providers: list,
             qoder,
@@ -272,6 +282,9 @@ pub struct AccountView {
     pub claim_mode: ClaimMode,
     /// 不能代签时给用户看的原因（有值时前端展示一个置灰不可点的签到按钮）
     pub claim_blocked_reason: Option<String>,
+    /// WorkBuddy 成长中心自动派猫状态（仅 WorkBuddy 有值）
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub travel_status: Option<wb_travel::TravelAccountState>,
 }
 
 /// 趋势上的一个点。
@@ -309,6 +322,16 @@ pub struct AgentScheduleView {
     pub cli_sync_enabled: bool,
     /// 当前平台/平台是否支持同步对应 CLI 登录态（决定开关显不显示）
     pub cli_sync_supported: bool,
+    /// WorkBuddy 自动派猫开关（仅 WorkBuddy 为 true/false 有意义，其他平台恒 false）
+    pub travel_enabled: bool,
+    /// 当前平台是否支持「余额低自动切号」（仅会话可同步或本地共享的平台支持）
+    pub auto_switch_supported: bool,
+    /// 不支持自动切号时的说明（如 macOS Trae）
+    pub auto_switch_note: Option<String>,
+    /// 该平台的自动切号配置
+    pub auto_switch: AutoSwitchConfig,
+    /// 自动切号运行期状态（失败暂停原因等）
+    pub auto_switch_runtime: auto_switch::AutoSwitchRuntimeView,
 }
 
 /// 客户端当前登录的账号。
@@ -453,7 +476,8 @@ fn effective_claim_mode(state: &AppState, provider_id: &str, capability: ClaimMo
 
 /// 汇总所有账号的今日状态。
 #[tauri::command]
-pub async fn overview(state: State<'_, AppState>) -> Result<Overview, String> {    // ZCode 切号由客户端自己的 OAuth 完成，我们只能看到本地 jwt 变了：
+pub async fn overview(app: AppHandle, state: State<'_, AppState>) -> Result<Overview, String> {
+    // ZCode 切号由客户端自己的 OAuth 完成，我们只能看到本地 jwt 变了：
     // 每轮概览先对一下，池里没有就把新登录的账号补进去（切完自动入池）。
     capture_zcode_login_if_new(&state).await;
     // 修掉 config 里指向「已不在池里」的当前账号标记：否则界面会一直显示
@@ -634,7 +658,12 @@ pub async fn overview(state: State<'_, AppState>) -> Result<Overview, String> { 
 
         let today_log = logs
             .iter()
-            .find(|l| l.account_id == account.id && l.provider == account.provider)
+            .find(|l| {
+                l.account_id == account.id
+                    && l.provider == account.provider
+                    && l.status != "travel"
+                    && l.status != "switch"
+            })
             .cloned();
 
         let is_active = config.active_of(&account.provider).as_deref() == Some(account.id.as_str());
@@ -680,6 +709,16 @@ pub async fn overview(state: State<'_, AppState>) -> Result<Overview, String> { 
         };
 
         let claim_mode = config.claim_mode_of(provider.id(), provider.claim_mode());
+        let travel_status = if account.provider == "workbuddy" {
+            let today = scheduler::today();
+            let mut cache = state.wb_travel.lock().unwrap();
+            if cache.roll_over(&today) {
+                let _ = cache.save();
+            }
+            cache.accounts.get(&account.id).cloned()
+        } else {
+            None
+        };
 
         accounts.push(AccountView {
             provider_name: provider.display_name().to_string(),
@@ -703,6 +742,7 @@ pub async fn overview(state: State<'_, AppState>) -> Result<Overview, String> { 
             supports_claim: claim_mode == ClaimMode::Auto,
             claim_mode,
             claim_blocked_reason: provider.claim_blocked_reason().map(str::to_string),
+            travel_status,
         });
     }
 
@@ -819,6 +859,13 @@ pub async fn overview(state: State<'_, AppState>) -> Result<Overview, String> { 
                     "trae" => crate::core::platform::trae_cli::supported(),
                     _ => false,
                 },
+                travel_enabled: provider.id() == "workbuddy"
+                    && config.workbuddy_automation.travel_enabled,
+                auto_switch_supported: auto_switch::supports(provider.id()),
+                auto_switch_note: auto_switch::unsupported_reason(provider.id())
+                    .map(str::to_string),
+                auto_switch: config.auto_switch_of(provider.id()),
+                auto_switch_runtime: state.auto_switch.lock().unwrap().view(provider.id()),
             },
         );
     }
@@ -830,6 +877,49 @@ pub async fn overview(state: State<'_, AppState>) -> Result<Overview, String> { 
         .collect();
 
     let data_dir = crate::core::paths::data_dir().to_string_lossy().to_string();
+
+    // 前台刷新（点顶栏「刷新」或每 45 秒轮询）拿到最新额度后，也顺手异步评估已开启自动切号的平台
+    let mut overview_switch_snaps: BTreeMap<String, Vec<auto_switch::CandidateAccount>> =
+        BTreeMap::new();
+    for view in &accounts {
+        let pid = &view.account.provider;
+        if !auto_switch::supports(pid) || !config.auto_switch_of(pid).enabled {
+            continue;
+        }
+        if let Ok(cred) = store.credential(pid, &view.account.id) {
+            overview_switch_snaps.entry(pid.clone()).or_default().push(
+                build_candidate_snapshot(&view.account, &cred, view.quota.as_ref(), now_ms),
+            );
+        }
+    }
+    if !overview_switch_snaps.is_empty() {
+        let handle = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let Some(st) = handle.try_state::<AppState>() else {
+                return;
+            };
+            let mut switched_any = false;
+            for (pid, snaps) in overview_switch_snaps {
+                let Some(provider) = st.provider(&pid) else {
+                    continue;
+                };
+                if evaluate_and_run_auto_switch(
+                    &handle,
+                    &st,
+                    &pid,
+                    provider.display_name(),
+                    &snaps,
+                )
+                .await
+                {
+                    switched_any = true;
+                }
+            }
+            if switched_any {
+                let _ = handle.emit("accounts-changed", ());
+            }
+        });
+    }
 
     Ok(Overview {
         total_count: accounts.len(),
@@ -2235,6 +2325,304 @@ pub async fn set_agent_schedule(
     })
 }
 
+/// 开关 WorkBuddy 自动派猫（成长中心 Buddy 旅行自动派发与到站领奖）。
+///
+/// 开启时会立刻在后台触发一次到期检查，无需等待下一轮 30 秒调度；
+/// 关闭后立即停止后台自动派发，保留已有状态缓存供前端展示。
+#[tauri::command]
+pub async fn set_workbuddy_travel_enabled(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<AppConfig, String> {
+    let next = state.update_config(|config| {
+        config.workbuddy_automation.travel_enabled = enabled;
+        Ok(())
+    })?;
+    let _ = app.emit("accounts-changed", ());
+    if enabled {
+        let handle = app.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Some(st) = handle.try_state::<AppState>() {
+                let _ = run_workbuddy_travel_inner(&handle, &st, None, true).await;
+            }
+        });
+    }
+    Ok(next)
+}
+
+/// 手动执行 WorkBuddy 派猫同步（可指定单个账号或全部 WorkBuddy 账号）。
+#[tauri::command]
+pub async fn run_workbuddy_travel(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    account_id: Option<String>,
+) -> Result<wb_travel::TravelRunOutcome, String> {
+    Ok(run_workbuddy_travel_inner(&app, &state, account_id.as_deref(), false).await)
+}
+
+async fn run_workbuddy_travel_inner(
+    app: &AppHandle,
+    state: &AppState,
+    account_id: Option<&str>,
+    only_due: bool,
+) -> wb_travel::TravelRunOutcome {
+    let Ok(_guard) = state.travel_running.try_lock() else {
+        let accounts = state.wb_travel.lock().unwrap().accounts.clone();
+        return wb_travel::TravelRunOutcome {
+            status: "busy".to_string(),
+            departed: 0,
+            claimed: 0,
+            claimed_credits: 0,
+            traveling: 0,
+            already_done: 0,
+            skipped: 0,
+            errors: 0,
+            message: "派猫任务正在执行中，请稍候".to_string(),
+            accounts,
+        };
+    };
+
+    let all_wb_accounts = state.store.lock().unwrap().list_of("workbuddy");
+    let valid_ids: HashSet<String> = all_wb_accounts.iter().map(|a| a.id.clone()).collect();
+    let today = scheduler::today();
+    let now_ms = chrono::Utc::now().timestamp_millis();
+
+    let prior_map = {
+        let mut cache = state.wb_travel.lock().unwrap();
+        let rolled = cache.roll_over(&today);
+        let pruned = cache.prune(&valid_ids);
+        if rolled || pruned {
+            let _ = cache.save();
+        }
+        cache.accounts.clone()
+    };
+
+    let targets: Vec<Account> = all_wb_accounts
+        .into_iter()
+        .filter(|acc| account_id.map(|id| acc.id == id).unwrap_or(true))
+        .filter(|acc| !only_due || wb_travel::is_due(prior_map.get(&acc.id), now_ms))
+        .collect();
+
+    if targets.is_empty() {
+        return wb_travel::TravelRunOutcome {
+            status: if account_id.is_none() && valid_ids.is_empty() {
+                "noAccounts".to_string()
+            } else {
+                "ok".to_string()
+            },
+            departed: 0,
+            claimed: 0,
+            claimed_credits: 0,
+            traveling: 0,
+            already_done: 0,
+            skipped: 0,
+            errors: 0,
+            message: if valid_ids.is_empty() {
+                "还没有 WorkBuddy 账号".to_string()
+            } else {
+                "当前无需派猫操作".to_string()
+            },
+            accounts: prior_map,
+        };
+    }
+
+    let mut departed = 0usize;
+    let mut claimed = 0usize;
+    let mut claimed_credits = 0i64;
+    let mut traveling = 0usize;
+    let mut already_done = 0usize;
+    let mut skipped = 0usize;
+    let mut errors = 0usize;
+
+    for (idx, account) in targets.iter().enumerate() {
+        if idx > 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        }
+        let step_now_ms = chrono::Utc::now().timestamp_millis();
+        let prior = prior_map.get(&account.id);
+        let cred = match state.store.lock().unwrap().credential("workbuddy", &account.id) {
+            Ok(c) => c,
+            Err(err) => {
+                errors += 1;
+                let err_state = wb_travel::TravelAccountState {
+                    account_id: account.id.clone(),
+                    state: wb_travel::TravelPhase::Error,
+                    location_name: prior.map(|p| p.location_name.clone()).unwrap_or_default(),
+                    depart_at_ms: prior.map(|p| p.depart_at_ms).unwrap_or(0),
+                    arrive_at_ms: prior.map(|p| p.arrive_at_ms).unwrap_or(0),
+                    record_id: prior.map(|p| p.record_id).unwrap_or(0),
+                    reward_credit: prior.map(|p| p.reward_credit).unwrap_or(0),
+                    claimed_today: prior.map(|p| p.claimed_today).unwrap_or(false),
+                    daily_limit_reached: prior.map(|p| p.daily_limit_reached).unwrap_or(false),
+                    message: format!("读取凭据失败：{err}"),
+                    updated_at_ms: step_now_ms,
+                    next_check_at_ms: step_now_ms.saturating_add(wb_travel::RETRY_ERROR_MS),
+                };
+                let mut cache = state.wb_travel.lock().unwrap();
+                cache.accounts.insert(account.id.clone(), err_state);
+                let _ = cache.save();
+                continue;
+            }
+        };
+
+        let cred = ensure_fresh_cred(state, account, &cred).await;
+        let (entry, stats) = wb_travel::sync_account(
+            state.workbuddy.as_ref(),
+            account,
+            &cred,
+            prior,
+            step_now_ms,
+        )
+        .await;
+
+        if stats.claimed {
+            claimed += 1;
+            claimed_credits = claimed_credits.saturating_add(stats.claimed_credits);
+            let msg = if stats.claimed_credits > 0 {
+                format!("自动派猫领奖 +{} 积分", stats.claimed_credits)
+            } else {
+                "自动派猫已领奖".to_string()
+            };
+            let _ = logging::append(&LogEntry::new(
+                "workbuddy",
+                &account.id,
+                &account.label,
+                "travel",
+                stats.claimed_credits,
+                msg,
+            ));
+        }
+        if stats.departed {
+            departed += 1;
+            let msg = match stats.departed_location.as_deref() {
+                Some(loc) if !loc.is_empty() => format!("已派出 Buddy 前往「{loc}」旅行"),
+                _ => "已派出 Buddy 旅行".to_string(),
+            };
+            let _ = logging::append(&LogEntry::new(
+                "workbuddy",
+                &account.id,
+                &account.label,
+                "travel",
+                0,
+                msg,
+            ));
+        }
+
+        match entry.state {
+            wb_travel::TravelPhase::Traveling => traveling += 1,
+            wb_travel::TravelPhase::Done => already_done += 1,
+            wb_travel::TravelPhase::NoBuddy | wb_travel::TravelPhase::Unsupported => skipped += 1,
+            wb_travel::TravelPhase::Error => errors += 1,
+            wb_travel::TravelPhase::Idle | wb_travel::TravelPhase::Arrived => {}
+        }
+
+        let mut cache = state.wb_travel.lock().unwrap();
+        cache.date = today.clone();
+        cache.accounts.insert(account.id.clone(), entry);
+        let _ = cache.save();
+    }
+
+    let snapshot = state.wb_travel.lock().unwrap().accounts.clone();
+    let _ = app.emit("accounts-changed", ());
+    let message = wb_travel::summarize_outcome(
+        departed,
+        claimed,
+        claimed_credits,
+        traveling,
+        already_done,
+        skipped,
+        errors,
+    );
+    wb_travel::TravelRunOutcome {
+        status: "ok".to_string(),
+        departed,
+        claimed,
+        claimed_credits,
+        traveling,
+        already_done,
+        skipped,
+        errors,
+        message,
+        accounts: snapshot,
+    }
+}
+
+/// 保存某平台的「余额低于阈值自动切号」配置。
+#[tauri::command]
+pub async fn set_auto_switch_config(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    provider_id: String,
+    config: AutoSwitchConfig,
+) -> Result<AppConfig, String> {
+    if !auto_switch::supports(&provider_id) {
+        return Err(auto_switch::unsupported_reason(&provider_id)
+            .unwrap_or("当前平台不支持自动切号")
+            .to_string());
+    }
+    let next = state.update_config(|cfg| {
+        cfg.set_auto_switch(&provider_id, config);
+        Ok(())
+    })?;
+    // 用户调整开关/阈值后重置旧的暂停、取消与冷却状态，确保新配置立即可生效/测试
+    state
+        .auto_switch
+        .lock()
+        .unwrap()
+        .reset_on_config_change(&provider_id);
+    let _ = app.emit("accounts-changed", ());
+    Ok(next)
+}
+
+/// 取消正在倒计时的自动切号（绑定当前源账号，避免本轮反复弹窗）。
+#[tauri::command]
+pub async fn cancel_auto_switch(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    provider_id: String,
+    countdown_id: String,
+) -> Result<bool, String> {
+    let ok = state
+        .auto_switch
+        .lock()
+        .unwrap()
+        .cancel_countdown(&provider_id, &countdown_id);
+    if ok {
+        let _ = app.emit(
+            "auto-switch-countdown",
+            AutoSwitchCountdownEvent::done(&provider_id, &countdown_id),
+        );
+    }
+    Ok(ok)
+}
+
+/// 在倒计时期间点「立即切换」，跳过剩余等待立刻执行切换。
+#[tauri::command]
+pub async fn confirm_auto_switch_now(
+    state: State<'_, AppState>,
+    provider_id: String,
+    countdown_id: String,
+) -> Result<bool, String> {
+    Ok(state
+        .auto_switch
+        .lock()
+        .unwrap()
+        .confirm_countdown_now(&provider_id, &countdown_id))
+}
+
+/// 恢复因连续失败被暂停的平台自动切号。
+#[tauri::command]
+pub async fn resume_auto_switch(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    provider_id: String,
+) -> Result<(), String> {
+    state.auto_switch.lock().unwrap().resume(&provider_id);
+    let _ = app.emit("accounts-changed", ());
+    Ok(())
+}
+
 /// 设置某个 agent 的积分预警阈值。
 #[tauri::command]
 pub async fn set_alert_threshold(
@@ -2793,9 +3181,18 @@ pub async fn sync_now_inner(app: &AppHandle, state: &AppState) -> Result<TaskSum
         });
     }
     let mut done = 0usize;
+    let mut snapshots_by_provider: BTreeMap<String, Vec<auto_switch::CandidateAccount>> =
+        BTreeMap::new();
     for account in &accounts {
-        if sync_one(app, state, account).await {
+        let (ok, snap) = sync_one(app, state, account).await;
+        if ok {
             done += 1;
+        }
+        if let Some(s) = snap {
+            snapshots_by_provider
+                .entry(account.provider.clone())
+                .or_default()
+                .push(s);
         }
     }
     let now = chrono::Local::now().timestamp();
@@ -2809,6 +3206,36 @@ pub async fn sync_now_inner(app: &AppHandle, state: &AppState) -> Result<TaskSum
         let _ = sched.save();
     }
     let _ = app.emit("accounts-changed", ());
+
+    // 手动「立即同步」拿到最新余额后，异步评估已开启自动切号的平台（不阻塞同步按钮返回）
+    if !snapshots_by_provider.is_empty() {
+        let handle = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let Some(st) = handle.try_state::<AppState>() else {
+                return;
+            };
+            let mut switched_any = false;
+            for (pid, snaps) in snapshots_by_provider {
+                let Some(provider) = st.provider(&pid) else {
+                    continue;
+                };
+                if evaluate_and_run_auto_switch(
+                    &handle,
+                    &st,
+                    &pid,
+                    provider.display_name(),
+                    &snaps,
+                )
+                .await
+                {
+                    switched_any = true;
+                }
+            }
+            if switched_any {
+                let _ = handle.emit("accounts-changed", ());
+            }
+        });
+    }
     let incomplete = accounts.len() - done;
     Ok(if incomplete == 0 {
         TaskSummary {
@@ -3646,7 +4073,7 @@ pub async fn switch_client_account(
     provider_id: String,
     account_id: String,
 ) -> Result<crate::core::client_switch::SwitchOutcome, ClientActionError> {
-    switch_account(&state, &provider_id, &account_id, |account, stage| {
+    let outcome = switch_account_with_launch(&state, &provider_id, &account_id, true, |account, stage| {
         let _ = app.emit(
             "switch-progress",
             SwitchProgressEvent {
@@ -3656,13 +4083,31 @@ pub async fn switch_client_account(
                 stage: stage.to_string(),
             },
         );
-    }).await
+    })
+    .await?;
+    // 手动切号后进入 30 分钟保护期，避免刚切回低余额账号又被自动切走
+    state
+        .auto_switch
+        .lock()
+        .unwrap()
+        .record_manual_switch(&provider_id, chrono::Utc::now().timestamp_millis());
+    Ok(outcome)
 }
 
 async fn switch_account(
     state: &AppState,
     provider_id: &str,
     account_id: &str,
+    report: impl FnMut(&Account, &str),
+) -> Result<crate::core::client_switch::SwitchOutcome, ClientActionError> {
+    switch_account_with_launch(state, provider_id, account_id, true, report).await
+}
+
+async fn switch_account_with_launch(
+    state: &AppState,
+    provider_id: &str,
+    account_id: &str,
+    launch_after: bool,
     mut report: impl FnMut(&Account, &str),
 ) -> Result<crate::core::client_switch::SwitchOutcome, ClientActionError> {
     if !crate::core::client_switch::is_switchable(provider_id) {
@@ -3742,7 +4187,7 @@ async fn switch_account(
         }
     };
 
-    let mut outcome = crate::core::client_switch::finish_switch(
+    let mut outcome = crate::core::client_switch::finish_switch_with_launch(
         provider_id,
         &cred,
         account_id,
@@ -3750,6 +4195,7 @@ async fn switch_account(
         chat_sync_enabled,
         cli_sync_enabled,
         &exe,
+        launch_after,
         &mut report_progress,
     )
     .map_err(|e| e.to_string())?;
@@ -3771,6 +4217,42 @@ struct SwitchProgressEvent {
     account_id: String,
     account_label: String,
     stage: String,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AutoSwitchCountdownEvent {
+    provider_id: String,
+    provider_name: String,
+    countdown_id: String,
+    from_account_id: String,
+    from_label: String,
+    from_remaining: f64,
+    to_account_id: String,
+    to_label: String,
+    to_remaining: f64,
+    threshold: u32,
+    seconds_left: u32,
+    phase: &'static str,
+}
+
+impl AutoSwitchCountdownEvent {
+    fn done(provider_id: &str, countdown_id: &str) -> Self {
+        Self {
+            provider_id: provider_id.to_string(),
+            provider_name: String::new(),
+            countdown_id: countdown_id.to_string(),
+            from_account_id: String::new(),
+            from_label: String::new(),
+            from_remaining: 0.0,
+            to_account_id: String::new(),
+            to_label: String::new(),
+            to_remaining: 0.0,
+            threshold: 0,
+            seconds_left: 0,
+            phase: "done",
+        }
+    }
 }
 
 /// 客户端是否正在运行（前端在「切换客户端账号」前先问一次，给个友好的拦截提示）。
@@ -4578,16 +5060,83 @@ fn should_record_status(status: &str, has_success_today: bool, recent_failure: b
     }
 }
 
+fn is_switchable_target_cred(provider: &str, cred: &serde_json::Value) -> bool {
+    match provider {
+        "trae" => trae::preflight_switch(cred).is_ok(),
+        "codearts" => crate::providers::codearts::validate_switch_credential(cred).is_ok(),
+        "qoder" => qoder::validate_switch_credential(cred).is_ok(),
+        "minimax" => minimax::switch_tokens(cred).is_ok(),
+        "workbuddy" => !cred["access_token"]
+            .as_str()
+            .unwrap_or("")
+            .trim()
+            .is_empty(),
+        _ => false,
+    }
+}
+
+fn earliest_future_expiry_ms(quota: &Quota, now_ms: i64) -> Option<i64> {
+    let from_items = quota
+        .items
+        .iter()
+        .filter(|i| i.remaining > 0.0 && i.expire_at_ms > now_ms)
+        .map(|i| i.expire_at_ms)
+        .min();
+    let from_groups = quota
+        .credit_groups
+        .iter()
+        .filter(|g| g.remaining > 0.0 && g.uses_expiry && g.time_ms > now_ms)
+        .map(|g| g.time_ms)
+        .min();
+    match (from_items, from_groups) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (Some(a), None) => Some(a),
+        (None, Some(b)) => Some(b),
+        (None, None) => None,
+    }
+}
+
+fn build_candidate_snapshot(
+    account: &Account,
+    cred: &serde_json::Value,
+    quota: Option<&Quota>,
+    now_ms: i64,
+) -> auto_switch::CandidateAccount {
+    let domain_zone = if account.provider == "workbuddy" {
+        Some(if workbuddy::is_cn_account(cred) {
+            "cn".to_string()
+        } else {
+            "intl".to_string()
+        })
+    } else {
+        None
+    };
+    auto_switch::CandidateAccount {
+        account_id: account.id.clone(),
+        label: account.label.clone(),
+        remaining: quota.map(|q| q.total_remaining).unwrap_or(f64::NAN),
+        earliest_expire_ms: quota.and_then(|q| earliest_future_expiry_ms(q, now_ms)),
+        last_used: account.last_used.unwrap_or(0),
+        switchable_target: is_switchable_target_cred(&account.provider, cred),
+        domain_zone,
+        has_error: quota.is_none(),
+    }
+}
+
 /// 同步一个账号：刷新签到状态 + 积分（落快照）+ 账号资料（补真实昵称）。
 ///
-/// 单个账号失败不影响其他账号，返回签到状态和额度是否都同步成功。
-async fn sync_one(app: &AppHandle, state: &AppState, account: &Account) -> bool {
+/// 单个账号失败不影响其他账号，返回签到状态和额度是否都同步成功，以及供自动切号使用的快照。
+async fn sync_one(
+    app: &AppHandle,
+    state: &AppState,
+    account: &Account,
+) -> (bool, Option<auto_switch::CandidateAccount>) {
     let Some(provider) = state.provider(&account.provider) else {
-        return false;
+        return (false, None);
     };
     let store = state.store.lock().unwrap().clone();
     let Ok(cred) = store.credential(&account.provider, &account.id) else {
-        return false;
+        return (false, None);
     };
     let cred = ensure_fresh_cred(state, account, &cred).await;
 
@@ -4630,7 +5179,326 @@ async fn sync_one(app: &AppHandle, state: &AppState, account: &Account) -> bool 
         }
     }
 
-    status.is_ok() && quota.is_ok()
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let snapshot = build_candidate_snapshot(account, &cred, quota.as_ref().ok(), now_ms);
+    (status.is_ok() && quota.is_ok(), Some(snapshot))
+}
+
+async fn evaluate_and_run_auto_switch(
+    app: &AppHandle,
+    state: &AppState,
+    provider_id: &str,
+    provider_name: &str,
+    candidates: &[auto_switch::CandidateAccount],
+) -> bool {
+    if !auto_switch::supports(provider_id) {
+        return false;
+    }
+    let (as_cfg, chat_sync_enabled) = {
+        let cfg = state.config.lock().unwrap();
+        (
+            cfg.auto_switch_of(provider_id),
+            cfg.scheduler.agent(provider_id).chat_sync_enabled,
+        )
+    };
+    if !as_cfg.enabled {
+        return false;
+    }
+    let Ok(_guard) = state.auto_switch_running.try_lock() else {
+        return false;
+    };
+
+    let client_running = launcher::is_running(provider_id);
+    let raw_client_id = if provider_id == "minimax" {
+        crate::providers::minimax::client_session()
+            .await
+            .map(|(id, _, _)| id)
+    } else {
+        crate::core::client_switch::detect(provider_id)
+            .ok()
+            .flatten()
+            .map(|d| d.account_id)
+    };
+    let client_id = raw_client_id.map(|mut account_id| {
+        let store = state.store.lock().unwrap();
+        if provider_id == "workbuddy" {
+            if let Some(account) = workbuddy_pool_account(&store, &account_id) {
+                account_id = account.id;
+            }
+        } else if provider_id == "qoder" {
+            if let Some(legacy) = qoder_legacy_pool_id(&store, &account_id) {
+                account_id = legacy;
+            }
+        }
+        account_id
+    });
+    let current = client_id
+        .as_deref()
+        .and_then(|cid| candidates.iter().find(|c| c.account_id == cid))
+        .cloned();
+
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let decision = {
+        let mut rt = state.auto_switch.lock().unwrap();
+        rt.evaluate(&auto_switch::EvaluationInput {
+            provider: provider_id.to_string(),
+            config: as_cfg.clone(),
+            client_running,
+            chat_sync_enabled,
+            current,
+            candidates: candidates.to_vec(),
+            now_ms,
+        })
+    };
+
+    match decision {
+        auto_switch::SwitchDecision::Skip { .. } => false,
+        auto_switch::SwitchDecision::NoCandidate {
+            current_id,
+            current_label,
+            current_remaining,
+            threshold,
+        } => {
+            let should_notify = state
+                .auto_switch
+                .lock()
+                .unwrap()
+                .mark_exhausted_notified(provider_id, &current_id);
+            if should_notify {
+                let key = format!(
+                    "auto-switch-exhausted:{provider_id}:{current_id}:{}",
+                    scheduler::today()
+                );
+                let _ = notifications::publish(
+                    app,
+                    NoticeKind::Warn,
+                    &format!("{provider_name} 自动切号：无可用候选账号"),
+                    &format!(
+                        "当前账号「{current_label}」剩余 {:.0} 低于阈值 {threshold}，但账号池中没有余额高于阈值且可切换的其他账号。",
+                        current_remaining
+                    ),
+                    Some(key),
+                );
+            }
+            false
+        }
+        auto_switch::SwitchDecision::Trigger {
+            from_id,
+            from_label,
+            from_remaining,
+            to_id,
+            to_label,
+            to_remaining,
+            threshold,
+            launch_client,
+            use_countdown,
+            countdown_secs,
+        } => {
+            let countdown_id = format!("as-{provider_id}-{now_ms}");
+            if use_countdown {
+                let was_recreating = app.get_webview_window("main").is_none();
+                let effective_secs = if was_recreating {
+                    countdown_secs.max(30)
+                } else {
+                    countdown_secs
+                };
+                state.auto_switch.lock().unwrap().begin_countdown(
+                    provider_id,
+                    countdown_id.clone(),
+                    from_id.clone(),
+                );
+                // 同步发一条桌面/应用内提醒：即使窗口正在从轻量模式冷启或被全屏应用遮挡，也能第一时间感知。
+                let _ = notifications::publish(
+                    app,
+                    NoticeKind::Warn,
+                    &format!("{provider_name} 余额低于阈值，{effective_secs} 秒后自动切号"),
+                    &format!(
+                        "当前 {from_label}（剩余 {:.0} < 阈值 {threshold}），即将切换至 {to_label}（剩余 {:.0}）；已拉起 CheckinBox 窗口，可点击「取消本次」。",
+                        from_remaining, to_remaining
+                    ),
+                    Some(format!("auto-switch-countdown:{countdown_id}")),
+                );
+                // 倒计时模式的意义就是让用户看得见并能点「取消本次」：
+                // 无论 CheckinBox 当前是最小化、藏在托盘还是处于轻量模式，主动拉起主窗口置前展示倒计时。
+                let _ = crate::tray::show_main_window(app);
+                // 从轻量模式重建主窗口时 WebView2 冷启需 2-3 秒，先留出启动缓冲再开始读秒，避免窗口刚出现倒计时就快归零。
+                if was_recreating {
+                    for _ in 0..3 {
+                        let choice = state
+                            .auto_switch
+                            .lock()
+                            .unwrap()
+                            .countdown_choice(provider_id, &countdown_id);
+                        if matches!(
+                            choice,
+                            Some(auto_switch::CountdownChoice::Cancelled)
+                                | Some(auto_switch::CountdownChoice::ConfirmNow)
+                                | None
+                        ) {
+                            break;
+                        }
+                        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                    }
+                }
+                for sec in (1..=effective_secs).rev() {
+                    let choice = state
+                        .auto_switch
+                        .lock()
+                        .unwrap()
+                        .countdown_choice(provider_id, &countdown_id);
+                    match choice {
+                        Some(auto_switch::CountdownChoice::Cancelled) | None => {
+                            let _ = app.emit(
+                                "auto-switch-countdown",
+                                AutoSwitchCountdownEvent::done(provider_id, &countdown_id),
+                            );
+                            state
+                                .auto_switch
+                                .lock()
+                                .unwrap()
+                                .finish_countdown(provider_id, &countdown_id);
+                            return false;
+                        }
+                        Some(auto_switch::CountdownChoice::ConfirmNow) => break,
+                        Some(auto_switch::CountdownChoice::Pending) => {}
+                    }
+                    let _ = app.emit(
+                        "auto-switch-countdown",
+                        AutoSwitchCountdownEvent {
+                            provider_id: provider_id.to_string(),
+                            provider_name: provider_name.to_string(),
+                            countdown_id: countdown_id.clone(),
+                            from_account_id: from_id.clone(),
+                            from_label: from_label.clone(),
+                            from_remaining,
+                            to_account_id: to_id.clone(),
+                            to_label: to_label.clone(),
+                            to_remaining,
+                            threshold,
+                            seconds_left: sec,
+                            phase: "active",
+                        },
+                    );
+                    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                }
+                let _ = app.emit(
+                    "auto-switch-countdown",
+                    AutoSwitchCountdownEvent::done(provider_id, &countdown_id),
+                );
+                let final_choice = state
+                    .auto_switch
+                    .lock()
+                    .unwrap()
+                    .countdown_choice(provider_id, &countdown_id);
+                state
+                    .auto_switch
+                    .lock()
+                    .unwrap()
+                    .finish_countdown(provider_id, &countdown_id);
+                let still_enabled = state
+                    .config
+                    .lock()
+                    .unwrap()
+                    .auto_switch_of(provider_id)
+                    .enabled;
+                if !still_enabled
+                    || matches!(final_choice, Some(auto_switch::CountdownChoice::Cancelled) | None)
+                {
+                    return false;
+                }
+            }
+
+            let res = switch_account_with_launch(
+                state,
+                provider_id,
+                &to_id,
+                launch_client,
+                |account, stage| {
+                    let _ = app.emit(
+                        "switch-progress",
+                        SwitchProgressEvent {
+                            provider_id: provider_id.to_string(),
+                            account_id: to_id.clone(),
+                            account_label: account.label.clone(),
+                            stage: stage.to_string(),
+                        },
+                    );
+                },
+            )
+            .await;
+
+            match res {
+                Ok(outcome) => {
+                    let done_ms = chrono::Utc::now().timestamp_millis();
+                    state
+                        .auto_switch
+                        .lock()
+                        .unwrap()
+                        .record_auto_switch_success(provider_id, done_ms);
+                    let mode_note = if !launch_client {
+                        "（客户端未运行，已静默写入登录态，下次打开即生效）".to_string()
+                    } else if let Some(err) = &outcome.launch_error {
+                        format!("（登录态已切换，客户端启动失败：{err}）")
+                    } else {
+                        String::new()
+                    };
+                    let msg = format!(
+                        "自动切号：{from_label}（剩余 {:.0} < 阈值 {threshold}）→ {to_label}（剩余 {:.0}）{mode_note}",
+                        from_remaining, to_remaining
+                    );
+                    let _ = logging::append(&LogEntry::new(
+                        provider_id,
+                        &to_id,
+                        &to_label,
+                        "switch",
+                        0,
+                        msg.clone(),
+                    ));
+                    let _ = notifications::publish(
+                        app,
+                        NoticeKind::Ok,
+                        &format!("{provider_name} 已自动切号至 {to_label}"),
+                        &msg,
+                        Some(format!("auto-switch-ok:{provider_id}:{done_ms}")),
+                    );
+                    true
+                }
+                Err(err) => {
+                    let err_text = err.message;
+                    let paused = state
+                        .auto_switch
+                        .lock()
+                        .unwrap()
+                        .record_auto_switch_failure(provider_id, &err_text);
+                    let msg = format!("自动切号失败（{from_label} → {to_label}）：{err_text}");
+                    let _ = logging::append(&LogEntry::new(
+                        provider_id,
+                        &to_id,
+                        &to_label,
+                        "failed",
+                        0,
+                        msg.clone(),
+                    ));
+                    let title = if paused {
+                        format!("{provider_name} 自动切号连续失败已暂停")
+                    } else {
+                        format!("{provider_name} 自动切号失败")
+                    };
+                    let _ = notifications::publish(
+                        app,
+                        NoticeKind::Err,
+                        &title,
+                        &msg,
+                        Some(format!(
+                            "auto-switch-err:{provider_id}:{}",
+                            chrono::Utc::now().timestamp()
+                        )),
+                    );
+                    true
+                }
+            }
+        }
+    }
 }
 
 /// 调度器后台循环。
@@ -4803,50 +5671,69 @@ pub async fn scheduler_loop(app: AppHandle) {
 
         // ---- 自动同步（积分 / 状态 / 资料）----
         if config.scheduler.sync_enabled {
-            let Ok(_running) = state.sync_running.try_lock() else {
-                if changed {
-                    let _ = app.emit("accounts-changed", ());
-                }
-                continue;
-            };
-            // 每个 agent 距上次同步多久了
-            let last_sync: BTreeMap<String, i64> = {
-                let sched = state.scheduler.lock().unwrap();
-                state
-                    .providers
-                    .iter()
-                    .map(|p| (p.id().to_string(), sched.last_sync_of(p.id()).unwrap_or(0)))
-                    .collect()
-            };
+            if let Ok(_running) = state.sync_running.try_lock() {
+                // 每个 agent 距上次同步多久了
+                let last_sync: BTreeMap<String, i64> = {
+                    let sched = state.scheduler.lock().unwrap();
+                    state
+                        .providers
+                        .iter()
+                        .map(|p| (p.id().to_string(), sched.last_sync_of(p.id()).unwrap_or(0)))
+                        .collect()
+                };
 
-            let mut synced_providers: Vec<String> = Vec::new();
-            for provider in state.providers.iter() {
-                let list: Vec<Account> = accounts
-                    .iter()
-                    .filter(|a| a.provider == provider.id())
-                    .cloned()
-                    .collect();
-                if list.is_empty() {
-                    continue;
+                let mut synced_providers: Vec<String> = Vec::new();
+                for provider in state.providers.iter() {
+                    let list: Vec<Account> = accounts
+                        .iter()
+                        .filter(|a| a.provider == provider.id())
+                        .cloned()
+                        .collect();
+                    if list.is_empty() {
+                        continue;
+                    }
+                    let interval_secs = config.refresh_interval_of(provider.id()) as i64 * 60;
+                    let elapsed = now_ts - last_sync.get(provider.id()).copied().unwrap_or(0);
+                    // 跨天强制同步；否则按各自间隔
+                    if !day_changed && elapsed < interval_secs {
+                        continue;
+                    }
+                    let mut snapshots = Vec::new();
+                    for account in &list {
+                        let (_, snap) = sync_one(&app, &state, account).await;
+                        if let Some(s) = snap {
+                            snapshots.push(s);
+                        }
+                    }
+                    synced_providers.push(provider.id().to_string());
+                    if evaluate_and_run_auto_switch(
+                        &app,
+                        &state,
+                        provider.id(),
+                        provider.display_name(),
+                        &snapshots,
+                    )
+                    .await
+                    {
+                        changed = true;
+                    }
                 }
-                let interval_secs = config.refresh_interval_of(provider.id()) as i64 * 60;
-                let elapsed = now_ts - last_sync.get(provider.id()).copied().unwrap_or(0);
-                // 跨天强制同步；否则按各自间隔
-                if !day_changed && elapsed < interval_secs {
-                    continue;
+
+                if !synced_providers.is_empty() {
+                    let mut sched = state.scheduler.lock().unwrap();
+                    for pid in &synced_providers {
+                        sched.mark_synced(pid, now_ts);
+                    }
+                    let _ = sched.save();
+                    changed = true;
                 }
-                for account in &list {
-                    sync_one(&app, &state, account).await;
-                }
-                synced_providers.push(provider.id().to_string());
             }
+        }
 
-            if !synced_providers.is_empty() {
-                let mut sched = state.scheduler.lock().unwrap();
-                for pid in &synced_providers {
-                    sched.mark_synced(pid, now_ts);
-                }
-                let _ = sched.save();
+        // ---- WorkBuddy 自动派猫（仅开启时运行，按账号到站时间动态退避）----
+        if config.workbuddy_automation.travel_enabled {
+            let outcome = run_workbuddy_travel_inner(&app, &state, None, true).await;
+            if outcome.departed > 0 || outcome.claimed > 0 || outcome.errors > 0 {
                 changed = true;
             }
         }

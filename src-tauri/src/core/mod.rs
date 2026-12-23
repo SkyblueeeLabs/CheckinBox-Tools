@@ -7,6 +7,7 @@
 //!   * `logging`   —— 签到流水
 //!   * `scheduler` —— 时间窗 + 每账号随机分钟偏移的自动调度
 
+pub mod auto_switch;
 pub mod chat_sync;
 pub mod client_backup;
 pub mod client_switch;
@@ -29,3 +30,4 @@ pub mod transfer;
 pub mod tz;
 pub mod updater;
 pub mod wb_session;
+pub mod wb_travel;

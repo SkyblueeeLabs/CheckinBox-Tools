@@ -268,28 +268,38 @@ describe("不代领的平台（ZCode）", () => {
   });
 });
 
-function expandWelfare(brief: HTMLElement) {
-  fireEvent.click(within(brief).getByRole("button", { name: /展开详情/ }));
+function openWelfarePanel(providerName: string): HTMLElement {
+  fireEvent.click(screen.getByRole("button", { name: `展开 ${providerName} 福利说明` }));
+  return screen.getByRole("note", { name: `${providerName} 福利` });
 }
 
-describe("AgentGroupPanel（福利统一口径：默认单行摘要，展开看积分/额度与免费模型）", () => {
-  it("默认收起为单行摘要，点击可展开/收起详情", () => {
+describe("AgentGroupPanel（福利统一口径：收在标题旁胶囊，展开看积分/额度与免费模型）", () => {
+  it("默认收在标题旁胶囊里不占正文行，点击可展开/收起详情，且标题旁展示官网入口", () => {
+    const openExt = vi.spyOn(api, "openExternal").mockResolvedValue(undefined);
     renderPanel(group(), noop, { onRefreshFree: noop });
-    const brief = screen.getByRole("note", { name: "WorkBuddy 福利" });
-    expect(within(brief).queryByText("积分/额度")).not.toBeInTheDocument();
-    const toggle = within(brief).getByRole("button", { name: /展开详情/ });
+    expect(screen.queryByRole("note", { name: "WorkBuddy 福利" })).not.toBeInTheDocument();
+
+    const siteLink = screen.getByRole("link", { name: "官网 ↗" });
+    expect(siteLink).toHaveAttribute("href", "https://www.workbuddy.cn/");
+    fireEvent.click(siteLink);
+    expect(openExt).toHaveBeenCalledWith("https://www.workbuddy.cn/");
+
+    const toggle = screen.getByRole("button", { name: "展开 WorkBuddy 福利说明" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(toggle);
+    const brief = screen.getByRole("note", { name: "WorkBuddy 福利" });
     expect(within(brief).getByText("积分/额度")).toBeInTheDocument();
-    expect(within(brief).getByRole("button", { name: /收起详情/ })).toHaveAttribute("aria-expanded", "true");
+    const closeToggle = screen.getByRole("button", { name: "收起 WorkBuddy 福利说明" });
+    expect(closeToggle).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(closeToggle);
+    expect(screen.queryByRole("note", { name: "WorkBuddy 福利" })).not.toBeInTheDocument();
   });
 
   it("妙手：注册送 1,000 + 每月 200 统一自动到账 + 免费模型 chip + 核对月份", () => {
     renderPanel(
       group({ provider: provider({ id: "miaoshou", name: "妙手", supportsClaim: false }) })
     );
-    const brief = screen.getByRole("note", { name: "妙手 福利" });
-    expandWelfare(brief);
+    const brief = openWelfarePanel("妙手");
     expect(within(brief).getByText("积分/额度")).toBeInTheDocument();
     expect(within(brief).getByText("注册")).toBeInTheDocument();
     expect(within(brief).getByText("注册送 1,000 积分")).toBeInTheDocument();
@@ -305,8 +315,7 @@ describe("AgentGroupPanel（福利统一口径：默认单行摘要，展开看�
     renderPanel(
       group({ provider: provider({ id: "zcode", name: "ZCode", supportsClaim: false }) })
     );
-    const brief = screen.getByRole("note", { name: "ZCode 福利" });
-    expandWelfare(brief);
+    const brief = openWelfarePanel("ZCode");
     expect(within(brief).queryByText("每日")).not.toBeInTheDocument();
     expect(within(brief).getByText("新用户")).toBeInTheDocument();
     expect(within(brief).getAllByText(/新用户 Start Plan/).length).toBeGreaterThan(0);
@@ -319,8 +328,7 @@ describe("AgentGroupPanel（福利统一口径：默认单行摘要，展开看�
 
   it("WorkBuddy 未核对：每日自动 + 注册/每月自动到账 + 免费模型待核对", () => {
     renderPanel(group(), noop, { onRefreshFree: noop });
-    const brief = screen.getByRole("note", { name: "WorkBuddy 福利" });
-    expandWelfare(brief);
+    const brief = openWelfarePanel("WorkBuddy");
     expect(within(brief).getByText("每日")).toBeInTheDocument();
     expect(within(brief).getByText("自动领取")).toBeInTheDocument();
     expect(within(brief).getByText("注册")).toBeInTheDocument();
@@ -346,8 +354,7 @@ describe("AgentGroupPanel（福利统一口径：默认单行摘要，展开看�
         }),
       })
     );
-    const brief = screen.getByRole("note", { name: "Trae CN 福利" });
-    expandWelfare(brief);
+    const brief = openWelfarePanel("Trae CN");
     expect(within(brief).getByText("每日")).toBeInTheDocument();
     expect(within(brief).getByText("单账号每日福利")).toBeInTheDocument();
     expect(within(brief).getByText("自动领取")).toBeInTheDocument();
@@ -363,8 +370,7 @@ describe("AgentGroupPanel（福利统一口径：默认单行摘要，展开看�
 
   it("Qoder：自动领取平台不显示「现在可领」标签，并标明免费用户停发规则", () => {
     renderPanel(group({ provider: provider({ id: "qoder", name: "Qoder CN" }) }));
-    const brief = screen.getByRole("note", { name: "Qoder CN 福利" });
-    expandWelfare(brief);
+    const brief = openWelfarePanel("Qoder CN");
     expect(within(brief).queryByText("现在可领")).not.toBeInTheDocument();
     expect(within(brief).queryByText("10:00 开放")).not.toBeInTheDocument();
     expect(within(brief).getByText(/10:00 后开放/)).toBeInTheDocument();
@@ -376,8 +382,7 @@ describe("AgentGroupPanel（福利统一口径：默认单行摘要，展开看�
 
   it("minimax：每日自动免费积分 + 暂无免费模型", () => {
     renderPanel(group({ provider: provider({ id: "minimax", name: "MiniMax Code" }) }));
-    const brief = screen.getByRole("note", { name: "MiniMax Code 福利" });
-    expandWelfare(brief);
+    const brief = openWelfarePanel("MiniMax Code");
     expect(within(brief).getByText("自动领取")).toBeInTheDocument();
     expect(within(brief).getByText("暂无免费模型")).toBeInTheDocument();
   });
@@ -396,8 +401,7 @@ describe("AgentGroupPanel（福利统一口径：默认单行摘要，展开看�
       },
       onRefreshFree,
     });
-    const brief = screen.getByRole("note", { name: "WorkBuddy 福利" });
-    expandWelfare(brief);
+    const brief = openWelfarePanel("WorkBuddy");
     expect(within(brief).getByText("Hy4")).toBeInTheDocument();
     expect(within(brief).queryByText("Pro")).not.toBeInTheDocument();
     expect(within(brief).getByText(/实时/)).toBeInTheDocument();
@@ -410,8 +414,7 @@ describe("AgentGroupPanel（福利统一口径：默认单行摘要，展开看�
       liveFree: { models: [], fetchedAt: 0, loading: false, error: "HTTP 401" },
       onRefreshFree: noop,
     });
-    const brief = screen.getByRole("note", { name: "WorkBuddy 福利" });
-    expandWelfare(brief);
+    const brief = openWelfarePanel("WorkBuddy");
     expect(within(brief).getByText(/实时核对不可用/)).toBeInTheDocument();
     expect(within(brief).getByText(/有免费模型/)).toBeInTheDocument();
   });
@@ -434,8 +437,7 @@ describe("AgentGroupPanel（福利统一口径：默认单行摘要，展开看�
         onRefreshFree,
       }
     );
-    const brief = screen.getByRole("note", { name: "Qoder CN 福利" });
-    expandWelfare(brief);
+    const brief = openWelfarePanel("Qoder CN");
     expect(within(brief).getByText("HungerG")).toBeInTheDocument();
     expect(within(brief).queryByText("Qwen4-Max")).not.toBeInTheDocument();
     expect(within(brief).getByText(/实时/)).toBeInTheDocument();
@@ -452,8 +454,7 @@ describe("AgentGroupPanel（福利统一口径：默认单行摘要，展开看�
         onRefreshFree: noop,
       }
     );
-    const brief = screen.getByRole("note", { name: "Qoder CN 福利" });
-    expandWelfare(brief);
+    const brief = openWelfarePanel("Qoder CN");
     expect(within(brief).getByText("本期暂无免费模型")).toBeInTheDocument();
   });
 
@@ -470,11 +471,70 @@ describe("AgentGroupPanel（福利统一口径：默认单行摘要，展开看�
       },
       onRefreshFree,
     });
-    const brief = screen.getByRole("note", { name: "Trae CN 福利" });
-    expandWelfare(brief);
+    const brief = openWelfarePanel("Trae CN");
     expect(within(brief).getByText("Kuka-T")).toBeInTheDocument();
     expect(within(brief).getByText(/实时/)).toBeInTheDocument();
     fireEvent.click(within(brief).getByRole("button", { name: "核对最新免费模型" }));
     expect(onRefreshFree).toHaveBeenCalledOnce();
+  });
+
+  it("WorkBuddy 顶栏直接外放自动派猫开关与立即派猫按钮（不藏在设置里），其他平台不显示", () => {
+    const onTravelEnabledChange = vi.fn();
+    const onRunTravel = vi.fn();
+    const wbGroup = group({
+      accounts: [
+        {
+          account: { id: "wb1", provider: "workbuddy", label: "主号", createdAt: 0, origin: "本机" },
+          providerName: "WorkBuddy",
+          accent: "#0052d9",
+          status: null,
+          quota: null,
+          isActive: true,
+          isClientLogin: true,
+          projectCount: 0,
+          sessionCount: 0,
+          isLow: false,
+          alertThreshold: 200,
+          trend: [],
+          supportsClaim: true,
+          travelStatus: {
+            accountId: "wb1",
+            state: "arrived",
+            locationName: "咖啡馆",
+            departAtMs: 1000,
+            arriveAtMs: 2000,
+            recordId: 12,
+            rewardCredit: 6,
+            claimedToday: false,
+            dailyLimitReached: false,
+            message: "已到站",
+            updatedAtMs: 2000,
+            nextCheckAtMs: 3000,
+          },
+        },
+      ],
+      schedule: {
+        ...group().schedule,
+        accountCount: 1,
+        travelEnabled: false,
+      },
+    });
+    const { unmount } = renderPanel(wbGroup, noop, {
+      onTravelEnabledChange,
+      onRunTravel,
+    });
+    const bar = screen.getByRole("region", { name: "WorkBuddy 自动派猫" });
+    expect(within(bar).getByText("Buddy 派猫")).toBeInTheDocument();
+    expect(within(bar).getByText(/1 个已到站待领奖/)).toBeInTheDocument();
+    const toggle = within(bar).getByRole("checkbox", { name: "自动派猫" });
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(toggle);
+    expect(onTravelEnabledChange).toHaveBeenCalledWith(true);
+    fireEvent.click(within(bar).getByRole("button", { name: "立即派猫" }));
+    expect(onRunTravel).toHaveBeenCalledWith();
+    unmount();
+
+    renderPanel(group({ provider: provider({ id: "trae", name: "Trae CN" }) }));
+    expect(screen.queryByRole("region", { name: "WorkBuddy 自动派猫" })).not.toBeInTheDocument();
   });
 });

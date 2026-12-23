@@ -430,7 +430,7 @@ export default function SettingsPanel({
         >
           <p className="set-hint">
             开启后，关闭主窗口会销毁界面释放 WebView 内存，自动签到和后台同步继续运行；
-            可从托盘菜单或再次打开程序切回完整界面。
+            可从托盘菜单或再次打开程序切回完整界面。若开启了「自动切号（倒计时模式）」，触发时会自动发桌面提醒、拉起主窗口并补足唤醒倒计时（至少 30 秒），在加载页即可直接取消。
           </p>
           <div className="close-choices">
             {LIGHTWEIGHT_STYLE_OPTIONS.map((opt) => {
