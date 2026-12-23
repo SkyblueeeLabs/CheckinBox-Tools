@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import SettingsPanel from "../SettingsPanel";
 import { api } from "../../lib/api";
+import { getCoverRitualEnabled } from "../../lib/coverRitual";
 import type { AppConfig, Overview, UpdateSource } from "../../lib/types";
 
 vi.mock("../../lib/api", async (importOriginal) => {
@@ -252,5 +253,19 @@ describe("SettingsPanel（设置页 tab）", () => {
     expect(
       screen.queryByRole("spinbutton", { name: "自定义界面刷新秒数" })
     ).not.toBeInTheDocument();
+  });
+
+  it("「外观与动效」里的启动页敲蛋仪式默认开启，切换后持久化生效", () => {
+    localStorage.clear();
+    renderSettings();
+    fireEvent.click(screen.getByRole("button", { name: /外观与动效/ }));
+
+    const toggle = screen.getByLabelText("启动页敲蛋仪式") as HTMLInputElement;
+    expect(toggle.checked).toBe(true);
+    expect(getCoverRitualEnabled()).toBe(true);
+
+    fireEvent.click(toggle);
+    expect(toggle.checked).toBe(false);
+    expect(getCoverRitualEnabled()).toBe(false);
   });
 });

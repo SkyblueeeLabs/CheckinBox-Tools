@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { AppConfig, CloseAction, LightweightStyle, Overview, UpdateSource } from "../lib/types";
 import { updateInstallKindLabel } from "../lib/update";
 import { useMotion, useTheme, type ThemePref } from "../lib/theme";
+import { useCoverRitual } from "../lib/coverRitual";
 import TimeInput from "./TimeInput";
 import BackupPanel from "./BackupPanel";
 import TransferDialog from "./TransferDialog";
@@ -178,6 +179,7 @@ export default function SettingsPanel({
   const agents = overview.agents;
   const { pref: themePref, setPref: setThemePref } = useTheme();
   const { enabled: motionEnabled, setEnabled: setMotionEnabled } = useMotion();
+  const [coverRitualEnabled, setCoverRitualEnabled] = useCoverRitual();
 
   /** 设置页分 tab：「常规」放同步/调度/数据说明，「历史备份」放换号聊天记录的备份管理。 */
   const [tab, setTab] = useState<"general" | "backups">("general");
@@ -306,10 +308,10 @@ export default function SettingsPanel({
         <div className="set-grid">
         <div className="set-group-label">外观与系统</div>
 
-        {/* ---------- 外观与动效（v0.3 语义化亮 / 暗双主题 + 精致微交互开关） ---------- */}
+        {/* ---------- 外观与动效（v0.3 语义化亮 / 暗双主题 + 精致微交互开关 + 每日敲蛋仪式） ---------- */}
         <SetBlock
           title="外观与动效"
-          meta={`${themePref === "system" ? "跟随系统" : themePref === "dark" ? "深色" : "浅色"}${motionEnabled ? "" : " · 减弱动效"}`}
+          meta={`${themePref === "system" ? "跟随系统" : themePref === "dark" ? "深色" : "浅色"}${motionEnabled ? "" : " · 减弱动效"}${coverRitualEnabled ? " · 敲蛋仪式" : ""}`}
           open={openBlocks.has("appearance")}
           onToggle={() => toggleBlock("appearance")}
         >
@@ -351,6 +353,23 @@ export default function SettingsPanel({
                 onChange={(e) => setMotionEnabled(e.target.checked)}
               />
               <span>{motionEnabled ? "已开启" : "已减弱"}</span>
+            </label>
+          </div>
+          <div className="set-row">
+            <div className="set-row-label">
+              <span className="set-row-title">启动页敲蛋仪式</span>
+              <span className="set-row-desc">
+                积分仍照常自动领取不延迟；开启后当天已代领的蛋在启动页保留为待敲开状态，每天可亲手敲一次，随机开出金蛋、银蛋或铜蛋。
+              </span>
+            </div>
+            <label className="switch">
+              <input
+                type="checkbox"
+                aria-label="启动页敲蛋仪式"
+                checked={coverRitualEnabled}
+                onChange={(e) => setCoverRitualEnabled(e.target.checked)}
+              />
+              <span>{coverRitualEnabled ? "已开启" : "已关闭"}</span>
             </label>
           </div>
           <div className="set-row">
