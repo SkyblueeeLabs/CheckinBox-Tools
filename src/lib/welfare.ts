@@ -143,7 +143,15 @@ export const WELFARE_META: Record<string, WelfareMeta> = {
     unit: "智点",
     dailyMode: "auto",
     dailyAmount: 100,
-    extraNote: "7 天连续签到：前 6 天每日 100 智点，第 7 天 200 智点；支持本机只读导入（不修改 WPS 主程序目录）与内置登录窗多账号，暂不做客户端切号",
+    extraBenefits: [
+      {
+        kind: "monthly",
+        label: "免费用户每月 +800 智点 · 需在客户端/官网手动领取",
+        mode: "manual",
+      },
+    ],
+    extraNote:
+      "7 天连续签到：前 6 天每日 100 智点，第 7 天 200 智点；另免费用户每月可手动领取 800 智点；支持本机只读导入（不修改 WPS 主程序目录）与内置登录窗多账号，暂不做客户端切号",
     docs: {
       label: "官方帮助文档",
       url: "https://lingxi.wps.cn/official/docs",
