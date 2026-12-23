@@ -13,6 +13,7 @@ pub mod minimax;
 pub mod qoder;
 pub mod trae;
 pub mod workbuddy;
+pub mod xiaohuanxiong;
 pub mod zcode;
 
 use std::sync::Arc;
@@ -33,6 +34,7 @@ pub fn all() -> Vec<Arc<dyn Provider>> {
         Arc::new(codearts::CodeartsProvider::new()),
         Arc::new(loomy::LoomyProvider::new()),
         Arc::new(lingxi::LingxiProvider::new()),
+        Arc::new(xiaohuanxiong::XiaohuanxiongProvider::new()),
     ]
 }
 

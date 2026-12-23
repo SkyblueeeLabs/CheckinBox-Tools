@@ -8,6 +8,7 @@ import doubao from "../assets/agents/doubao.png";
 import codearts from "../assets/agents/codearts.png";
 import lingxi from "../assets/agents/lingxi.png";
 import loomy from "../assets/agents/loomy.png";
+import xiaohuanxiong from "../assets/agents/xiaohuanxiong.png";
 
 /**
  * 各平台的官方图标（从本机客户端提取）：
@@ -32,6 +33,7 @@ export const AGENT_ICONS: Record<string, string> = {
   codearts,
   lingxi,
   loomy,
+  xiaohuanxiong,
 };
 
 /** 取图标；没有的平台回退到 undefined，由调用方决定兜底显示。 */

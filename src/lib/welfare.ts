@@ -143,6 +143,16 @@ export const WELFARE_META: Record<string, WelfareMeta> = {
       url: "https://lingxi.wps.cn/official/docs",
     },
   },
+  xiaohuanxiong: {
+    unit: "积分",
+    dailyMode: "manual",
+    dailyAmount: 300,
+    extraNote: "免费版每日 300 积分（领取需完成阿里云人机验证，请在客户端或官网手动领取，工具自动监测待领状态与分桶余额）；支持本机导入与内置登录窗多账号，暂不做客户端切号",
+    docs: {
+      label: "官方定价说明",
+      url: "https://www.xiaohuanxiong.com/pricing",
+    },
+  },
 };
 
 /** 条目类型的固定文案（面板标签 / 首页不重复出现） */
@@ -201,6 +211,11 @@ export const FREE_MODELS: Record<string, FreeModelInfo> = {
   lingxi: {
     status: "current",
     note: "日常对话免费不限次 · 专家模式消耗智点",
+    asOf: "2026-12-22",
+  },
+  xiaohuanxiong: {
+    status: "current",
+    note: "每日 300 积分可用商汤日日新标准模型",
     asOf: "2026-12-22",
   },
 };

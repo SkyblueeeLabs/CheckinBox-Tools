@@ -45,6 +45,7 @@ pub struct AppState {
     pub doubao: Arc<crate::providers::doubao::DoubaoProvider>,
     pub codearts: Arc<crate::providers::codearts::CodeartsProvider>,
     pub lingxi: Arc<crate::providers::lingxi::LingxiProvider>,
+    pub xiaohuanxiong: Arc<crate::providers::xiaohuanxiong::XiaohuanxiongProvider>,
 }
 
 /// 账号池的全局句柄。providers 层的 401 抢救路径要读写池子，又不能反向依赖
@@ -60,6 +61,8 @@ impl AppState {
         let doubao = Arc::new(crate::providers::doubao::DoubaoProvider::new());
         let codearts = Arc::new(crate::providers::codearts::CodeartsProvider::new());
         let lingxi = Arc::new(crate::providers::lingxi::LingxiProvider::new());
+        let xiaohuanxiong =
+            Arc::new(crate::providers::xiaohuanxiong::XiaohuanxiongProvider::new());
         let list: Vec<Arc<dyn Provider>> = vec![
             workbuddy.clone(),
             minimax.clone(),
@@ -71,6 +74,7 @@ impl AppState {
             codearts.clone(),
             Arc::new(crate::providers::loomy::LoomyProvider::new()),
             lingxi.clone(),
+            xiaohuanxiong.clone(),
         ];
         let (mut store, store_warning) = match AccountStore::load() {
             Ok(store) => (store, None),
@@ -105,6 +109,7 @@ impl AppState {
             doubao,
             codearts,
             lingxi,
+            xiaohuanxiong,
         }
     }
 
@@ -738,10 +743,18 @@ pub async fn overview(state: State<'_, AppState>) -> Result<Overview, String> { 
                         | "codearts"
                         | "loomy"
                         | "lingxi"
+                        | "xiaohuanxiong"
                 ),
                 supports_oauth: matches!(
                     p.id(),
-                    "qoder" | "minimax" | "workbuddy" | "trae" | "doubao" | "codearts" | "lingxi"
+                    "qoder"
+                        | "minimax"
+                        | "workbuddy"
+                        | "trae"
+                        | "doubao"
+                        | "codearts"
+                        | "lingxi"
+                        | "xiaohuanxiong"
                 ),
                 oauth_ready: true,
                 configured: !store.list_of(p.id()).is_empty(),
@@ -1430,6 +1443,45 @@ pub async fn begin_device_auth(
                 }),
             }
         }
+        "xiaohuanxiong" => {
+            let session_id = uuid::Uuid::new_v4().to_string();
+            let short = &session_id[..8];
+            let win_label = format!("xhx-login-{short}");
+            let profile_dir =
+                std::env::temp_dir().join(format!("checkinbox-xhx-login-{short}"));
+            let url = tauri::Url::parse(crate::providers::xiaohuanxiong::LOGIN_WINDOW_URL)
+                .map_err(|e| format!("无效的商汤小浣熊登录地址：{e}"))?;
+            let builder = tauri::WebviewWindowBuilder::new(
+                &app,
+                &win_label,
+                tauri::WebviewUrl::External(url),
+            )
+            .title("登录商汤小浣熊账号 — CheckinBox")
+            .inner_size(980.0, 720.0)
+            .center();
+            #[cfg(windows)]
+            let builder = {
+                let _ = std::fs::create_dir_all(&profile_dir);
+                builder.data_directory(profile_dir.clone())
+            };
+            builder
+                .build()
+                .map_err(|e| format!("打开商汤小浣熊内置登录窗口失败：{e}"))?;
+            AuthSession {
+                id: session_id,
+                provider: provider_id.clone(),
+                auth_url: String::new(),
+                verifier: String::new(),
+                nonce: win_label.clone(),
+                machine_id: String::new(),
+                created_at: now,
+                extra: serde_json::json!({
+                    "login_window": win_label,
+                    "profile_dir": profile_dir.to_string_lossy().to_string(),
+                    "expires_in": 600,
+                }),
+            }
+        }
         other => return Err(format!("{other} 不支持浏览器授权导入")),
     };
     let challenge = AuthChallenge {
@@ -1566,6 +1618,48 @@ pub async fn poll_device_auth(
                 Ok(None)
             } else {
                 match state.lingxi.verify_cookies(&pairs).await {
+                    Ok(verified) => {
+                        let _ = window.close();
+                        if let Some(dir) = session.extra["profile_dir"].as_str().map(PathBuf::from) {
+                            tauri::async_runtime::spawn(async move {
+                                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                                let _ = std::fs::remove_dir_all(&dir);
+                            });
+                        }
+                        Ok(Some(verified))
+                    }
+                    Err(_) => Ok(None),
+                }
+            }
+        }
+        "xiaohuanxiong" => {
+            let win_label = session.extra["login_window"]
+                .as_str()
+                .unwrap_or(&session.nonce);
+            let Some(window) = app.get_webview_window(win_label) else {
+                let mut sessions = state.auth_sessions.lock().unwrap();
+                sessions.remove(&session_id);
+                save_pending_auth(&sessions);
+                return Err(
+                    "商汤小浣熊登录窗口已关闭，如需添加账号请重新点击「添加账号」".into(),
+                );
+            };
+            let url = tauri::Url::parse("https://xiaohuanxiong.com/work/home")
+                .map_err(|e| e.to_string())?;
+            let cookies = window
+                .cookies_for_url(url)
+                .map_err(|e| format!("读取商汤小浣熊登录态失败：{e}"))?;
+            let pairs: Vec<(String, String)> = cookies
+                .into_iter()
+                .map(|c| (c.name().to_string(), c.value().to_string()))
+                .collect();
+            let has_tok = pairs.iter().any(|(k, v)| {
+                (k == "xhx_token" || k.ends_with("raccoon_token")) && !v.trim().is_empty()
+            });
+            if !has_tok {
+                Ok(None)
+            } else {
+                match state.xiaohuanxiong.verify_cookies(&pairs).await {
                     Ok(verified) => {
                         let _ = window.close();
                         if let Some(dir) = session.extra["profile_dir"].as_str().map(PathBuf::from) {
@@ -2799,6 +2893,7 @@ fn transfer_provider_name(id: &str) -> String {
         "miaoshou" => "妙手",
         "loomy" => "讯飞 Loomy",
         "lingxi" => "WPS 灵犀",
+        "xiaohuanxiong" => "商汤小浣熊",
         other => other,
     }
     .to_string()

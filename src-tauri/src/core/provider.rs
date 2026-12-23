@@ -31,6 +31,7 @@ impl Account {
         self.label.starts_with("Qoder ")
             || self.label.starts_with("豆包 ")
             || self.label.starts_with("灵犀 ")
+            || self.label.starts_with("小浣熊 ")
     }
 }
 

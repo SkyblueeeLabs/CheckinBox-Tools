@@ -264,6 +264,19 @@ fn export_credential(provider: &str, cred: &Value) -> (Value, bool, bool, Option
             false,
             Some("WPS 灵犀凭据换机可用性未实测".to_string()),
         ),
+        "xiaohuanxiong" => (
+            Value::Object(pick(&[
+                "token",
+                "refresh_token",
+                "cookie",
+                "uid",
+                "org_code",
+                "expires_at_ms",
+            ])),
+            true,
+            false,
+            Some("商汤小浣熊凭据换机可用性未实测".to_string()),
+        ),
         "trae" => (
             // 设备绑定：只导身份，不导 token / 设备密钥
             Value::Object(pick(&["ide_user_id", "cred_source"])),

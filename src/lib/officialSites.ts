@@ -14,6 +14,7 @@ export const OFFICIAL_SITES: Record<string, string> = {
   miaoshou: "https://catpaw.meituan.com",
   loomy: "https://loomy.xunfei.cn/",
   lingxi: "https://lingxi.wps.cn/",
+  xiaohuanxiong: "https://www.xiaohuanxiong.com/",
 };
 
 export function officialSiteOf(providerId: string): string | undefined {
