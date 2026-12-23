@@ -102,6 +102,44 @@ fn spec_of(provider: &str) -> Option<ClientSpec> {
             dir_keywords: &["codearts"],
             legacy_paths: &[r"D:\Program Files\CodeArts\CodeArts.exe"],
         }),
+        "loomy" => Some(ClientSpec {
+            // 讯飞 Loomy 桌面端（如 D:\Program Files\Loomy\Loomy.exe）
+            exe_names: &["Loomy.exe"],
+            app_name: "Loomy",
+            dir_keywords: &["loomy"],
+            legacy_paths: &[
+                r"D:\Program Files\Loomy\Loomy.exe",
+                r"C:\Program Files\Loomy\Loomy.exe",
+            ],
+        }),
+        "lingxi" => Some(ClientSpec {
+            // WPS 灵犀桌面端（安装目录常为 lingxi-desktop，主程序带空格 `WPS 灵犀.exe`）
+            exe_names: &["WPS 灵犀.exe", "WPS灵犀.exe"],
+            app_name: "WPS 灵犀",
+            dir_keywords: &["lingxi", "wps 灵犀", "wps灵犀"],
+            legacy_paths: &[
+                r"D:\Programs\lingxi-desktop\WPS 灵犀.exe",
+                r"C:\Program Files\lingxi-desktop\WPS 灵犀.exe",
+            ],
+        }),
+        "xiaohuanxiong" => Some(ClientSpec {
+            // 商汤小浣熊桌面端（安装目录常为 @raccoonoffice-desktop，主程序 `商汤小浣熊.exe`）
+            exe_names: &["商汤小浣熊.exe"],
+            app_name: "商汤小浣熊",
+            dir_keywords: &["raccoon", "xiaohuanxiong", "小浣熊"],
+            legacy_paths: &[
+                r"D:\Program Files\@raccoonoffice-desktop\商汤小浣熊.exe",
+                r"C:\Program Files\@raccoonoffice-desktop\商汤小浣熊.exe",
+            ],
+        }),
+        "qwenwork" => Some(ClientSpec {
+            // 千问办公桌面端：安装根下是 Launcher.exe，真正 Electron 本体在 `<版本>\QwenWorkCN.exe`；
+            // exe_names 只列 QwenWorkCN.exe，避免进程检测把其他软件的 Launcher.exe 误判为千问办公。
+            exe_names: &["QwenWorkCN.exe"],
+            app_name: "QwenWorkCN",
+            dir_keywords: &["qwenwork", "千问办公"],
+            legacy_paths: &[],
+        }),
         "dumate" => Some(ClientSpec {
             // 百度搭子 DuMate 桌面端（数据目录 qianfan-desktop-app）
             exe_names: &["DuMate.exe"],
@@ -340,6 +378,35 @@ fn qoder_versioned_exe(root: &Path) -> Option<PathBuf> {
         .map(|(_, _, _, exe)| exe)
 }
 
+/// 千问办公的版本化布局：安装根下是 `Launcher.exe`，真正客户端在 `<安装根>\<版本>\QwenWorkCN.exe`
+/// （如 `2.8.0-26121801\QwenWorkCN.exe`），取版本号最大的那份。
+#[cfg(not(target_os = "macos"))]
+fn qwenwork_versioned_exe(root: &Path) -> Option<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return None;
+    };
+    let mut found: Vec<((u64, u64, u64, u64), PathBuf)> = Vec::new();
+    for entry in entries.flatten() {
+        let dir_path = entry.path();
+        if !dir_path.is_dir() {
+            continue;
+        }
+        let exe = dir_path.join("QwenWorkCN.exe");
+        if !exe.is_file() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().to_string();
+        let (semver, build_str) = name.split_once('-').unwrap_or((&name, ""));
+        let mut parts = semver.split('.');
+        let a = parts.next().and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+        let b = parts.next().and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+        let c = parts.next().and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+        let build = build_str.parse::<u64>().unwrap_or(0);
+        found.push(((a, b, c, build), exe));
+    }
+    found.into_iter().max_by_key(|(v, _)| *v).map(|(_, exe)| exe)
+}
+
 /// WorkBuddy 5.12+ 的版本化布局：安装根下的 `WorkBuddy.exe` 只是启动器，
 /// 真正的 Electron 本体在 `versions/<版本>/WorkBuddy-app.exe`。
 ///
@@ -398,7 +465,14 @@ pub fn validate_client_exe(provider: &str, path: &Path) -> Result<()> {
 
     #[cfg(not(target_os = "macos"))]
     {
-        if !matches_name {
+        let qwenwork_launcher = provider == "qwenwork"
+            && file_name.eq_ignore_ascii_case("Launcher.exe")
+            && path
+                .parent()
+                .and_then(|p| p.file_name())
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.to_lowercase().contains("qwenwork"));
+        if !matches_name && !qwenwork_launcher {
             return Err(anyhow!("请选择该平台的客户端程序：{}", spec.exe_names.join(" 或 ")));
         }
         if !path.is_absolute() || !path.is_file() {
@@ -505,6 +579,11 @@ fn installed_client_exe(provider: &str) -> Option<PathBuf> {
                     return Some(hit);
                 }
             }
+            if provider == "qwenwork" {
+                if let Some(hit) = qwenwork_versioned_exe(dir) {
+                    return Some(hit);
+                }
+            }
         }
     }
     // 再找次要候选（Qoder CN Launcher 这类）
@@ -596,10 +675,16 @@ pub fn launch(provider: &str, exe: &Path) -> Result<()> {
 
     #[cfg(not(target_os = "macos"))]
     {
-    let exact_path = if provider == "qoder" && exe.file_name().is_some_and(|name| {
-        name.to_string_lossy().eq_ignore_ascii_case("Qoder CN Launcher.exe")
-    }) {
-        // Launcher 会把请求交给版本目录里的 Qoder CN.exe。
+    let exact_path = if (provider == "qoder"
+        && exe
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case("Qoder CN Launcher.exe")))
+        || (provider == "qwenwork"
+            && exe
+                .file_name()
+                .is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case("Launcher.exe")))
+    {
+        // Launcher 会把请求交给版本目录里的实际本体 exe。
         None
     } else {
         Some(normalized_exe_path(exe))
@@ -1352,6 +1437,39 @@ mod tests {
             ),
             "解析到了 {exe:?}"
         );
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn qwenwork_版本化目录优先取最高版本本体() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("QwenWorkCN");
+        for ver in ["2.7.9-26110101", "2.8.0-26121801"] {
+            let exe = root.join(ver).join("QwenWorkCN.exe");
+            std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+            std::fs::write(&exe, []).unwrap();
+        }
+        let resolved = qwenwork_versioned_exe(&root).expect("应定位到最高版本本体");
+        assert_eq!(resolved, root.join("2.8.0-26121801").join("QwenWorkCN.exe"));
+
+        // 手动选择 QwenWorkCN 目录下的 Launcher.exe 也应校验通过，其他目录的 Launcher.exe 应拒绝
+        let launcher = root.join("Launcher.exe");
+        std::fs::write(&launcher, []).unwrap();
+        assert!(validate_client_exe("qwenwork", &launcher).is_ok());
+
+        let other = dir.path().join("OtherApp").join("Launcher.exe");
+        std::fs::create_dir_all(other.parent().unwrap()).unwrap();
+        std::fs::write(&other, []).unwrap();
+        assert!(validate_client_exe("qwenwork", &other).is_err());
+    }
+
+    #[test]
+    fn 新增五平台均已配置客户端规则且检测不panic() {
+        for provider in ["loomy", "lingxi", "xiaohuanxiong", "qwenwork", "dumate"] {
+            assert!(spec_of(provider).is_some(), "{provider} 缺少 launcher 规则");
+            let detected = detect_client_exe(provider);
+            println!("DETECT {provider} => {detected:?}");
+        }
     }
 
     #[test]
