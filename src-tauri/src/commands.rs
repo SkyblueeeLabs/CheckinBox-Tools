@@ -3136,6 +3136,174 @@ pub async fn fetch_trae_free_models() -> Result<Vec<crate::providers::trae::Free
         .map_err(|e| e.to_string())
 }
 
+/// 读取某平台客户端的真实内置可用模型列表（不含静态猜测与 BYOK 自定义 API）。
+#[tauri::command]
+pub async fn fetch_platform_models(
+    state: State<'_, AppState>,
+    provider_id: String,
+    account_id: Option<String>,
+) -> Result<crate::core::models::PlatformModelsResult, String> {
+    match provider_id.as_str() {
+        "workbuddy" => {
+            let store = state.store.lock().unwrap().clone();
+            let accounts = store.list_of("workbuddy");
+            let account = match account_id {
+                Some(id) => accounts.into_iter().find(|a| a.id == id),
+                None => accounts.into_iter().next(),
+            }
+            .ok_or_else(|| "暂无 WorkBuddy 账号，先导入或添加账号".to_string())?;
+            let cred = store
+                .credential("workbuddy", &account.id)
+                .map_err(|e| e.to_string())?;
+            let cred = ensure_fresh_cred(&state, &account, &cred).await;
+            crate::core::models::fetch_workbuddy_models(&cred)
+                .await
+                .map_err(|e| e.to_string())
+        }
+        "minimax" => crate::core::models::read_minimax_models().map_err(|e| e.to_string()),
+        "loomy" => crate::core::models::read_loomy_models().map_err(|e| e.to_string()),
+        "xiaohuanxiong" => {
+            let store = state.store.lock().unwrap().clone();
+            let accounts = store.list_of("xiaohuanxiong");
+            let account = match account_id {
+                Some(id) => accounts.into_iter().find(|a| a.id == id),
+                None => accounts.into_iter().next(),
+            };
+            if let Some(account) = account {
+                if let Ok(cred) = store.credential("xiaohuanxiong", &account.id) {
+                    return crate::core::models::fetch_xiaohuanxiong_models(&account, &cred)
+                        .await
+                        .map_err(|e| e.to_string());
+                }
+            }
+            crate::core::models::read_xiaohuanxiong_models().map_err(|e| e.to_string())
+        }
+        "trae" => crate::core::models::fetch_trae_models()
+            .await
+            .map_err(|e| e.to_string()),
+        "zcode" => {
+            let store = state.store.lock().unwrap().clone();
+            let accounts = store.list_of("zcode");
+            let account = match account_id {
+                Some(id) => accounts.into_iter().find(|a| a.id == id),
+                None => accounts.into_iter().next(),
+            }
+            .ok_or_else(|| "暂无 ZCode 账号，先从本机导入".to_string())?;
+            let cred = store
+                .credential("zcode", &account.id)
+                .map_err(|e| e.to_string())?;
+            let provider = state
+                .providers
+                .iter()
+                .find(|p| p.id() == "zcode")
+                .ok_or_else(|| "未找到 ZCode 适配器".to_string())?
+                .clone();
+            let quota = provider
+                .quota(&account, &cred)
+                .await
+                .map_err(|e| e.to_string())?;
+            Ok(crate::core::models::models_from_zcode_quota(&quota))
+        }
+        "qwenwork" => {
+            let store = state.store.lock().unwrap().clone();
+            let accounts = store.list_of("qwenwork");
+            let account = match account_id {
+                Some(id) => accounts.into_iter().find(|a| a.id == id),
+                None => accounts.into_iter().next(),
+            }
+            .ok_or_else(|| "暂无千问办公账号，先从本机导入".to_string())?;
+            let cred = store
+                .credential("qwenwork", &account.id)
+                .map_err(|e| e.to_string())?;
+            crate::core::models::fetch_qwenwork_models(&cred)
+                .await
+                .map_err(|e| e.to_string())
+        }
+        "doubao" => {
+            let store = state.store.lock().unwrap().clone();
+            let accounts = store.list_of("doubao");
+            let account = match account_id {
+                Some(id) => accounts.into_iter().find(|a| a.id == id),
+                None => accounts.into_iter().next(),
+            }
+            .ok_or_else(|| "暂无豆包账号，先导入或添加账号".to_string())?;
+            let cred = store
+                .credential("doubao", &account.id)
+                .map_err(|e| e.to_string())?;
+            crate::core::models::fetch_doubao_models(&cred)
+                .await
+                .map_err(|e| e.to_string())
+        }
+        "codearts" => {
+            let store = state.store.lock().unwrap().clone();
+            let accounts = store.list_of("codearts");
+            let account = match account_id {
+                Some(id) => accounts.into_iter().find(|a| a.id == id),
+                None => accounts.into_iter().next(),
+            }
+            .ok_or_else(|| "暂无华为码道账号，先导入或添加账号".to_string())?;
+            let cred = store
+                .credential("codearts", &account.id)
+                .map_err(|e| e.to_string())?;
+            let cred = ensure_fresh_cred(&state, &account, &cred).await;
+            crate::core::models::fetch_codearts_models(&account, &cred)
+                .await
+                .map_err(|e| e.to_string())
+        }
+        "lingxi" => {
+            let store = state.store.lock().unwrap().clone();
+            let accounts = store.list_of("lingxi");
+            let account = match account_id {
+                Some(id) => accounts.into_iter().find(|a| a.id == id),
+                None => accounts.into_iter().next(),
+            }
+            .ok_or_else(|| "暂无 WPS 灵犀账号，先导入或添加账号".to_string())?;
+            let cred = store
+                .credential("lingxi", &account.id)
+                .map_err(|e| e.to_string())?;
+            crate::core::models::fetch_lingxi_models(&account, &cred)
+                .await
+                .map_err(|e| e.to_string())
+        }
+        "qoder" => {
+            let store = state.store.lock().unwrap().clone();
+            let accounts = store.list_of("qoder");
+            let account = match account_id {
+                Some(id) => accounts.into_iter().find(|a| a.id == id),
+                None => accounts.into_iter().next(),
+            }
+            .ok_or_else(|| "暂无 Qoder CN 账号，先导入或添加账号".to_string())?;
+            let cred = store
+                .credential("qoder", &account.id)
+                .map_err(|e| e.to_string())?;
+            let cred = ensure_fresh_cred(&state, &account, &cred).await;
+            crate::core::models::fetch_qoder_models(&cred)
+                .await
+                .map_err(|e| e.to_string())
+        }
+        "miaoshou" => {
+            let store = state.store.lock().unwrap().clone();
+            let accounts = store.list_of("miaoshou");
+            let account = match account_id {
+                Some(id) => accounts.into_iter().find(|a| a.id == id),
+                None => accounts.into_iter().next(),
+            }
+            .ok_or_else(|| "暂无妙手账号，先从本机导入".to_string())?;
+            let cred = store
+                .credential("miaoshou", &account.id)
+                .map_err(|e| e.to_string())?;
+            crate::core::models::fetch_miaoshou_models(&account, &cred)
+                .await
+                .map_err(|e| e.to_string())
+        }
+        _ => Ok(crate::core::models::PlatformModelsResult {
+            provider_id,
+            source: String::new(),
+            models: Vec::new(),
+        }),
+    }
+}
+
 /// 改某个平台的显示开关（侧栏导航 / 首页卡片）。
 /// 隐藏只影响显示，自动签到与后台同步不受影响；None = 该字段不改。
 #[tauri::command]

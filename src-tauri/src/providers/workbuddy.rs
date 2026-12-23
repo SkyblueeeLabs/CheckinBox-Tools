@@ -136,13 +136,8 @@ mod free_model_tests {
     }
 }
 
-/// 拉取实时模型目录，供福利提示核对「当前哪些模型免费」。
-///
-/// 协议对齐 cockpit-tools 的 ModelsService.getTeamsModels：
-/// GET {base}/console/enterprises/{personal|enterpriseId}/models，
-/// 响应 body（或 body.data）含 models: [{id, name, credits, descriptionZh, …}]。
-/// credits 为计费倍率，0 倍率 / 描述带「限免/免费」/ 名字带 Free 视为免费。
-pub async fn fetch_free_models(cred: &Value) -> Result<Vec<FreeModel>> {
+/// 拉取 WorkBuddy `/console/enterprises/{scope}/models` 原始数据块（含 `models` / `agents` / `productFeaturesConfig`）。
+pub async fn fetch_models_payload(cred: &Value) -> Result<Value> {
     let scope = cred["enterpriseId"]
         .as_str()
         .or_else(|| cred["enterprise_id"].as_str())
@@ -165,7 +160,17 @@ pub async fn fetch_free_models(cred: &Value) -> Result<Vec<FreeModel>> {
         return Err(anyhow!("模型目录 HTTP {}", resp.status().as_u16()));
     }
     let body: Value = resp.json().await?;
-    let payload = body.get("data").filter(|d| d.is_object()).unwrap_or(&body);
+    Ok(body.get("data").filter(|d| d.is_object()).unwrap_or(&body).clone())
+}
+
+/// 拉取实时模型目录，供福利提示核对「当前哪些模型免费」。
+///
+/// 协议对齐 cockpit-tools 的 ModelsService.getTeamsModels：
+/// GET {base}/console/enterprises/{personal|enterpriseId}/models，
+/// 响应 body（或 body.data）含 models: [{id, name, credits, descriptionZh, …}]。
+/// credits 为计费倍率，0 倍率 / 描述带「限免/免费」/ 名字带 Free 视为免费。
+pub async fn fetch_free_models(cred: &Value) -> Result<Vec<FreeModel>> {
+    let payload = fetch_models_payload(cred).await?;
     let models = payload
         .get("models")
         .and_then(Value::as_array)

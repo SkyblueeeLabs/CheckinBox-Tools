@@ -537,4 +537,38 @@ describe("AgentGroupPanel（福利统一口径：收在标题旁胶囊，展开�
     renderPanel(group({ provider: provider({ id: "trae", name: "Trae CN" }) }));
     expect(screen.queryByRole("region", { name: "WorkBuddy 自动派猫" })).not.toBeInTheDocument();
   });
+
+  it("福利说明后展示支持模型胶囊，点击按供应商分组一览实时客户端模型并与福利说明互斥展开", () => {
+    const traeGroup = group({
+      provider: provider({ id: "trae", name: "Trae CN" }),
+    });
+    renderPanel(traeGroup, noop, {
+      liveModels: {
+        source: "Trae 实时目录",
+        fetchedAt: Date.now(),
+        loading: false,
+        error: null,
+        models: [
+          { id: "Seed-2.2-Turbo", name: "Seed-2.2-Turbo", free: false },
+          { id: "DeepSeek-V4.1-Flash-1214", name: "DeepSeek-V4.1-Flash-1214", free: false },
+          { id: "GLM-5.4", name: "GLM-5.4", free: false },
+        ],
+      },
+    });
+
+    const welfareBtn = screen.getByRole("button", { name: /展开 Trae CN 福利说明/ });
+    const modelsBtn = screen.getByRole("button", { name: /展开 Trae CN 支持模型/ });
+    expect(welfareBtn.compareDocumentPosition(modelsBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    fireEvent.click(welfareBtn);
+    expect(screen.getByRole("note", { name: "Trae CN 福利" })).toBeInTheDocument();
+
+    fireEvent.click(modelsBtn);
+    expect(screen.queryByRole("note", { name: "Trae CN 福利" })).not.toBeInTheDocument();
+    const modelsRegion = screen.getByRole("region", { name: "Trae CN 支持模型" });
+    expect(within(modelsRegion).getByText("字节豆包 / Seed")).toBeInTheDocument();
+    expect(within(modelsRegion).getByText("DeepSeek")).toBeInTheDocument();
+    expect(within(modelsRegion).getByText("GLM-5.4")).toBeInTheDocument();
+    expect(within(modelsRegion).getByText("Trae 实时目录")).toBeInTheDocument();
+  });
 });

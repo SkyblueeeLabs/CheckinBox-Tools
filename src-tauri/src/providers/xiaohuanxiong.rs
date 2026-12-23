@@ -227,6 +227,18 @@ impl XiaohuanxiongProvider {
         Some(parse_user_info(&body))
     }
 
+    /// 实时拉取商汤小浣熊内置模型目录（`GET /api/web/llm/v2/model_catalog`）。
+    pub async fn fetch_model_catalog(&self, account: &Account, cred: &Value) -> Result<Value> {
+        let auth = Self::auth_from_cred(account, cred)?;
+        self.get_json(
+            "/api/web/llm/v2/model_catalog",
+            &auth,
+            Some("web"),
+            "查询商汤小浣熊内置模型",
+        )
+        .await
+    }
+
     /// 内置登录窗提取 Cookie 后校验余额/身份并构建账号条目。
     pub async fn verify_cookies(&self, pairs: &[(String, String)]) -> Result<(Account, Value)> {
         let cookie_header: String = pairs

@@ -8,6 +8,7 @@ import {
   onWindowRequested,
 } from "./lib/api";
 import { buildGroups, checkinProgress } from "./lib/groups";
+import { supportsLiveModels } from "./lib/models";
 import type {
   AgentVisibility,
   AppConfig,
@@ -17,6 +18,7 @@ import type {
   CloseAction,
   LightweightStyle,
   LiveFreeModels,
+  LivePlatformModels,
   LogEntry,
   Notice,
   NoticeKind,
@@ -122,6 +124,7 @@ export default function App() {
   const [coverOpen, setCoverOpen] = useState(false);
   /** 实时免费模型核对结果（按平台分开缓存；福利提示条用） */
   const [liveFreeByProvider, setLiveFreeByProvider] = useState<Record<string, LiveFreeModels>>({});
+  const [liveModelsByProvider, setLiveModelsByProvider] = useState<Record<string, LivePlatformModels>>({});
   const [loadError, setLoadError] = useState<string | null>(null);
   const [notices, setNotices] = useState<Notice[] | null>(null);
   const [noticeError, setNoticeError] = useState<string | null>(null);
@@ -1176,6 +1179,53 @@ export default function App() {
     }
   }, [selected, liveFreeByProvider, refreshFreeModels]);
 
+  /** 实时读取某平台客户端真实内置可用模型（不含静态表与 BYOK） */
+  const refreshPlatformModels = useCallback(async (providerId: string) => {
+    if (!supportsLiveModels(providerId)) return;
+    setLiveModelsByProvider((prev) => ({
+      ...prev,
+      [providerId]: {
+        source: prev[providerId]?.source ?? "",
+        models: prev[providerId]?.models ?? [],
+        fetchedAt: prev[providerId]?.fetchedAt ?? 0,
+        loading: true,
+        error: null,
+      },
+    }));
+    try {
+      const result = await api.fetchPlatformModels(providerId);
+      const models = Array.isArray(result?.models) ? result.models : [];
+      const source = typeof result?.source === "string" ? result.source : "";
+      setLiveModelsByProvider((prev) => ({
+        ...prev,
+        [providerId]: {
+          source,
+          models,
+          fetchedAt: Date.now(),
+          loading: false,
+          error: null,
+        },
+      }));
+    } catch (e) {
+      setLiveModelsByProvider((prev) => ({
+        ...prev,
+        [providerId]: {
+          source: prev[providerId]?.source ?? "",
+          models: prev[providerId]?.models ?? [],
+          fetchedAt: prev[providerId]?.fetchedAt ?? 0,
+          loading: false,
+          error: String(e),
+        },
+      }));
+    }
+  }, []);
+
+  useEffect(() => {
+    if (selected && supportsLiveModels(selected) && !liveModelsByProvider[selected]) {
+      void refreshPlatformModels(selected);
+    }
+  }, [selected, liveModelsByProvider, refreshPlatformModels]);
+
   /** 平台显示开关：乐观更新 + 落盘；隐藏侧栏时若正停留在该平台页则回首页 */
   const patchVisibility = useCallback(
     (providerId: string, patch: Partial<AgentVisibility>) => {
@@ -1976,6 +2026,8 @@ export default function App() {
             }}
             liveFree={liveFreeByProvider[current.provider.id] ?? null}
             onRefreshFree={() => void refreshFreeModels(current.provider.id)}
+            liveModels={liveModelsByProvider[current.provider.id] ?? null}
+            onRefreshModels={() => void refreshPlatformModels(current.provider.id)}
           />
         ) : (
           <div className="empty-state">

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { api } from "../lib/api";
+import { agentIcon, iconNeedsPad } from "../lib/agentIcons";
 import type { ClientPathStatus, ProviderView } from "../lib/types";
 
 interface Props {
@@ -76,15 +77,25 @@ export default function AgentSettingsDialog({
 
   const path = status?.path ?? status?.configuredPath;
   const source = status?.source ? SOURCE_LABELS[status.source] : status?.configuredPath ? "手动指定 · 路径失效" : "自动检测";
+  const sourceTone = status?.source === "running" || status?.source === "installed"
+    ? "ok"
+    : status?.source === "manual"
+      ? "manual"
+      : busy
+        ? "muted"
+        : "warn";
+  const icon = agentIcon(provider.id);
   // 路径已正常检测到时，把高频的「自动化 / 换号」放前面；路径缺失需要引导定位时才置顶显示。
   const pathFirst = !busy && (!status?.path || !!prompt);
   const pathSection = (
     <section className="agent-settings-section">
       <div className="agent-settings-section-head">
         <h3>客户端路径</h3>
-        <span>{source}</span>
+        <span className={`agent-settings-badge is-${sourceTone}`}>{source}</span>
       </div>
-      <div className="agent-client-path" title={path ?? undefined}>{path ?? (busy ? "正在检测…" : "未找到客户端")}</div>
+      <div className={`agent-client-path ${path ? "" : "is-empty"}`} title={path ?? undefined}>
+        {path ?? (busy ? "正在检测本机安装路径…" : "未自动找到客户端，请手动选择程序")}
+      </div>
       <div className="agent-settings-actions">
         <button className="btn small" type="button" disabled={busy} onClick={() => void run(async () => {
           const next = await api.getClientPath(provider.id, true);
@@ -113,6 +124,7 @@ export default function AgentSettingsDialog({
     <dialog
       ref={dialogRef}
       className="agent-settings-dialog"
+      style={{ ["--agent-accent" as string]: provider.accent }}
       aria-labelledby={titleId}
       onClose={() => {
         if (suppressCloseRef.current) return;
@@ -120,24 +132,50 @@ export default function AgentSettingsDialog({
       }}
     >
       <header className="agent-settings-head">
-        <h2 id={titleId}>{provider.name} 设置</h2>
-        <button className="agent-settings-close" type="button" aria-label="关闭设置" onClick={() => dialogRef.current?.close()}>×</button>
-      </header>
-      {pathFirst ? (
-        <>
-          {pathSection}
-          {children}
-        </>
-      ) : (
-        <>
-          {children}
-          {pathSection}
-        </>
-      )}
-      {onContinue && (
-        <div className="agent-settings-actions resume">
-          <button className="btn small primary" type="button" disabled={busy || !status?.path} onClick={onContinue}>{continueLabel}</button>
+        <div className="agent-settings-title">
+          <span className="agent-settings-mark">
+            {icon ? (
+              <img
+                src={icon}
+                alt=""
+                className={`mark-img ${iconNeedsPad(provider.id) ? "pad" : ""}`}
+                draggable={false}
+              />
+            ) : (
+              provider.name.slice(0, 1)
+            )}
+          </span>
+          <h2 id={titleId}>{provider.name} 设置</h2>
         </div>
+        <button
+          className="drawer-close-btn agent-settings-close"
+          type="button"
+          aria-label="关闭设置"
+          onClick={() => dialogRef.current?.close()}
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12" />
+          </svg>
+        </button>
+      </header>
+      <div className="agent-settings-body">
+        {pathFirst ? (
+          <>
+            {pathSection}
+            {children}
+          </>
+        ) : (
+          <>
+            {children}
+            {pathSection}
+          </>
+        )}
+      </div>
+      {onContinue && (
+        <footer className="agent-settings-footer">
+          <button className="btn small" type="button" onClick={() => dialogRef.current?.close()}>取消</button>
+          <button className="btn small primary" type="button" disabled={busy || !status?.path} onClick={onContinue}>{continueLabel}</button>
+        </footer>
       )}
     </dialog>
   );

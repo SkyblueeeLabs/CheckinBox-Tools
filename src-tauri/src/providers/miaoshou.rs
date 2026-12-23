@@ -75,6 +75,17 @@ impl MiaoshouProvider {
             .map(|s| s.to_string())
             .ok_or_else(|| anyhow!("缺少 access token"))
     }
+
+    /// 给模型目录等只读接口复用的 token 与 uid 获取入口。
+    pub(crate) fn current_token_and_uid(account: &Account, cred: &Value) -> Result<(String, String)> {
+        let token = Self::current_token(account, cred)?;
+        let uid = cred["uid"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&account.id)
+            .to_string();
+        Ok((token, uid))
+    }
 }
 
 #[async_trait]

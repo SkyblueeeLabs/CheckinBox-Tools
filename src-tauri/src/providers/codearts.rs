@@ -1682,6 +1682,65 @@ impl Provider for CodeartsProvider {
     }
 }
 
+/// 实时拉取华为码道内置可用模型详情（与客户端 `ModelService.fetchAgentModels` 同链路）：
+/// 1. `GET /v1/agent-center/agents/useragents?offset=0&limit=100&is_primary_agent=true` 找到 CodeAgent；
+/// 2. `GET /v1/agent-center/agents/detail?agent_id=...` 返回 `gpts.models`。
+pub async fn fetch_models_payload(account: &Account, cred: &Value) -> Result<Value> {
+    const FALLBACK_CODEAGENT_ID: &str = "a8bcb36232554267a5142361cc25a393";
+    let session = ensure_session(account, cred).await?;
+    let http = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(20))
+        .user_agent("CodeArts")
+        .build()?;
+
+    let extra: [(&str, &str); 4] = [
+        ("X-Security-Token", session.security_token.as_str()),
+        ("Agent-Type", "AgentCenter"),
+        ("Content-Type", "application/json"),
+        ("X-Language", "zh-cn"),
+    ];
+
+    let agents_url =
+        format!("{POLICY_BASE}/v1/agent-center/agents/useragents?offset=0&limit=100&is_primary_agent=true");
+    let mut real_agent_id = FALLBACK_CODEAGENT_ID.to_string();
+    let agent_headers = signed_headers("GET", &agents_url, &extra, b"", &session);
+    if let Ok(resp) = http.get(&agents_url).headers(agent_headers).send().await {
+        if resp.status().is_success() {
+            if let Ok(body) = resp.json::<Value>().await {
+                if let Some(found) = body
+                    .get("agents")
+                    .and_then(Value::as_array)
+                    .and_then(|arr| {
+                        arr.iter().find(|item| {
+                            item.get("agent_name").and_then(Value::as_str) == Some("CodeAgent")
+                                && item.pointer("/alias/alias_zh_cn").and_then(Value::as_str)
+                                    == Some("智能体")
+                                && item
+                                    .get("show_in_ide")
+                                    .and_then(Value::as_bool)
+                                    .unwrap_or(false)
+                        })
+                    })
+                    .and_then(|item| item.get("agent_id").and_then(Value::as_str))
+                    .filter(|id| !id.is_empty())
+                {
+                    real_agent_id = found.to_string();
+                }
+            }
+        }
+    }
+
+    let detail_url = format!("{POLICY_BASE}/v1/agent-center/agents/detail?agent_id={real_agent_id}");
+    let detail_headers = signed_headers("GET", &detail_url, &extra, b"", &session);
+    let resp = http.get(&detail_url).headers(detail_headers).send().await?;
+    let status = resp.status();
+    if !status.is_success() {
+        return Err(anyhow!("华为码道模型目录 HTTP {}", status.as_u16()));
+    }
+    let body: Value = resp.json().await?;
+    Ok(body)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

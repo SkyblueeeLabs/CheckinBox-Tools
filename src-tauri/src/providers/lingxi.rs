@@ -248,6 +248,17 @@ impl LingxiProvider {
         Ok(parse_profile_response(&body))
     }
 
+    /// 实时拉取 WPS 灵犀「模型选择器」内置模型列表（`GET /api/aioffice/v1/sessions/plans`）。
+    pub async fn fetch_plans_payload(&self, account: &Account, cred: &Value) -> Result<Value> {
+        let cookies = Self::cookies_from_cred(account, cred)?;
+        self.get_json(
+            "/api/aioffice/v1/sessions/plans",
+            &cookies,
+            "查询 WPS 灵犀内置模型",
+        )
+        .await
+    }
+
     /// 内置登录窗提取 Cookie 后校验身份并构建账号条目。
     pub async fn verify_cookies(&self, pairs: &[(String, String)]) -> Result<(Account, Value)> {
         let mut cookies = LingxiCookies::default();

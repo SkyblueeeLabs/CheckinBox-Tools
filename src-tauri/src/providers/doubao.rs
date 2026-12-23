@@ -287,7 +287,7 @@ fn format_account_label(uid: &str) -> String {
 }
 
 /// 从凭据 JSON 组装 Cookie 头。
-fn cookie_header_from_cred(cred: &Value) -> Result<String> {
+pub(crate) fn cookie_header_from_cred(cred: &Value) -> Result<String> {
     if let Some(cookie) = cred.get("cookie").and_then(Value::as_str) {
         let trimmed = cookie.trim();
         if !trimmed.is_empty()

@@ -5,9 +5,11 @@ import {
   type AutoSwitchConfig,
   type ClaimMode,
   type LiveFreeModels,
+  type LivePlatformModels,
 } from "../lib/types";
 import { api, fmtQuotaAmount, quotaLabels } from "../lib/api";
 import { WELFARE_KIND_TEXT, WELFARE_META, FREE_MODELS, FREE_STATUS_TEXT, welfareOpenState, welfareOf } from "../lib/welfare";
+import { groupClientModelsByVendor, supportsLiveModels } from "../lib/models";
 import { officialSiteOf } from "../lib/officialSites";
 import TimeInput from "./TimeInput";
 import { agentIcon, iconNeedsPad } from "../lib/agentIcons";
@@ -66,6 +68,9 @@ interface Props {
   /** WorkBuddy 实时免费模型核对状态 */
   liveFree?: LiveFreeModels | null;
   onRefreshFree?: () => void;
+  /** 客户端实时读取的内置可用模型（只展示真实客户端模型，不含静态猜测与 BYOK） */
+  liveModels?: LivePlatformModels | null;
+  onRefreshModels?: () => void;
 }
 
 /**
@@ -159,6 +164,8 @@ export default function AgentGroupPanel({
   settings,
   liveFree,
   onRefreshFree,
+  liveModels,
+  onRefreshModels,
 }: Props) {
   const { provider, accounts, schedule } = group;
   const accent = provider.accent;
@@ -188,9 +195,16 @@ export default function AgentGroupPanel({
   const welfare = welfareOf(group);
   const meta = WELFARE_META[provider.id];
   const officialSite = officialSiteOf(provider.id) ?? provider.docsUrl;
-  const [welfareOpen, setWelfareOpen] = useState(false);
+  const liveModelList = Array.isArray(liveModels?.models) ? liveModels.models : [];
+  const hasLiveModels = supportsLiveModels(provider.id) || liveModelList.length > 0;
+  const modelVendorGroups = liveModelList.length
+    ? groupClientModelsByVendor(liveModelList)
+    : [];
+  const [drawerTab, setDrawerTab] = useState<"welfare" | "models" | null>(null);
+  const welfareOpen = drawerTab === "welfare";
+  const modelsOpen = drawerTab === "models";
   useEffect(() => {
-    setWelfareOpen(false);
+    setDrawerTab(null);
   }, [provider.id]);
   const liveFreeNames = liveFree?.models.filter((m) => m.free).map((m) => m.name) ?? [];
   const freeSummaryText = (() => {
@@ -274,10 +288,32 @@ export default function AgentGroupPanel({
                   aria-expanded={welfareOpen}
                   aria-label={welfareOpen ? `收起 ${provider.name} 福利说明` : `展开 ${provider.name} 福利说明`}
                   title={welfareSummary || welfare.title}
-                  onClick={() => setWelfareOpen((v) => !v)}
+                  onClick={() => setDrawerTab((cur) => (cur === "welfare" ? null : "welfare"))}
                 >
                   <span>福利说明</span>
                   <span aria-hidden="true">{welfareOpen ? "▴" : "▾"}</span>
+                </button>
+              )}
+              {hasLiveModels && (
+                <button
+                  type="button"
+                  className={`panel-welfare-pill panel-models-pill ${modelsOpen ? "open" : ""}`}
+                  aria-expanded={modelsOpen}
+                  aria-label={modelsOpen ? `收起 ${provider.name} 支持模型` : `展开 ${provider.name} 支持模型`}
+                  title={`查看 ${provider.name} 客户端真实内置可用模型（按供应商分组）`}
+                  onClick={() => {
+                    const opening = drawerTab !== "models";
+                    setDrawerTab(opening ? "models" : null);
+                    if (opening && !liveModels?.loading && liveModelList.length === 0) {
+                      onRefreshModels?.();
+                    }
+                  }}
+                >
+                  <span>支持模型</span>
+                  {liveModelList.length > 0 && (
+                    <span className="panel-models-count">{liveModelList.length}</span>
+                  )}
+                  <span aria-hidden="true">{modelsOpen ? "▴" : "▾"}</span>
                 </button>
               )}
             </div>
@@ -470,6 +506,102 @@ export default function AgentGroupPanel({
         </div>
       )}
 
+      {/* 支持模型：紧随「福利说明」胶囊，只展示从客户端真实接口/配置读出的内置模型 */}
+      {hasLiveModels && modelsOpen && (
+        <div
+          className="models-brief"
+          role="region"
+          aria-label={`${provider.name} 支持模型`}
+        >
+          <div className="models-brief-head">
+            <div className="models-brief-title">
+              <span className="models-brief-badge">客户端内置模型</span>
+              {liveModelList.length > 0 && (
+                <span className="models-brief-stat">
+                  {modelVendorGroups.length} 家供应商 · {liveModelList.length} 个模型
+                </span>
+              )}
+              {liveModels?.source && (
+                <span className="models-source-pill">{liveModels.source}</span>
+              )}
+            </div>
+            <div className="models-brief-meta">
+              {liveModels?.loading ? (
+                <span className="wb-asof">读取中…</span>
+              ) : liveModels?.fetchedAt ? (
+                <span className="wb-live">
+                  实时{" "}
+                  {new Date(liveModels.fetchedAt).toLocaleTimeString("zh-CN", {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
+                </span>
+              ) : null}
+              {onRefreshModels && (
+                <button
+                  type="button"
+                  className={`wb-refresh ${liveModels?.loading ? "is-loading" : ""}`}
+                  onClick={onRefreshModels}
+                  disabled={liveModels?.loading}
+                  aria-label="刷新实时模型列表"
+                  title="重新从客户端接口或本机同步配置读取最新内置模型"
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
+                    <path d="M21 3v5h-5" />
+                  </svg>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {liveModels?.loading && modelVendorGroups.length === 0 ? (
+            <p className="models-brief-note">正在读取客户端内置模型列表…</p>
+          ) : liveModels?.error && modelVendorGroups.length === 0 ? (
+            <p className="models-brief-note">暂未读取到客户端内置模型：{liveModels.error}</p>
+          ) : modelVendorGroups.length === 0 ? (
+            <p className="models-brief-note">暂未读取到内置模型，请先打开对应客户端登录一次后点击右侧刷新。</p>
+          ) : (
+            <div
+              className={`model-vendor-grid ${modelVendorGroups.length === 1 ? "is-single" : ""}`}
+            >
+              {modelVendorGroups.map((vg) => (
+                <div className="model-vendor-group" key={vg.vendor}>
+                  <div className="model-vendor-head">
+                    <span
+                      className="model-vendor-dot"
+                      style={{ background: vg.color }}
+                      aria-hidden="true"
+                    />
+                    <strong className="model-vendor-name">{vg.vendor}</strong>
+                    <span className="model-vendor-count">{vg.models.length}</span>
+                  </div>
+                  <div className="model-chip-list">
+                    {vg.models.map((m) => (
+                      <span
+                        key={m.id}
+                        className={`model-chip ${m.free ? "is-free" : ""}`}
+                        title={m.context ? `${m.name} · 上下文 ${m.context}` : m.name}
+                      >
+                        <span>{m.name}</span>
+                        {m.tag && (
+                          <span className={`model-chip-tag ${m.free ? "is-free" : ""}`}>
+                            {m.tag}
+                          </span>
+                        )}
+                        {m.context && (
+                          <span className="model-chip-ctx">{m.context}</span>
+                        )}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* 快捷自动化单行栏：WorkBuddy 合并展示「派猫 + 自动切号」，其他支持平台展示单行「自动切号」 */}
       {(hasTravel || hasAutoSwitch) && (
         <div className={`agent-quickbar ${hasTravel && hasAutoSwitch ? "is-split" : ""}`}>
@@ -536,7 +668,10 @@ export default function AgentGroupPanel({
           onContinue={settings.onContinue}
         >
           <section className="agent-settings-section">
-            <h3>自动化</h3>
+            <div className="agent-settings-section-head">
+              <h3>自动化</h3>
+              <span className="agent-settings-sub">签到分区与调度时间窗</span>
+            </div>
             <div className="claim-mode-picker" role="radiogroup" aria-label={`${provider.name} 分区`}>
               {CLAIM_MODE_OPTIONS.map((opt) => (
                 <button
@@ -554,32 +689,38 @@ export default function AgentGroupPanel({
               ))}
             </div>
             {claimMode === "auto" ? (
-              <div className="sched">
-                <label className="switch">
-                  <input
-                    type="checkbox"
-                    checked={schedule.enabled}
-                    onChange={(e) => onScheduleChange(provider.id, { enabled: e.target.checked })}
-                  />
-                  <span>自动签到</span>
-                </label>
+              <div className="agent-setting-list">
+                <div className="agent-setting-row">
+                  <label className="switch">
+                    <input
+                      type="checkbox"
+                      checked={schedule.enabled}
+                      onChange={(e) => onScheduleChange(provider.id, { enabled: e.target.checked })}
+                    />
+                    <span>自动签到</span>
+                  </label>
+                  <span className="agent-setting-hint">窗内每账号随机错峰执行</span>
+                </div>
 
-                <span className="sched-label">时间窗</span>
-                <span className="sched-win">
-                  <TimeInput
-                    value={schedule.startMinute}
-                    onCommit={(m) => onScheduleChange(provider.id, { startMinute: m })}
-                    ariaLabel={`${provider.name} 时间窗起`}
-                  />
-                  <span className="sched-dash">→</span>
-                  <TimeInput
-                    value={schedule.endMinute}
-                    onCommit={(m) => onScheduleChange(provider.id, { endMinute: m })}
-                    ariaLabel={`${provider.name} 时间窗止`}
-                  />
-                </span>
-                <span className="sched-hint">窗内每账号随机错峰执行</span>
-                {RESET_HINT[provider.id] && <span className="sched-hint warn">{RESET_HINT[provider.id]}</span>}
+                <div className={`agent-setting-row ${schedule.enabled ? "" : "is-dim"}`}>
+                  <span className="agent-setting-label">时间窗</span>
+                  <span className="sched-win">
+                    <TimeInput
+                      value={schedule.startMinute}
+                      onCommit={(m) => onScheduleChange(provider.id, { startMinute: m })}
+                      ariaLabel={`${provider.name} 时间窗起`}
+                    />
+                    <span className="sched-dash">→</span>
+                    <TimeInput
+                      value={schedule.endMinute}
+                      onCommit={(m) => onScheduleChange(provider.id, { endMinute: m })}
+                      ariaLabel={`${provider.name} 时间窗止`}
+                    />
+                  </span>
+                </div>
+                {RESET_HINT[provider.id] && (
+                  <p className="agent-setting-warn">{RESET_HINT[provider.id]}</p>
+                )}
               </div>
             ) : (
               <p className="agent-settings-note">
@@ -596,49 +737,54 @@ export default function AgentGroupPanel({
           </section>
           {(schedule.switchable || schedule.chatSyncSupported) && (
             <section className="agent-settings-section">
-              <h3>换号</h3>
-              {schedule.chatSyncSupported ? (
-                <div className="chat-sync">
-                  <label className="switch">
-                    <input
-                      type="checkbox"
-                      checked={schedule.chatSyncEnabled}
-                      onChange={(e) => onChatSyncChange(provider.id, e.target.checked)}
-                    />
-                    <span>换号同步聊天记录</span>
-                  </label>
-                  <span className="chat-sync-hint" title={CHAT_SYNC_MINIMAX_NOTE}>
-                    {CHAT_SYNC_HINT[provider.id] ?? "切换客户端账号时保留各账号的本地会话"}
-                    <em className="chat-sync-note"> · {CHAT_SYNC_MINIMAX_NOTE}</em>
-                  </span>
-                </div>
-              ) : (
-                <div className="chat-sync">
-                  <span className="chat-sync-hint">
-                    {schedule.chatSyncNote ??
-                      CHAT_SYNC_NOT_NEEDED[provider.id] ??
-                      "换号只切登录态，不动聊天数据：本平台的会话不按账号隔离，不需要迁移"}
-                  </span>
-                </div>
-              )}
-              {schedule.cliSyncSupported && CLI_SYNC_META[provider.id] && (
-                <div className="chat-sync">
-                  <label className="switch">
-                    <input
-                      type="checkbox"
-                      checked={schedule.cliSyncEnabled ?? false}
-                      onChange={(e) => onCliSyncChange(provider.id, e.target.checked)}
-                    />
-                    <span>{CLI_SYNC_META[provider.id].label}</span>
-                  </label>
-                  <span className="chat-sync-hint">{CLI_SYNC_META[provider.id].hint}</span>
-                </div>
-              )}
-              {!schedule.autoSwitchSupported && schedule.autoSwitchNote && (
-                <div className="chat-sync">
-                  <span className="chat-sync-hint">{schedule.autoSwitchNote}</span>
-                </div>
-              )}
+              <div className="agent-settings-section-head">
+                <h3>换号</h3>
+                <span className="agent-settings-sub">会话与 CLI 联动</span>
+              </div>
+              <div className="agent-setting-list">
+                {schedule.chatSyncSupported ? (
+                  <div className="agent-setting-item">
+                    <label className="switch">
+                      <input
+                        type="checkbox"
+                        checked={schedule.chatSyncEnabled}
+                        onChange={(e) => onChatSyncChange(provider.id, e.target.checked)}
+                      />
+                      <span>换号同步聊天记录</span>
+                    </label>
+                    <p className="agent-setting-desc" title={CHAT_SYNC_MINIMAX_NOTE}>
+                      {CHAT_SYNC_HINT[provider.id] ?? "切换客户端账号时保留各账号的本地会话"}
+                      <span className="agent-setting-desc-sub">（{CHAT_SYNC_MINIMAX_NOTE}）</span>
+                    </p>
+                  </div>
+                ) : (
+                  <div className="agent-setting-item">
+                    <p className="agent-setting-desc">
+                      {schedule.chatSyncNote ??
+                        CHAT_SYNC_NOT_NEEDED[provider.id] ??
+                        "换号只切登录态，不动聊天数据：本平台的会话不按账号隔离，不需要迁移"}
+                    </p>
+                  </div>
+                )}
+                {schedule.cliSyncSupported && CLI_SYNC_META[provider.id] && (
+                  <div className="agent-setting-item">
+                    <label className="switch">
+                      <input
+                        type="checkbox"
+                        checked={schedule.cliSyncEnabled ?? false}
+                        onChange={(e) => onCliSyncChange(provider.id, e.target.checked)}
+                      />
+                      <span>{CLI_SYNC_META[provider.id].label}</span>
+                    </label>
+                    <p className="agent-setting-desc">{CLI_SYNC_META[provider.id].hint}</p>
+                  </div>
+                )}
+                {!schedule.autoSwitchSupported && schedule.autoSwitchNote && (
+                  <div className="agent-setting-item">
+                    <p className="agent-setting-desc">{schedule.autoSwitchNote}</p>
+                  </div>
+                )}
+              </div>
             </section>
           )}
         </AgentSettingsDialog>

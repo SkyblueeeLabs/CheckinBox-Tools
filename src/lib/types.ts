@@ -528,6 +528,31 @@ export interface LiveFreeModels {
   error: string | null;
 }
 
+/** 某平台客户端真实内置可用模型 */
+export interface ClientModel {
+  id: string;
+  name: string;
+  /** 可选徽标（如 "免费" / "限时免费" / "x0.15" / "x2.0"） */
+  tag?: string;
+  free: boolean;
+  /** 可选上下文窗口简写（如 "1M" / "512K"） */
+  context?: string;
+}
+
+export interface PlatformModelsResult {
+  providerId: string;
+  source: string;
+  models: ClientModel[];
+}
+
+export interface LivePlatformModels {
+  source: string;
+  models: ClientModel[];
+  fetchedAt: number;
+  loading: boolean;
+  error: string | null;
+}
+
 /** 更新源：自动（国内镜像优先、GitHub 兜底）/ 仅国内镜像 / 仅 GitHub */
 export type UpdateSource = "auto" | "gitee" | "github";
 

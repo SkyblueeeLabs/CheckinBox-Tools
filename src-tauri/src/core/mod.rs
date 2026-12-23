@@ -15,6 +15,7 @@ pub mod config;
 pub mod dpapi;
 pub mod launcher;
 pub mod logging;
+pub mod models;
 pub mod os_crypt;
 pub mod paths;
 pub mod platform;
