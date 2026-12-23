@@ -189,4 +189,29 @@ describe("LaunchScreen（赛博鸡蛋孵化舱）", () => {
     fireEvent.keyDown(window, { key: "Escape" });
     expect(onBack).toHaveBeenCalledTimes(2);
   });
+
+  it("13 个平台按双排紧凑蛋托（7 + 6）排布，不拆成 3 排挤压上下文字", () => {
+    const providers = Array.from({ length: 13 }, (_, i) => ({
+      id: `p${i + 1}`,
+      name: `平台 ${i + 1}`,
+      accent: "#0a84ff",
+      docsUrl: "",
+      supportsDiscovery: true,
+      supportsOAuth: false,
+      configured: true,
+      hasClient: true,
+      supportsClaim: true,
+    }));
+    const many: Overview = {
+      ...ov([]),
+      providers,
+      accounts: providers.map((pr) => acct(pr.id, `${pr.id}-a1`, "claimable")),
+    };
+    render(<LaunchScreen overview={many} loadError={null} busy={false} {...props()} />);
+    const trays = [...document.querySelectorAll(".egg-tray")];
+    expect(trays).toHaveLength(2);
+    expect(trays[0].querySelectorAll(".egg-pod")).toHaveLength(7);
+    expect(trays[1].querySelectorAll(".egg-pod")).toHaveLength(6);
+    expect(document.querySelector(".launch-inner")).toHaveClass("is-compact");
+  });
 });

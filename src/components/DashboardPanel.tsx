@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { accountDisplayName, accountPrimaryName, agentVisibilityOf, type AgentGroup, type AgentVisibility, type Overview } from "../lib/types";
 import { checkinProgress, claimModeOf, groupCheckinStats } from "../lib/groups";
 import { fmtCompact, fmtPoints, fmtQuotaAmount, quotaUnit } from "../lib/api";
@@ -28,7 +28,29 @@ interface Props {
  * 下面是每个 agent 一张卡：官方图标、积分、账号数、今日签到状态，
  * 点击卡片跳到该平台的详情面板。
  */
+const EXPIRING_COLLAPSED_KEY = "checkinbox.dash.expiringCollapsed";
+
+function readExpiringCollapsed(): boolean {
+  try {
+    return window.localStorage.getItem(EXPIRING_COLLAPSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 export default function DashboardPanel({ overview, groups, onOpenAgent, announcement, visibility, onOpenWebsite }: Props) {
+  const [expiringCollapsed, setExpiringCollapsed] = useState<boolean>(readExpiringCollapsed);
+  const toggleExpiringCollapsed = () => {
+    setExpiringCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(EXPIRING_COLLAPSED_KEY, next ? "1" : "0");
+      } catch {
+        // 忽略受限环境下的存储异常
+      }
+      return next;
+    });
+  };
   // 全局指标保持全量口径（与顶栏「今日已签 N/M」一致）；
   // 首页隐藏只影响下面的到期列表和 agent 卡片，不改汇总数字。
   const homeVisible = (id: string) => agentVisibilityOf(visibility, id).home;
@@ -211,52 +233,77 @@ export default function DashboardPanel({ overview, groups, onOpenAgent, announce
         </div>
       </div>
 
-      {/* ---------- 即将到期（按紧迫度排序） ---------- */}
+      {/* ---------- 即将到期（按紧迫度排序，可收起并记住状态） ---------- */}
       {expiring.length > 0 && (
-        <div className="dash-expiring">
-          <div className="dash-expiring-head">
-            <h3>{EXPIRY_WINDOW_DAYS} 天内到期</h3>
-            <span>
-              {expiring.length} 个账号 · {fmtCompact(totalExpiring)} {expiringUnitText}
-            </span>
-          </div>
-          <div className="dash-expiring-list">
-            {expiring.map(({ view, credits }) => {
-              const icon = agentIcon(view.account.provider);
-              return (
-                <button
-                  key={`${view.account.provider}:${view.account.id}`}
-                  className="dash-expiring-row"
-                  style={{ ["--agent-accent" as string]: view.accent }}
-                  onClick={() => onOpenAgent(view.account.provider)}
-                  title={`${fmtQuotaAmount(credits.remaining, view.account.provider)} ${quotaUnit(view.account.provider)}将在 ${credits.daysLeft} 天内到期，点击去处理`}
+        <div className={`dash-expiring ${expiringCollapsed ? "is-collapsed" : ""}`}>
+          <button
+            type="button"
+            className="dash-expiring-head"
+            aria-expanded={!expiringCollapsed}
+            onClick={toggleExpiringCollapsed}
+            title={expiringCollapsed ? "展开即将到期列表" : "收起即将到期列表"}
+          >
+            <span className="dash-expiring-title">{EXPIRY_WINDOW_DAYS} 天内到期</span>
+            <span className="dash-expiring-meta">
+              <span>
+                {expiring.length} 个账号 · {fmtCompact(totalExpiring)} {expiringUnitText}
+              </span>
+              <span className="dash-expiring-toggle">
+                <span>{expiringCollapsed ? "展开" : "收起"}</span>
+                <svg
+                  className="dash-expiring-caret"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
                 >
-                  <span className="side-mark">
-                    {icon ? (
-                      <img
-                        src={icon}
-                        alt=""
-                        className={`mark-img ${iconNeedsPad(view.account.provider) ? "pad" : ""}`}
-                        draggable={false}
-                      />
-                    ) : (
-                      accountPrimaryName(view.account.label, view.remark).slice(0, 1)
-                    )}
-                  </span>
-                  <span className="dash-expiring-name">
-                    <strong>{accountDisplayName(view.account.label, view.remark)}</strong>
-                    <span>{view.providerName}</span>
-                  </span>
-                  <span className="dash-expiring-pts">
-                    <b className="num">{fmtQuotaAmount(credits.remaining, view.account.provider)}</b>
-                    <span className={credits.daysLeft <= 3 ? "urgent" : undefined}>
-                      {credits.daysLeft} 天
+                  <path d="M4 6l4 4 4-4" />
+                </svg>
+              </span>
+            </span>
+          </button>
+          {!expiringCollapsed && (
+            <div className="dash-expiring-list">
+              {expiring.map(({ view, credits }) => {
+                const icon = agentIcon(view.account.provider);
+                return (
+                  <button
+                    key={`${view.account.provider}:${view.account.id}`}
+                    className="dash-expiring-row"
+                    style={{ ["--agent-accent" as string]: view.accent }}
+                    onClick={() => onOpenAgent(view.account.provider)}
+                    title={`${fmtQuotaAmount(credits.remaining, view.account.provider)} ${quotaUnit(view.account.provider)}将在 ${credits.daysLeft} 天内到期，点击去处理`}
+                  >
+                    <span className="side-mark">
+                      {icon ? (
+                        <img
+                          src={icon}
+                          alt=""
+                          className={`mark-img ${iconNeedsPad(view.account.provider) ? "pad" : ""}`}
+                          draggable={false}
+                        />
+                      ) : (
+                        accountPrimaryName(view.account.label, view.remark).slice(0, 1)
+                      )}
                     </span>
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+                    <span className="dash-expiring-name">
+                      <strong>{accountDisplayName(view.account.label, view.remark)}</strong>
+                      <span>{view.providerName}</span>
+                    </span>
+                    <span className="dash-expiring-pts">
+                      <b className="num">{fmtQuotaAmount(credits.remaining, view.account.provider)}</b>
+                      <span className={credits.daysLeft <= 3 ? "urgent" : undefined}>
+                        {credits.daysLeft} 天
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 

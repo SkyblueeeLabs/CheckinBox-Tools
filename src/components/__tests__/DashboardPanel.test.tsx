@@ -1,5 +1,5 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import DashboardPanel from "../DashboardPanel";
 import { buildGroups } from "../../lib/groups";
 import { api } from "../../lib/api";
@@ -67,8 +67,12 @@ const overview: Overview = {
 };
 
 describe("DashboardPanel（7 天内到期）", () => {
-  it("按紧迫度展示到期账号", () => {
-    render(
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  it("按紧迫度展示到期账号，支持点击头部收起/展开并记住状态", () => {
+    const { unmount } = render(
       <DashboardPanel
         overview={overview}
         groups={buildGroups(overview)}
@@ -77,11 +81,37 @@ describe("DashboardPanel（7 天内到期）", () => {
       />
     );
 
-    expect(screen.getByText("7 天内到期")).toBeInTheDocument();
+    const toggle = screen.getByRole("button", { name: /7 天内到期/ });
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
     const rows = [...document.querySelectorAll(".dash-expiring-row")];
     expect(rows).toHaveLength(2);
     expect(rows[0].textContent).toContain("先到期");
     expect(rows[1].textContent).toContain("晚到期");
+
+    // 点击收起：列表隐藏，仍保留汇总与展开提示
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(document.querySelectorAll(".dash-expiring-row")).toHaveLength(0);
+    expect(toggle.textContent).toContain("展开");
+
+    // 重新挂载仍保持收起状态
+    unmount();
+    render(
+      <DashboardPanel
+        overview={overview}
+        groups={buildGroups(overview)}
+        visibility={{}}
+        onOpenAgent={vi.fn()}
+      />
+    );
+    const toggleAgain = screen.getByRole("button", { name: /7 天内到期/ });
+    expect(toggleAgain).toHaveAttribute("aria-expanded", "false");
+    expect(document.querySelectorAll(".dash-expiring-row")).toHaveLength(0);
+
+    // 再次点击恢复展开
+    fireEvent.click(toggleAgain);
+    expect(toggleAgain).toHaveAttribute("aria-expanded", "true");
+    expect(document.querySelectorAll(".dash-expiring-row")).toHaveLength(2);
   });
 
   it("首页按三区分组，且默认展示所有平台（含仅查看额度）", () => {

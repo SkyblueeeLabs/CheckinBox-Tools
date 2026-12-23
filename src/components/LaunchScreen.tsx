@@ -432,12 +432,13 @@ export default function LaunchScreen({
               ? `一枚都没领，${claimableTotal} 枚蛋在等你下手。`
               : `还有 ${claimableTotal} 枚蛋没领，已入袋 ${claimedCount} 枚。`;
 
-  // 每排最多 6 枚蛋；超过 6 枚自动拆成双排紧凑蛋托（零叠压遮挡）
+  // 1–6 枚单排常规蛋托；7–16 枚自动均衡拆成双排紧凑蛋托（如 13 枚 = 7 + 6），
+  // 避免 13 枚被拆成 3 排把启动页上下文字挤压出视口；17 枚及以上按每排最多 8 枚分行。
   const trayRows = useMemo(() => {
     if (loading) return [];
     const n = visibleGroups.length;
     if (n === 0) return [];
-    const rowCount = Math.ceil(n / 6);
+    const rowCount = n <= 6 ? 1 : Math.ceil(n / 8);
     const perRow = Math.ceil(n / rowCount);
     const out: AgentGroup[][] = [];
     for (let r = 0; r < rowCount; r++) {
@@ -447,6 +448,15 @@ export default function LaunchScreen({
   }, [loading, visibleGroups]);
 
   const isCompact = trayRows.length > 1;
+  const rowOffsets = useMemo(() => {
+    const offsets: number[] = [];
+    let acc = 0;
+    for (const row of trayRows) {
+      offsets.push(acc);
+      acc += row.length;
+    }
+    return offsets;
+  }, [trayRows]);
 
   return (
     <div className="launch" ref={launchRef}>
@@ -527,7 +537,7 @@ export default function LaunchScreen({
         </defs>
       </svg>
 
-      <div className="launch-inner">
+      <div className={`launch-inner ${isCompact ? "is-compact" : ""}`}>
         <header className="launch-head">
           <p className="launch-eyebrow">
             <i aria-hidden="true" />
@@ -629,7 +639,7 @@ export default function LaunchScreen({
                       className={`egg-pod egg-slot is-${state} ${isHatching ? "is-hatching phase-charge" : ""} ${isCracking ? "phase-crack" : ""}`}
                       style={{
                         ["--egg-accent" as string]: group.provider.accent,
-                        ["--i" as string]: rIdx * 6 + j,
+                        ["--i" as string]: (rowOffsets[rIdx] ?? 0) + j,
                       }}
                     >
                       <div
