@@ -13,6 +13,7 @@ export const OFFICIAL_SITES: Record<string, string> = {
   zcode: "https://zcode.z.ai/",
   miaoshou: "https://catpaw.meituan.com",
   loomy: "https://loomy.xunfei.cn/",
+  lingxi: "https://lingxi.wps.cn/",
 };
 
 export function officialSiteOf(providerId: string): string | undefined {

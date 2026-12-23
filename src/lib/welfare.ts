@@ -133,6 +133,16 @@ export const WELFARE_META: Record<string, WelfareMeta> = {
       url: "https://loomy.xunfei.cn/docs/user-guide/credits",
     },
   },
+  lingxi: {
+    unit: "智点",
+    dailyMode: "auto",
+    dailyAmount: 100,
+    extraNote: "7 天连续签到：前 6 天每日 100 智点，第 7 天 200 智点；支持本机只读导入（不修改 WPS 主程序目录）与内置登录窗多账号，暂不做客户端切号",
+    docs: {
+      label: "官方帮助文档",
+      url: "https://lingxi.wps.cn/official/docs",
+    },
+  },
 };
 
 /** 条目类型的固定文案（面板标签 / 首页不重复出现） */
@@ -186,6 +196,11 @@ export const FREE_MODELS: Record<string, FreeModelInfo> = {
   loomy: {
     status: "current",
     note: "默认星火 X2.6 等限时免费模型 · 以客户端目录为准",
+    asOf: "2026-12-22",
+  },
+  lingxi: {
+    status: "current",
+    note: "日常对话免费不限次 · 专家模式消耗智点",
     asOf: "2026-12-22",
   },
 };

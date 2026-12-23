@@ -84,6 +84,7 @@ pub fn credential_has_token(cred: &Value) -> bool {
         "jwt",
         "sessionid",
         "session",
+        "wps_sid",
         "access_key",
     ]
     .iter()
@@ -256,6 +257,12 @@ fn export_credential(provider: &str, cred: &Value) -> (Value, bool, bool, Option
             true,
             false,
             Some("讯飞 Loomy 凭据换机可用性未实测".to_string()),
+        ),
+        "lingxi" => (
+            Value::Object(pick(&["wps_sid", "kso_sid", "uid", "cookie", "nickname"])),
+            true,
+            false,
+            Some("WPS 灵犀凭据换机可用性未实测".to_string()),
         ),
         "trae" => (
             // 设备绑定：只导身份，不导 token / 设备密钥

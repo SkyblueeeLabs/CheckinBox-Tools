@@ -44,6 +44,7 @@ pub struct AppState {
     pub trae: Arc<crate::providers::trae::TraeProvider>,
     pub doubao: Arc<crate::providers::doubao::DoubaoProvider>,
     pub codearts: Arc<crate::providers::codearts::CodeartsProvider>,
+    pub lingxi: Arc<crate::providers::lingxi::LingxiProvider>,
 }
 
 /// 账号池的全局句柄。providers 层的 401 抢救路径要读写池子，又不能反向依赖
@@ -58,6 +59,7 @@ impl AppState {
         let trae = Arc::new(crate::providers::trae::TraeProvider::new());
         let doubao = Arc::new(crate::providers::doubao::DoubaoProvider::new());
         let codearts = Arc::new(crate::providers::codearts::CodeartsProvider::new());
+        let lingxi = Arc::new(crate::providers::lingxi::LingxiProvider::new());
         let list: Vec<Arc<dyn Provider>> = vec![
             workbuddy.clone(),
             minimax.clone(),
@@ -68,6 +70,7 @@ impl AppState {
             Arc::new(crate::providers::zcode::ZcodeProvider::new()),
             codearts.clone(),
             Arc::new(crate::providers::loomy::LoomyProvider::new()),
+            lingxi.clone(),
         ];
         let (mut store, store_warning) = match AccountStore::load() {
             Ok(store) => (store, None),
@@ -101,6 +104,7 @@ impl AppState {
             trae,
             doubao,
             codearts,
+            lingxi,
         }
     }
 
@@ -733,10 +737,11 @@ pub async fn overview(state: State<'_, AppState>) -> Result<Overview, String> { 
                         | "doubao"
                         | "codearts"
                         | "loomy"
+                        | "lingxi"
                 ),
                 supports_oauth: matches!(
                     p.id(),
-                    "qoder" | "minimax" | "workbuddy" | "trae" | "doubao" | "codearts"
+                    "qoder" | "minimax" | "workbuddy" | "trae" | "doubao" | "codearts" | "lingxi"
                 ),
                 oauth_ready: true,
                 configured: !store.list_of(p.id()).is_empty(),
@@ -1386,6 +1391,45 @@ pub async fn begin_device_auth(
                 }),
             }
         }
+        "lingxi" => {
+            let session_id = uuid::Uuid::new_v4().to_string();
+            let short = &session_id[..8];
+            let win_label = format!("lingxi-login-{short}");
+            let profile_dir =
+                std::env::temp_dir().join(format!("checkinbox-lingxi-login-{short}"));
+            let url = tauri::Url::parse(crate::providers::lingxi::LOGIN_WINDOW_URL)
+                .map_err(|e| format!("无效的 WPS 灵犀登录地址：{e}"))?;
+            let builder = tauri::WebviewWindowBuilder::new(
+                &app,
+                &win_label,
+                tauri::WebviewUrl::External(url),
+            )
+            .title("登录 WPS 灵犀账号 — CheckinBox")
+            .inner_size(980.0, 720.0)
+            .center();
+            #[cfg(windows)]
+            let builder = {
+                let _ = std::fs::create_dir_all(&profile_dir);
+                builder.data_directory(profile_dir.clone())
+            };
+            builder
+                .build()
+                .map_err(|e| format!("打开 WPS 灵犀内置登录窗口失败：{e}"))?;
+            AuthSession {
+                id: session_id,
+                provider: provider_id.clone(),
+                auth_url: String::new(),
+                verifier: String::new(),
+                nonce: win_label.clone(),
+                machine_id: String::new(),
+                created_at: now,
+                extra: serde_json::json!({
+                    "login_window": win_label,
+                    "profile_dir": profile_dir.to_string_lossy().to_string(),
+                    "expires_in": 600,
+                }),
+            }
+        }
         other => return Err(format!("{other} 不支持浏览器授权导入")),
     };
     let challenge = AuthChallenge {
@@ -1482,6 +1526,46 @@ pub async fn poll_device_auth(
                 Ok(None)
             } else {
                 match state.doubao.verify_cookies(&pairs).await {
+                    Ok(verified) => {
+                        let _ = window.close();
+                        if let Some(dir) = session.extra["profile_dir"].as_str().map(PathBuf::from) {
+                            tauri::async_runtime::spawn(async move {
+                                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                                let _ = std::fs::remove_dir_all(&dir);
+                            });
+                        }
+                        Ok(Some(verified))
+                    }
+                    Err(_) => Ok(None),
+                }
+            }
+        }
+        "lingxi" => {
+            let win_label = session.extra["login_window"]
+                .as_str()
+                .unwrap_or(&session.nonce);
+            let Some(window) = app.get_webview_window(win_label) else {
+                let mut sessions = state.auth_sessions.lock().unwrap();
+                sessions.remove(&session_id);
+                save_pending_auth(&sessions);
+                return Err("WPS 灵犀登录窗口已关闭，如需添加账号请重新点击「添加账号」".into());
+            };
+            let url = tauri::Url::parse(crate::providers::lingxi::LOGIN_WINDOW_URL)
+                .map_err(|e| e.to_string())?;
+            let cookies = window
+                .cookies_for_url(url)
+                .map_err(|e| format!("读取 WPS 灵犀登录态失败：{e}"))?;
+            let pairs: Vec<(String, String)> = cookies
+                .into_iter()
+                .map(|c| (c.name().to_string(), c.value().to_string()))
+                .collect();
+            let has_sid = pairs
+                .iter()
+                .any(|(k, v)| k == "wps_sid" && !v.trim().is_empty());
+            if !has_sid {
+                Ok(None)
+            } else {
+                match state.lingxi.verify_cookies(&pairs).await {
                     Ok(verified) => {
                         let _ = window.close();
                         if let Some(dir) = session.extra["profile_dir"].as_str().map(PathBuf::from) {
@@ -2714,6 +2798,7 @@ fn transfer_provider_name(id: &str) -> String {
         "doubao" => "豆包",
         "miaoshou" => "妙手",
         "loomy" => "讯飞 Loomy",
+        "lingxi" => "WPS 灵犀",
         other => other,
     }
     .to_string()

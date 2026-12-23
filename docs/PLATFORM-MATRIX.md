@@ -47,6 +47,7 @@
 | Trae CN → Trae CLI 登录态同步 | ✅ 0.225.0 实测直写 `auth.json` 可用（含完整 Shell/MCP 与设备密钥刷新） | ✅ 0.225.0 已实测（2026-12-22 开启同步 + 来回切号，`auth.json` 跟随更新且 `traecli login status` 正常） | 直写 `~/.trae/cli/auth.json`（常规 `trae_personal_browser` + `cloud_ide_jwt` + ECDSA P-256 `personal_device`，不走 `--from-app`，避免 Windows 强制 `deny_read` 沙箱闪退及禁用 Shell/MCP）；若此前用过 `--from-app` 会自动把 `traecli.toml` 的 `cli_auth_credentials_store` 切回 `"file"` 并清理 `app-credential-sources.json` 与旧影子目录 |
 | 豆包 | ✅ 导入/状态/自动签到（Win 本地观察中） | ✅ 导入/状态额度/关开客户端已实测；自动签到未在 mac 实测 | userData 两端布局不同：Windows `%LOCALAPPDATA%\Doubao\User Data`，macOS 直接是 `~/Library/Application Support/Doubao`（无 `User Data` 层）；mac 应用包名是 `Doubao.app`（不是「豆包.app」），launcher 的 app_name 已对齐。自动签到依赖本机 Edge / Chrome / Chromium（已写 mac 应用路径探测）；未安装时返回失败提示并回退手动确认 |
 | 讯飞 Loomy | ✅ 2.0.2 导入/状态/余额/first-login 已实测（2026-12-23） | ❓ 代码就绪，待装客户端实测 | `auto` 档，暂不做切号与会话同步；支持 v2 加密 `Cache/official-models/session.enc`（走 `os_crypt`，读取 `Cache/auth/profile.json` 昵称/脱敏手机，macOS 钥匙串映射 `Loomy Safe Storage`）与旧版 v1 `auth-session.json`（含 Windows `C:\Users\Public\Loomy\<sha256前12位>\userData`），接入每日赠送积分刷新与常驻/每日分桶余额 |
+| WPS 灵犀 | ✅ 导入/状态/自动签到/智点明细已实测（2026-12-23） | ❓ 代码就绪，待装客户端/登录实测 | `auto` 档，不做切号（不碰 WPS 主程序目录）；支持只读 `WPS 灵犀/Partitions/lingxi-*/Network/Cookies` 与 `Network/Cookies`（明文及 `os_crypt` 加密 Cookie，兼容 Chromium 130 域哈希前缀；Windows 运行中独占锁库时提示退出灵犀或改用内置登录窗）及内置登录窗授权，接入 7 天签到表（100~200 智点/日）与逐笔智点到期明细 |
 
 ## 已知问题（跨平台共性，与 mac 无关）
 

@@ -6,6 +6,7 @@ import zcode from "../assets/agents/zcode.png";
 import trae from "../assets/agents/trae.png";
 import doubao from "../assets/agents/doubao.png";
 import codearts from "../assets/agents/codearts.png";
+import lingxi from "../assets/agents/lingxi.png";
 import loomy from "../assets/agents/loomy.png";
 
 /**
@@ -29,6 +30,7 @@ export const AGENT_ICONS: Record<string, string> = {
   trae,
   doubao,
   codearts,
+  lingxi,
   loomy,
 };
 
