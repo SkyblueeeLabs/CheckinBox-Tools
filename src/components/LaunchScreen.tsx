@@ -741,14 +741,15 @@ export default function LaunchScreen({
 
   const shellUrl = useMemo(() => getEggShellBitmap(theme), [theme]);
   const motionOk = motionPref && !prefersReducedMotionNow();
+  const loading = overview === null && !loadError;
 
-  // 入场编排只在挂载时播一次
+  // 入场编排：等数据加载完成并完整播完所有入场动效（含 3.2s 窗光与 13 枚蛋落位）后再移除 is-intro
   const [introActive, setIntroActive] = useState(true);
   useEffect(() => {
-    if (!introActive) return;
-    const t = window.setTimeout(() => setIntroActive(false), 1800);
+    if (!introActive || loading) return;
+    const t = window.setTimeout(() => setIntroActive(false), 3400);
     return () => window.clearTimeout(t);
-  }, [introActive]);
+  }, [introActive, loading]);
 
   // 纯视觉「再敲一遍」轮次（0 = 今日真实敲蛋状态；> 0 = 本轮视觉重敲，不触发任何后端请求）
   const [replayRound, setReplayRound] = useState(0);
@@ -820,7 +821,6 @@ export default function LaunchScreen({
   const hiddenByUser = allGroups.length > 0 && groups.length === 0;
   const rows = useMemo(() => splitTrayRows(groups), [groups]);
   const isCompact = rows.length > 1;
-  const loading = overview === null && !loadError;
 
   // 每个平台的展示状态与盲盒品质（金蛋 / 银蛋 / 铜蛋）
   const eggMetaById = useMemo(() => {
