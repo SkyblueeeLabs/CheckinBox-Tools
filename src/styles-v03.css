@@ -1122,60 +1122,44 @@ body {
   color: var(--blue);
 }
 
-/* 平台快捷自动化单行控制栏（WorkBuddy 合并派猫 + 自动切号，其他支持平台展示自动切号） */
+/* 平台快捷自动化单行控制栏（WorkBuddy 并排独立卡片展示派猫 + 自动切号，其他支持平台展示自动切号） */
 .agent-quickbar {
   margin-top: 10px;
 }
 
 .agent-quickbar.is-split {
-  padding: 8px 14px;
-  border-radius: 12px;
-  border: 1px solid var(--line);
-  background: var(--surface);
-  box-shadow: var(--shadow-xs);
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  align-items: stretch;
+  gap: 10px;
   flex-wrap: wrap;
 }
 
-.agent-quickbar:not(.is-split) .wb-travel-inline {
-  padding: 9px 14px;
+.wb-travel-inline {
+  padding: 8px 13px;
   border-radius: 12px;
   border: 1px solid var(--line);
   background: var(--surface);
   box-shadow: var(--shadow-xs);
-}
-
-.agent-quickbar:not(.is-split) .auto-switch-bar {
-  margin-top: 0;
-}
-
-.wb-travel-inline {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  flex: 1 1 300px;
+  flex: 1 1 320px;
   min-width: 0;
 }
 
-.agent-quickbar-divider {
-  width: 1px;
-  height: 22px;
-  background: var(--line);
-  flex: none;
+.agent-quickbar .auto-switch-bar {
+  margin-top: 0;
 }
 
 .auto-switch-bar.is-inline {
   margin-top: 0;
-  padding: 0;
-  border: none;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-  flex: 1 1 310px;
+  padding: 8px 13px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
+  flex: 1.15 1 360px;
   min-width: 0;
 }
 
@@ -2180,9 +2164,8 @@ html[data-platform="macos"] .launch-inner {
 [data-theme="dark"] .logs:not(.logs-in-drawer),
 [data-theme="dark"] .welfare-brief,
 [data-theme="dark"] .wb-travel-bar,
-[data-theme="dark"] .agent-quickbar.is-split,
-[data-theme="dark"] .agent-quickbar:not(.is-split) .wb-travel-inline,
-[data-theme="dark"] .auto-switch-bar:not(.is-inline),
+[data-theme="dark"] .wb-travel-inline,
+[data-theme="dark"] .auto-switch-bar,
 [data-theme="dark"] .auto-switch-dialog,
 [data-theme="dark"] .auto-switch-countdown,
 [data-theme="dark"] .home-announcement,

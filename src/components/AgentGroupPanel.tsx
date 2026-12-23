@@ -507,10 +507,6 @@ export default function AgentGroupPanel({
             </div>
           )}
 
-          {hasTravel && hasAutoSwitch && (
-            <span className="agent-quickbar-divider" aria-hidden="true" />
-          )}
-
           {hasAutoSwitch && schedule.autoSwitch && onAutoSwitchChange && (
             <AutoSwitchBar
               providerId={provider.id}
