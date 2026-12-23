@@ -8,6 +8,7 @@ import doubao from "../assets/agents/doubao.png";
 import codearts from "../assets/agents/codearts.png";
 import lingxi from "../assets/agents/lingxi.png";
 import loomy from "../assets/agents/loomy.png";
+import qwenwork from "../assets/agents/qwenwork.png";
 import xiaohuanxiong from "../assets/agents/xiaohuanxiong.png";
 
 /**
@@ -33,6 +34,7 @@ export const AGENT_ICONS: Record<string, string> = {
   codearts,
   lingxi,
   loomy,
+  qwenwork,
   xiaohuanxiong,
 };
 

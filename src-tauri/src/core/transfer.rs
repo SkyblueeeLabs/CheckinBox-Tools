@@ -277,6 +277,13 @@ fn export_credential(provider: &str, cred: &Value) -> (Value, bool, bool, Option
             false,
             Some("商汤小浣熊凭据换机可用性未实测".to_string()),
         ),
+        "qwenwork" => (
+            // 不导出 refresh_token，避免多机轮换导致原桌面客户端掉线
+            Value::Object(pick(&["token", "uid", "user_id", "api_origin", "expires_at_ms"])),
+            true,
+            false,
+            Some("千问办公 token 有效期约 7 天，过期后需在桌面端自动续期再重新导入".to_string()),
+        ),
         "trae" => (
             // 设备绑定：只导身份，不导 token / 设备密钥
             Value::Object(pick(&["ide_user_id", "cred_source"])),

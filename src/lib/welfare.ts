@@ -153,6 +153,17 @@ export const WELFARE_META: Record<string, WelfareMeta> = {
       url: "https://www.xiaohuanxiong.com/pricing",
     },
   },
+  qwenwork: {
+    unit: "积分",
+    signup: 300,
+    signupValidityDays: 90,
+    monthly: 100,
+    extraNote: "2026-11-01 起无每日签到：新人送 300 积分（90 天有效），每月 1 号自动发 100 积分；只读消费本机 QwenWorkCN 登录态查询余额与钱包明细，不改动客户端",
+    docs: {
+      label: "官方权益说明",
+      url: "https://help.aliyun.com/zh/qwenwork/personal-benefits",
+    },
+  },
 };
 
 /** 条目类型的固定文案（面板标签 / 首页不重复出现） */
@@ -216,6 +227,11 @@ export const FREE_MODELS: Record<string, FreeModelInfo> = {
   xiaohuanxiong: {
     status: "current",
     note: "每日 300 积分可用商汤日日新标准模型",
+    asOf: "2026-12-22",
+  },
+  qwenwork: {
+    status: "none",
+    note: "消耗月度/新人积分，无独立免费模型",
     asOf: "2026-12-22",
   },
 };

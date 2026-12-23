@@ -49,6 +49,7 @@
 | 讯飞 Loomy | ✅ 2.0.2 导入/状态/余额/first-login 已实测（2026-12-23） | ❓ 代码就绪，待装客户端实测 | `auto` 档，暂不做切号与会话同步；支持 v2 加密 `Cache/official-models/session.enc`（走 `os_crypt`，读取 `Cache/auth/profile.json` 昵称/脱敏手机，macOS 钥匙串映射 `Loomy Safe Storage`）与旧版 v1 `auth-session.json`（含 Windows `C:\Users\Public\Loomy\<sha256前12位>\userData`），接入每日赠送积分刷新与常驻/每日分桶余额 |
 | WPS 灵犀 | ✅ 导入/状态/自动签到/智点明细已实测（2026-12-23） | ❓ 代码就绪，待装客户端/登录实测 | `auto` 档，不做切号（不碰 WPS 主程序目录）；支持只读 `WPS 灵犀/Partitions/lingxi-*/Network/Cookies` 与 `Network/Cookies`（明文及 `os_crypt` 加密 Cookie，兼容 Chromium 130 域哈希前缀；Windows 运行中独占锁库时提示退出灵犀或改用内置登录窗）及内置登录窗授权，接入 7 天签到表（100~200 智点/日）与逐笔智点到期明细 |
 | 商汤小浣熊 | ✅ 导入/状态/分桶余额已实测（2026-12-23） | ❓ 代码就绪，待装客户端/登录实测 | `manual` 档（上游每日 300 积分领取强制阿里云 Captcha 2.0 人机验证，仅自动监测待领状态与 4 分桶余额，不代签）；支持本机桌面端 `~/.office-raccoon/agent/config/auth.json` 与内置登录窗导入，暂不做切号 |
+| 千问办公 | ✅ 2.8.0 导入/状态/钱包分桶额度已实测（2026-12-23） | ❓ 代码就绪，待装客户端实测 | `none` 档（仅查额度，无每日签到），不做切号也不主动轮换 `refresh_token`；只读 `QwenWorkCN/auth-v2.dat`（与 Qoder 同源的 `os_crypt`），走纯 REST 接口查个人钱包分桶（含到期时间）与团队额度（无需 WASM 签名） |
 
 ## 已知问题（跨平台共性，与 mac 无关）
 

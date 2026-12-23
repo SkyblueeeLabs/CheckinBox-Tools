@@ -11,6 +11,7 @@ pub mod loomy;
 pub mod miaoshou;
 pub mod minimax;
 pub mod qoder;
+pub mod qwenwork;
 pub mod trae;
 pub mod workbuddy;
 pub mod xiaohuanxiong;
@@ -35,6 +36,7 @@ pub fn all() -> Vec<Arc<dyn Provider>> {
         Arc::new(loomy::LoomyProvider::new()),
         Arc::new(lingxi::LingxiProvider::new()),
         Arc::new(xiaohuanxiong::XiaohuanxiongProvider::new()),
+        Arc::new(qwenwork::QwenWorkProvider::new()),
     ]
 }
 

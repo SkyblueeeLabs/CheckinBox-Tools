@@ -15,6 +15,7 @@ export const OFFICIAL_SITES: Record<string, string> = {
   loomy: "https://loomy.xunfei.cn/",
   lingxi: "https://lingxi.wps.cn/",
   xiaohuanxiong: "https://www.xiaohuanxiong.com/",
+  qwenwork: "https://qwenwork.cn/",
 };
 
 export function officialSiteOf(providerId: string): string | undefined {
