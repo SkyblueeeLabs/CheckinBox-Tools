@@ -284,6 +284,18 @@ fn export_credential(provider: &str, cred: &Value) -> (Value, bool, bool, Option
             false,
             Some("千问办公 token 有效期约 7 天，过期后需在桌面端自动续期再重新导入".to_string()),
         ),
+        "dumate" => (
+            Value::Object(pick(&[
+                "cookie",
+                "bce_account_id",
+                "device_id",
+                "dumate_version",
+                "display_name",
+            ])),
+            true,
+            false,
+            Some("百度搭子 DuMate 使用桌面端 Cookie 登录态，换机后若失效请在客户端重新登录导入".to_string()),
+        ),
         "trae" => (
             // 设备绑定：只导身份，不导 token / 设备密钥
             Value::Object(pick(&["ide_user_id", "cred_source"])),

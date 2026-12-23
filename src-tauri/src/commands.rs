@@ -82,6 +82,7 @@ impl AppState {
             lingxi.clone(),
             xiaohuanxiong.clone(),
             Arc::new(crate::providers::qwenwork::QwenWorkProvider::new()),
+            Arc::new(crate::providers::dumate::DumateProvider::new()),
         ];
         let (mut store, store_warning) = match AccountStore::load() {
             Ok(store) => (store, None),
@@ -786,6 +787,7 @@ pub async fn overview(app: AppHandle, state: State<'_, AppState>) -> Result<Over
                         | "lingxi"
                         | "xiaohuanxiong"
                         | "qwenwork"
+                        | "dumate"
                 ),
                 supports_oauth: matches!(
                     p.id(),
@@ -798,6 +800,7 @@ pub async fn overview(app: AppHandle, state: State<'_, AppState>) -> Result<Over
                         | "lingxi"
                         | "xiaohuanxiong"
                         | "qwenwork"
+                        | "dumate"
                 ),
                 oauth_ready: true,
                 configured: !store.list_of(p.id()).is_empty(),
@@ -3325,6 +3328,7 @@ fn transfer_provider_name(id: &str) -> String {
         "lingxi" => "WPS 灵犀",
         "xiaohuanxiong" => "商汤小浣熊",
         "qwenwork" => "千问办公",
+        "dumate" => "百度搭子 DuMate",
         other => other,
     }
     .to_string()

@@ -149,6 +149,16 @@ export const WELFARE_META: Record<string, WelfareMeta> = {
       url: "https://lingxi.wps.cn/official/docs",
     },
   },
+  dumate: {
+    unit: "积分",
+    dailyMode: "auto",
+    dailyNote: "按实领差值记账",
+    extraNote: "每日签到领积分（约 500 积分，30 天有效）+ 每日登录赠送（100 积分，当日有效）；余额自动过滤非 DuMate 产品（如 Comate）与未生效积分包；支持本机桌面端多账号只读导入，暂不做客户端切号。非官方接口，若触发版本闸门会自动降级为仅查额度",
+    docs: {
+      label: "百度搭子官网",
+      url: "https://www.dumate.cn/",
+    },
+  },
   xiaohuanxiong: {
     unit: "积分",
     dailyMode: "manual",
@@ -239,6 +249,11 @@ export const FREE_MODELS: Record<string, FreeModelInfo> = {
     status: "none",
     note: "消耗月度/新人积分，无独立免费模型",
     asOf: "2026-12-22",
+  },
+  dumate: {
+    status: "none",
+    note: "按轮消耗积分，具体可用模型以客户端为准",
+    asOf: "2026-12-23",
   },
 };
 

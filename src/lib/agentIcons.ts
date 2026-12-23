@@ -10,6 +10,7 @@ import lingxi from "../assets/agents/lingxi.png";
 import loomy from "../assets/agents/loomy.png";
 import qwenwork from "../assets/agents/qwenwork.png";
 import xiaohuanxiong from "../assets/agents/xiaohuanxiong.png";
+import dumate from "../assets/agents/dumate.png";
 
 /**
  * 各平台的官方图标（从本机客户端提取）：
@@ -36,6 +37,7 @@ export const AGENT_ICONS: Record<string, string> = {
   loomy,
   qwenwork,
   xiaohuanxiong,
+  dumate,
 };
 
 /** 取图标；没有的平台回退到 undefined，由调用方决定兜底显示。 */

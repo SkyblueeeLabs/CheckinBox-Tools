@@ -102,6 +102,16 @@ fn spec_of(provider: &str) -> Option<ClientSpec> {
             dir_keywords: &["codearts"],
             legacy_paths: &[r"D:\Program Files\CodeArts\CodeArts.exe"],
         }),
+        "dumate" => Some(ClientSpec {
+            // 百度搭子 DuMate 桌面端（数据目录 qianfan-desktop-app）
+            exe_names: &["DuMate.exe"],
+            app_name: "DuMate",
+            dir_keywords: &["dumate", "qianfan-desktop-app"],
+            legacy_paths: &[
+                r"D:\Program Files\DuMate\DuMate.exe",
+                r"C:\Program Files\DuMate\DuMate.exe",
+            ],
+        }),
         _ => None,
     }
 }
