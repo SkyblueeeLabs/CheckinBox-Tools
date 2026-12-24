@@ -28,7 +28,7 @@ use crate::core::os_crypt;
 use crate::core::platform::appdata;
 use crate::core::provider::{
     Account, AccountProfile, CheckinDay, CheckinStatus, ClaimMode, ClaimOutcome, ClaimState,
-    CreditGroup, CreditItem, Provider, Quota, CREDIT_KIND_BENEFIT,
+    CreditGroup, CreditItem, Provider, Quota, CREDIT_KIND_ADDON, CREDIT_KIND_BENEFIT,
 };
 
 const BASE_URL: &str = "https://lingxi.wps.cn";
@@ -778,48 +778,23 @@ fn parse_balance_quota(body: &Value, now_ms: i64) -> Quota {
         .max(0.0);
 
     let mut items = Vec::new();
-    let mut granted_sum = 0.0_f64;
-    let mut consumed_sum = 0.0_f64;
-    let mut nearest_expiry = i64::MAX;
-
-    if let Some(grants) = data["bonus_credits"].as_array() {
-        for g in grants {
-            let remaining = g["balance"].as_f64().unwrap_or(0.0).max(0.0);
-            let granted = g["value"]
-                .as_f64()
-                .or_else(|| g["total"].as_f64())
-                .unwrap_or(remaining)
-                .max(remaining);
-            let consumed = g["consumed"]
-                .as_f64()
-                .unwrap_or((granted - remaining).max(0.0))
-                .max(0.0);
-            let expire_ms = parse_expire_ms(&g["expire_time"]);
-            if remaining <= 0.0 && consumed <= 0.0 {
-                continue;
-            }
-            if remaining > 0.0 && expire_ms > now_ms {
-                nearest_expiry = nearest_expiry.min(expire_ms);
-            }
-            granted_sum += granted;
-            consumed_sum += consumed;
-            let name = g["name"]
-                .as_str()
-                .or_else(|| g["source"].as_str())
-                .unwrap_or("灵犀智点")
-                .to_string();
-            items.push(CreditItem {
-                credit_type: CREDIT_KIND_BENEFIT.to_string(),
-                granted,
-                consumed,
-                remaining,
-                granted_at_ms: parse_expire_ms(&g["create_time"]),
-                expire_at_ms: expire_ms,
-                package_name: name,
-                refresh_at_ms: 0,
-            });
-        }
-    }
+    let (bonus_granted, bonus_consumed, bonus_expiry) = collect_lingxi_items(
+        data.get("bonus_credits"),
+        CREDIT_KIND_BENEFIT,
+        "灵犀智点",
+        now_ms,
+        &mut items,
+    );
+    let (purchased_granted, purchased_consumed, purchased_expiry) = collect_lingxi_items(
+        data.get("purchased_credits"),
+        CREDIT_KIND_ADDON,
+        "购买智点",
+        now_ms,
+        &mut items,
+    );
+    let granted_sum = bonus_granted + purchased_granted;
+    let consumed_sum = bonus_consumed + purchased_consumed;
+    let nearest_expiry = bonus_expiry.min(purchased_expiry);
 
     items.sort_by_key(|i| {
         if i.expire_at_ms > 0 {
@@ -859,6 +834,59 @@ fn parse_balance_quota(body: &Value, now_ms: i64) -> Quota {
         refresh_at_ms: 0,
         credit_groups,
     }
+}
+
+/// 收集赠送 / 购买智点批次，返回 (发放合计, 已消耗合计, 最近到期毫秒)。
+fn collect_lingxi_items(
+    grants: Option<&Value>,
+    credit_type: &str,
+    fallback_name: &str,
+    now_ms: i64,
+    items: &mut Vec<CreditItem>,
+) -> (f64, f64, i64) {
+    let mut granted_sum = 0.0_f64;
+    let mut consumed_sum = 0.0_f64;
+    let mut nearest_expiry = i64::MAX;
+    let Some(grants) = grants.and_then(Value::as_array) else {
+        return (granted_sum, consumed_sum, nearest_expiry);
+    };
+    for g in grants {
+        let remaining = g["balance"].as_f64().unwrap_or(0.0).max(0.0);
+        let granted = g["value"]
+            .as_f64()
+            .or_else(|| g["total"].as_f64())
+            .unwrap_or(remaining)
+            .max(remaining);
+        let consumed = g["consumed"]
+            .as_f64()
+            .unwrap_or((granted - remaining).max(0.0))
+            .max(0.0);
+        let expire_ms = parse_expire_ms(&g["expire_time"]);
+        if remaining <= 0.0 && consumed <= 0.0 {
+            continue;
+        }
+        if remaining > 0.0 && expire_ms > now_ms {
+            nearest_expiry = nearest_expiry.min(expire_ms);
+        }
+        granted_sum += granted;
+        consumed_sum += consumed;
+        let name = g["name"]
+            .as_str()
+            .or_else(|| g["source"].as_str())
+            .unwrap_or(fallback_name)
+            .to_string();
+        items.push(CreditItem {
+            credit_type: credit_type.to_string(),
+            granted,
+            consumed,
+            remaining,
+            granted_at_ms: parse_expire_ms(&g["create_time"]),
+            expire_at_ms: expire_ms,
+            package_name: name,
+            refresh_at_ms: 0,
+        });
+    }
+    (granted_sum, consumed_sum, nearest_expiry)
 }
 
 #[cfg(test)]
@@ -919,6 +947,34 @@ mod tests {
         assert_eq!(quota.items[0].package_name, "体验智点");
         assert_eq!(quota.credit_groups[0].time_ms, 1_760_100_000_000);
         assert!(quota.credit_groups[0].uses_expiry);
+    }
+
+    #[test]
+    fn 购买智点也计入发放与消耗() {
+        let now_ms = 1_760_000_000_000_i64;
+        let body = json!({
+            "result": "ok",
+            "data": {
+                "total_balance": 280,
+                "bonus_credits": [
+                    {"balance": 100, "value": 100, "consumed": 0, "expire_time": 1_760_200_000}
+                ],
+                "purchased_credits": [
+                    {"balance": 180, "value": 200, "consumed": 20, "expire_time": 1_760_300_000}
+                ]
+            }
+        });
+        let quota = parse_balance_quota(&body, now_ms);
+        assert_eq!(quota.total_remaining, 280.0);
+        assert_eq!(quota.total_consumed, 20.0);
+        assert_eq!(quota.total_granted, 300.0);
+        assert_eq!(quota.items.len(), 2);
+        assert!(quota
+            .items
+            .iter()
+            .any(|i| i.credit_type == CREDIT_KIND_ADDON && i.consumed == 20.0));
+        assert_eq!(quota.credit_groups[0].used, 20.0);
+        assert_eq!(quota.credit_groups[0].remaining, 280.0);
     }
 
     #[test]

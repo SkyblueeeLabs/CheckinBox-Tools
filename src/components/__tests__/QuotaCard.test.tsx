@@ -106,6 +106,21 @@ describe("QuotaCard（WorkBuddy 四分组概览）", () => {
     expect(screen.getByText("套餐")).toBeInTheDocument();
   });
 
+  it("上游只有可用余额的平台不显示「已用 0 / 发放」，改为仅显示可用余额", () => {
+    const quota: Quota = {
+      totalGranted: 1199.26,
+      totalConsumed: 0,
+      totalRemaining: 1199.26,
+      items: [item({ creditType: "plan", granted: 1199.26, remaining: 1199.26, expireAtMs: 0, packageName: "体验版" })],
+      message: "体验版 · 可用 1199 Credits",
+    };
+    render(<QuotaCard quota={quota} providerId="miaoshou" />);
+    expect(screen.getByText("仅显示可用余额")).toBeInTheDocument();
+    expect(screen.getByText(/平台仅提供可用余额，未提供总发放 \/ 已用明细/)).toBeInTheDocument();
+    expect(screen.queryByText("已用")).not.toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "已用" })).not.toBeInTheDocument();
+  });
+
   it("非 WorkBuddy 平台有分组时同时展示分组概览与可折叠批次明细，并支持 free/purchased 临期提醒", () => {
     const quota: Quota = {
       totalGranted: 1400,

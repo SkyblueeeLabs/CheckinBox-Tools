@@ -36,7 +36,9 @@ use crate::core::provider::{
 };
 
 const DEFAULT_BASE_URL: &str = "https://loomyad.xunfei.cn";
-const RECORDS_PATH: &str = "/api/v1/points/records?pageNo=1&pageSize=20&recordType=all";
+const RECORDS_PATH: &str = "/api/v1/points/records";
+const RECORDS_PAGE_SIZE: u32 = 100;
+const RECORDS_MAX_PAGES: u32 = 50;
 const FIRST_LOGIN_PATH: &str = "/api/v1/points/first-login";
 const IDENTITY_PATH: &str = "/api/v1/user/identity";
 const LOOMY_VERSION_HEADER: &str = "0.9.39";
@@ -213,8 +215,19 @@ impl LoomyProvider {
         Ok(headers)
     }
 
-    async fn fetch_records(&self, session: &str, base_url: &str) -> Result<Value> {
-        let url = format!("{}{}", base_url.trim_end_matches('/'), RECORDS_PATH);
+    async fn fetch_records_page(
+        &self,
+        session: &str,
+        base_url: &str,
+        page: u32,
+    ) -> Result<Value> {
+        let url = format!(
+            "{}{}?pageNo={}&pageSize={}&recordType=all",
+            base_url.trim_end_matches('/'),
+            RECORDS_PATH,
+            page.max(1),
+            RECORDS_PAGE_SIZE
+        );
         let resp = self
             .http
             .get(&url)
@@ -225,6 +238,31 @@ impl LoomyProvider {
         let status = resp.status();
         let text = resp.text().await.unwrap_or_default();
         check_http_and_envelope(status.as_u16(), &text, "查询 Loomy 积分")
+    }
+
+    async fn fetch_records(&self, session: &str, base_url: &str) -> Result<Value> {
+        self.fetch_records_page(session, base_url, 1).await
+    }
+
+    /// 拉全量流水：常驻积分的累计消耗需要汇总历史扣分记录，单页会漏算且越用越漂。
+    async fn fetch_all_records(&self, session: &str, base_url: &str) -> Result<Value> {
+        let mut body = self.fetch_records_page(session, base_url, 1).await?;
+        let total = body["data"]["total"].as_i64().unwrap_or(0).max(0) as usize;
+        let mut rows = body["data"]["list"].as_array().cloned().unwrap_or_default();
+        let mut page = 2u32;
+        while rows.len() < total && page <= RECORDS_MAX_PAGES {
+            let next = self.fetch_records_page(session, base_url, page).await?;
+            let part = next["data"]["list"].as_array().cloned().unwrap_or_default();
+            if part.is_empty() {
+                break;
+            }
+            rows.extend(part);
+            page += 1;
+        }
+        if let Some(data) = body.get_mut("data").and_then(Value::as_object_mut) {
+            data.insert("list".to_string(), Value::Array(rows));
+        }
+        Ok(body)
     }
 
     #[allow(dead_code)]
@@ -328,7 +366,7 @@ impl Provider for LoomyProvider {
 
     async fn quota(&self, account: &Account, cred: &Value) -> Result<Quota> {
         let (session, base_url) = Self::current_session(account, cred)?;
-        let payload = self.fetch_records(&session, &base_url).await?;
+        let payload = self.fetch_all_records(&session, &base_url).await?;
         let now_ms = Utc::now().timestamp_millis();
         Ok(parse_quota_from_records(&payload, now_ms))
     }
@@ -575,26 +613,22 @@ fn parse_status_from_records(payload: &Value, today_bj: &str) -> CheckinStatus {
     if let Some(list) = data["list"].as_array() {
         for row in list {
             let cycle = row["dailyCycleDate"].as_str().unwrap_or("");
-            let created = row["createdAt"].as_str().unwrap_or("");
-            let is_today = cycle == today_bj || created.starts_with(today_bj);
+            let is_today = cycle == today_bj || row_created_is_today(&row["createdAt"], today_bj);
             if !is_today {
                 continue;
             }
             let dir = row["direction"].as_str().unwrap_or("");
             let src = row["consumeSource"].as_str().unwrap_or("").to_lowercase();
             let desc = row["description"].as_str().unwrap_or("");
-            if dir.eq_ignore_ascii_case("credit")
-                && (cycle == today_bj
-                    || src.contains("daily")
-                    || desc.contains("每日")
-                    || desc.contains("签到"))
-            {
+            // 只有带每日来源的流水才算每日赠送：当天其它入账（如注册奖励）也带 dailyCycleDate，不能混算
+            let is_daily = src.contains("daily") || desc.contains("每日") || desc.contains("签到");
+            if dir.eq_ignore_ascii_case("credit") && is_daily {
                 has_today_daily_record = true;
                 today_daily_credit += json_f64(&row["pointsActual"])
                     .unwrap_or(0.0)
                     .abs()
                     .round() as i64;
-            } else if cycle == today_bj && dir.eq_ignore_ascii_case("debit") {
+            } else if dir.eq_ignore_ascii_case("debit") && src.contains("daily") {
                 // 今天已经花过今日每日池，说明今日每日积分已经发放过了
                 has_today_daily_record = true;
             }
@@ -670,6 +704,7 @@ fn parse_quota_from_records(payload: &Value, now_ms: i64) -> Quota {
     let today_bj = beijing_today_str(now_ms);
     let eod_ms = beijing_end_of_day_ms(now_ms);
     let mut today_daily_spent = 0.0_f64;
+    let mut permanent_spent = 0.0_f64;
 
     if let Some(list) = data["list"].as_array() {
         for row in list {
@@ -677,18 +712,28 @@ fn parse_quota_from_records(payload: &Value, now_ms: i64) -> Quota {
             if !dir.eq_ignore_ascii_case("debit") {
                 continue;
             }
-            let cycle = row["dailyCycleDate"].as_str().unwrap_or("");
             let src = row["consumeSource"].as_str().unwrap_or("").to_lowercase();
-            let is_today = if !cycle.is_empty() {
-                cycle == today_bj
-            } else {
-                row_created_is_today(&row["createdAt"], &today_bj)
-            };
-            if is_today && src.contains("daily") {
-                today_daily_spent += json_f64(&row["pointsActual"]).unwrap_or(0.0).abs();
+            let spent = json_f64(&row["pointsActual"]).unwrap_or(0.0).abs();
+            if spent <= 0.0 {
+                continue;
+            }
+            if src.contains("daily") {
+                let cycle = row["dailyCycleDate"].as_str().unwrap_or("");
+                let is_today = if !cycle.is_empty() {
+                    cycle == today_bj
+                } else {
+                    row_created_is_today(&row["createdAt"], &today_bj)
+                };
+                if is_today {
+                    today_daily_spent += spent;
+                }
+            } else if src.contains("permanent") {
+                // 常驻池没有有效期，历史上所有常驻扣分都算累计消耗
+                permanent_spent += spent;
             }
         }
     }
+    let total_consumed = permanent_spent + today_daily_spent;
 
     let mut groups = Vec::new();
     let mut items = Vec::new();
@@ -717,12 +762,13 @@ fn parse_quota_from_records(payload: &Value, now_ms: i64) -> Quota {
         });
     }
 
-    if permanent > 0.0 || groups.is_empty() {
+    if permanent > 0.0 || permanent_spent > 0.0 || groups.is_empty() {
+        let permanent_total = permanent + permanent_spent;
         groups.push(CreditGroup {
             kind: CREDIT_KIND_PLAN_BASE.to_string(),
             name: "常驻积分".to_string(),
-            total: permanent,
-            used: 0.0,
+            total: permanent_total,
+            used: permanent_spent,
             remaining: permanent,
             count: 1,
             time_ms: 0,
@@ -730,8 +776,8 @@ fn parse_quota_from_records(payload: &Value, now_ms: i64) -> Quota {
         });
         items.push(CreditItem {
             credit_type: CREDIT_KIND_PLAN_BASE.to_string(),
-            granted: permanent,
-            consumed: 0.0,
+            granted: permanent_total,
+            consumed: permanent_spent,
             remaining: permanent,
             granted_at_ms: 0,
             expire_at_ms: 0,
@@ -743,8 +789,8 @@ fn parse_quota_from_records(payload: &Value, now_ms: i64) -> Quota {
     groups.sort_by_key(|g| CreditGroup::kind_order(&g.kind));
 
     Quota {
-        total_granted: available + today_daily_spent,
-        total_consumed: today_daily_spent,
+        total_granted: available + total_consumed,
+        total_consumed,
         total_remaining: available,
         items,
         message: if daily > 0.0 {
@@ -841,6 +887,91 @@ mod tests {
         assert_eq!(daily_group.used, 150.0);
         assert_eq!(daily_group.remaining, 350.0);
         assert!(daily_group.uses_expiry && daily_group.time_ms > now_ms);
+    }
+
+    #[test]
+    fn 常驻积分消耗计入已用且不影响每日池() {
+        let payload = json!({
+            "code": "000000",
+            "data": {
+                "balance": 3495,
+                "dailyBalance": 5000,
+                "availableBalance": 8495,
+                "list": [
+                    {"direction": "debit", "consumeSource": "permanent", "description": "模型调用扣分", "pointsActual": 1, "dailyCycleDate": "", "createdAt": 1798080627},
+                    {"direction": "debit", "consumeSource": "permanent", "description": "模型调用扣分", "pointsActual": 1, "dailyCycleDate": "", "createdAt": 1798080626},
+                    {"direction": "credit", "description": "新手任务-发送第一条消息", "pointsActual": 500, "dailyCycleDate": "2026-12-24", "createdAt": 1798080606},
+                    {"direction": "debit", "consumeSource": "permanent", "description": "模型调用扣分", "pointsActual": 2, "dailyCycleDate": "", "createdAt": 1798080605},
+                    {"direction": "debit", "consumeSource": "permanent", "description": "模型调用扣分", "pointsActual": 1, "dailyCycleDate": "", "createdAt": 1798080603},
+                    {"direction": "credit", "description": "注册奖励", "pointsActual": 3000, "dailyCycleDate": "2026-12-24", "createdAt": 1798079153}
+                ]
+            }
+        });
+        let now_ms = 1_798_084_800_000_i64; // 2026-12-24 12:00 +08:00
+        let quota = parse_quota_from_records(&payload, now_ms);
+        assert_eq!(quota.total_remaining, 8495.0);
+        assert_eq!(quota.total_consumed, 5.0);
+        assert_eq!(quota.total_granted, 8500.0);
+        let permanent = quota
+            .credit_groups
+            .iter()
+            .find(|g| g.kind == CREDIT_KIND_PLAN_BASE)
+            .unwrap();
+        assert_eq!((permanent.total, permanent.used, permanent.remaining), (3500.0, 5.0, 3495.0));
+        let daily = quota
+            .credit_groups
+            .iter()
+            .find(|g| g.kind == CREDIT_KIND_BENEFIT)
+            .unwrap();
+        assert_eq!((daily.total, daily.used, daily.remaining), (5000.0, 0.0, 5000.0));
+    }
+
+    #[test]
+    fn 注册奖励不会被误算成每日赠送积分() {
+        let payload = json!({
+            "code": "000000",
+            "data": {
+                "balance": 3000,
+                "dailyBalance": 5000,
+                "availableBalance": 8000,
+                "list": [
+                    {
+                        "direction": "credit",
+                        "description": "注册奖励",
+                        "pointsActual": 3000,
+                        "dailyCycleDate": "2026-12-24",
+                        "createdAt": 1798079153
+                    }
+                ]
+            }
+        });
+        let status = parse_status_from_records(&payload, "2026-12-24");
+        assert_eq!(status.state, ClaimState::Claimed);
+        assert_eq!(status.points, 5000, "今日已领积分应取每日池余额，不能混入注册奖励");
+
+        let no_daily = json!({
+            "code": "000000",
+            "data": {
+                "balance": 3000,
+                "dailyBalance": 0,
+                "availableBalance": 3000,
+                "list": [
+                    {
+                        "direction": "credit",
+                        "description": "注册奖励",
+                        "pointsActual": 3000,
+                        "dailyCycleDate": "2026-12-24",
+                        "createdAt": 1798079153
+                    }
+                ]
+            }
+        });
+        let pending = parse_status_from_records(&no_daily, "2026-12-24");
+        assert_eq!(
+            pending.state,
+            ClaimState::Claimable,
+            "非每日类入账不能把今日状态误判为已领取"
+        );
     }
 
     #[test]

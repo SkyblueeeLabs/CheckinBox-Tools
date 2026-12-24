@@ -739,9 +739,11 @@ fn parse_balance_quota(balance: &Value, bills: Option<&Value>, now_ms: i64) -> Q
 
     let mut groups = Vec::new();
     let mut items = Vec::new();
-    if daily_pts > 0.0 {
+    let mut total_consumed = 0.0_f64;
+    if daily_pts > 0.0 || today_grant > 0.0 {
         let daily_total = daily_pts.max(today_grant);
         let daily_used = (daily_total - daily_pts).max(0.0);
+        total_consumed += daily_used;
         groups.push(CreditGroup {
             kind: CREDIT_KIND_BENEFIT.to_string(),
             name: "每日积分".to_string(),
@@ -834,11 +836,13 @@ fn parse_balance_quota(balance: &Value, bills: Option<&Value>, now_ms: i64) -> Q
         });
     }
     if groups.is_empty() && available > 0.0 {
+        let fallback_used = (today_grant - available).max(0.0);
+        total_consumed += fallback_used;
         groups.push(CreditGroup {
             kind: CREDIT_KIND_BENEFIT.to_string(),
             name: "可用积分".to_string(),
             total: available.max(today_grant),
-            used: (today_grant - available).max(0.0),
+            used: fallback_used,
             remaining: available,
             count: 1,
             time_ms: 0,
@@ -847,7 +851,7 @@ fn parse_balance_quota(balance: &Value, bills: Option<&Value>, now_ms: i64) -> Q
         items.push(CreditItem {
             credit_type: CREDIT_KIND_BENEFIT.to_string(),
             granted: available.max(today_grant),
-            consumed: (today_grant - available).max(0.0),
+            consumed: fallback_used,
             remaining: available,
             granted_at_ms: 0,
             expire_at_ms: 0,
@@ -865,8 +869,8 @@ fn parse_balance_quota(balance: &Value, bills: Option<&Value>, now_ms: i64) -> Q
     };
 
     Quota {
-        total_granted: total_remaining,
-        total_consumed: 0.0,
+        total_granted: total_remaining + total_consumed,
+        total_consumed,
         total_remaining,
         items,
         message,
@@ -939,6 +943,61 @@ mod tests {
         let q = parse_balance_quota(&bal, None, 1_760_000_000_000);
         assert_eq!(q.total_remaining, 7300.0);
         assert_eq!(q.credit_groups.len(), 3);
+    }
+
+    #[test]
+    fn 每日积分消耗计入总额且用完仍保留分组() {
+        let bills = json!({
+            "code": 0,
+            "data": {
+                "list": [{
+                    "biz_type": "daily_grant",
+                    "created_at": "2026-12-24T10:00:00+08:00",
+                    "points": 300
+                }]
+            }
+        });
+        let now_ms = 1_798_084_800_000_i64; // 2026-12-24 12:00 +08:00
+        let bal = json!({
+            "code": 0,
+            "data": {
+                "available_points": 6200,
+                "daily_points": 200,
+                "reward_points": 6000,
+                "user_category": "free"
+            }
+        });
+        let q = parse_balance_quota(&bal, Some(&bills), now_ms);
+        assert_eq!(q.total_remaining, 6200.0);
+        assert_eq!(q.total_consumed, 100.0);
+        assert_eq!(q.total_granted, 6300.0);
+        let daily = q
+            .credit_groups
+            .iter()
+            .find(|g| g.name == "每日积分")
+            .expect("应保留每日积分分组");
+        assert_eq!((daily.total, daily.used, daily.remaining), (300.0, 100.0, 200.0));
+
+        // 每日 300 已全部用完（daily_points=0）时，仍应展示「已使用 300/300」
+        let spent = json!({
+            "code": 0,
+            "data": {
+                "available_points": 6000,
+                "daily_points": 0,
+                "reward_points": 6000,
+                "user_category": "free"
+            }
+        });
+        let q2 = parse_balance_quota(&spent, Some(&bills), now_ms);
+        assert_eq!(q2.total_remaining, 6000.0);
+        assert_eq!(q2.total_consumed, 300.0);
+        assert_eq!(q2.total_granted, 6300.0);
+        let daily2 = q2
+            .credit_groups
+            .iter()
+            .find(|g| g.name == "每日积分")
+            .expect("每日积分用完也应保留分组");
+        assert_eq!((daily2.total, daily2.used, daily2.remaining), (300.0, 300.0, 0.0));
     }
 
     #[tokio::test]

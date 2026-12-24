@@ -5575,3 +5575,11 @@ html[data-motion="reduced"] .launch .egg-crack {
 html[data-motion="reduced"] .launch .tray-3d {
   transform: none !important;
 }
+
+/* 额度口径说明（上游只提供可用余额的平台） */
+.qstat .q-value.note {
+  font-family: var(--sans);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-2);
+}

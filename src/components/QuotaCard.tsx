@@ -1,6 +1,6 @@
 import type { CreditItem, Quota, QuotaPoint } from "../lib/types";
 import { fmtDate, fmtDateTime, fmtPoints, fmtQuotaAmount, quotaLabels } from "../lib/api";
-import { creditTypeLabel } from "../lib/credits";
+import { creditTypeLabel, itemUsageKnown, quotaUsageKnown } from "../lib/credits";
 import { expiryLabel, summarizeExpiry } from "../lib/expiry";
 import CreditGroupsOverview from "./CreditGroupsOverview";
 import TrendLine from "./TrendLine";
@@ -41,8 +41,8 @@ export default function QuotaCard({
   const labels = quotaLabels(providerId);
   // Token 平台（ZCode）数值是 3 亿级，缩写展示；精确值放悬停提示
   const fmt = (n: number) => fmtQuotaAmount(n, providerId);
-  // 悬停提示里的精确值：WorkBuddy 有小数，不能取整（否则和主数字对不上）
-  const exact = (n: number) => (providerId === "workbuddy" ? fmt(n) : fmtPoints(n));
+  // 悬停提示里的精确值：按平台格式展示，避免小数被取整后和主数字对不上
+  const exact = (n: number) => (labels.unit === "Token" ? fmtPoints(n) : fmt(n));
 
   const localGrants = trackedGrants && trackedGrants.length > 0 && (
     <details className="quota-details" open>
@@ -97,6 +97,8 @@ export default function QuotaCard({
 
   const { totalGranted, totalConsumed, totalRemaining, items, message, creditGroups } = quota;
   const usedPct = totalGranted > 0 ? (totalConsumed / totalGranted) * 100 : 0;
+  const usageKnown = quotaUsageKnown(providerId, quota);
+  const anyItemUsageKnown = items.some((it) => itemUsageKnown(providerId, it, quota));
   const expiry = summarizeExpiry(items);
   const groups = creditGroups ?? [];
   const hasGroups = groups.length > 0;
@@ -116,15 +118,24 @@ export default function QuotaCard({
         </div>
 
         <div className="quota-stats">
-          <div className="qstat">
-            <span className="q-label">已用</span>
-            <span className="q-value">{fmt(totalConsumed)}</span>
-            <span className="q-sub">{usedPct.toFixed(0)}%</span>
-          </div>
-          <div className="qstat">
-            <span className="q-label">{labels.granted}</span>
-            <span className="q-value">{fmt(totalGranted)}</span>
-          </div>
+          {usageKnown ? (
+            <>
+              <div className="qstat">
+                <span className="q-label">已用</span>
+                <span className="q-value">{fmt(totalConsumed)}</span>
+                <span className="q-sub">{usedPct.toFixed(0)}%</span>
+              </div>
+              <div className="qstat">
+                <span className="q-label">{labels.granted}</span>
+                <span className="q-value">{fmt(totalGranted)}</span>
+              </div>
+            </>
+          ) : (
+            <div className="qstat" title="平台接口未提供总发放与已用明细，只能读取当前可用余额">
+              <span className="q-label">额度</span>
+              <span className="q-value note">仅显示可用余额</span>
+            </div>
+          )}
           {onRefresh && (
             <button className="link" onClick={onRefresh} disabled={loading}>
               {loading ? "…" : "刷新"}
@@ -133,11 +144,16 @@ export default function QuotaCard({
         </div>
       </div>
 
-      <div className="quota-bar">
-        <span style={{ width: `${Math.min(100, usedPct)}%` }} />
-      </div>
+      {usageKnown && (
+        <div className="quota-bar">
+          <span style={{ width: `${Math.min(100, usedPct)}%` }} />
+        </div>
+      )}
 
       {message && <p className="quota-msg">{message}</p>}
+      {!usageKnown && (
+        <p className="quota-msg">平台仅提供可用余额，未提供总发放 / 已用明细</p>
+      )}
 
       {/* 有官方分组时到期/刷新线索跟着分组走，不再单独占一行 */}
       {!hasGroups && items.length > 0 && (
@@ -185,24 +201,35 @@ export default function QuotaCard({
             <thead>
               <tr>
                 <th>类别</th>
-                <th className="r">发放</th>
-                <th className="r">已用</th>
+                {anyItemUsageKnown && <th className="r">发放</th>}
+                {anyItemUsageKnown && <th className="r">已用</th>}
                 <th className="r">剩余</th>
                 <th>到期</th>
               </tr>
             </thead>
             <tbody>
-              {items.map((item, i) => (
-                <tr key={i}>
-                  <td>{item.packageName || creditTypeLabel(item.creditType)}</td>
-                  <td className="r" title={exact(item.granted)}>{fmt(item.granted)}</td>
-                  <td className="r" title={exact(item.consumed)}>{fmt(item.consumed)}</td>
-                  <td className="r" title={exact(item.remaining)}>{fmt(item.remaining)}</td>
-                  <td title={item.expireAtMs > 0 ? fmtDateTime(item.expireAtMs) : undefined}>
-                    {expiryLabel(item.expireAtMs)}
-                  </td>
-                </tr>
-              ))}
+              {items.map((item, i) => {
+                const known = itemUsageKnown(providerId, item, quota);
+                return (
+                  <tr key={i}>
+                    <td>{item.packageName || creditTypeLabel(item.creditType)}</td>
+                    {anyItemUsageKnown && (
+                      <td className="r" title={known ? exact(item.granted) : undefined}>
+                        {known ? fmt(item.granted) : "—"}
+                      </td>
+                    )}
+                    {anyItemUsageKnown && (
+                      <td className="r" title={known ? exact(item.consumed) : undefined}>
+                        {known ? fmt(item.consumed) : "—"}
+                      </td>
+                    )}
+                    <td className="r" title={exact(item.remaining)}>{fmt(item.remaining)}</td>
+                    <td title={item.expireAtMs > 0 ? fmtDateTime(item.expireAtMs) : undefined}>
+                      {expiryLabel(item.expireAtMs)}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </details>

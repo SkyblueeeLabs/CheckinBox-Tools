@@ -7,6 +7,7 @@ import {
   type TravelAccountState,
 } from "../lib/types";
 import { fmtPoints, fmtQuotaAmount, quotaLabels } from "../lib/api";
+import { groupUsageKnown, quotaUsageKnown } from "../lib/credits";
 import { accountExpiryBadge } from "../lib/expiry";
 import { maskId, useMasked } from "../lib/mask";
 import { prefersReducedMotionNow } from "../lib/theme";
@@ -380,15 +381,24 @@ export default function AccountCard({
         </div>
         {groups.length > 0 ? (
           <dl className="acct-credit-groups">
-            {groups.map((group) => (
-              <div key={group.kind}>
-                <dt>{group.name}</dt>
-                <dd className="num">{fmtQuotaAmount(group.remaining, account.provider)}</dd>
-                <dd className="acct-credit-track" aria-hidden="true" title={`剩余 ${fmtQuotaAmount(group.remaining, account.provider)} / ${fmtQuotaAmount(group.total, account.provider)}`}>
-                  <span style={{ width: `${group.total > 0 ? Math.min(100, Math.max(0, group.remaining / group.total * 100)) : 0}%` }} />
-                </dd>
-              </div>
-            ))}
+            {groups.map((group) => {
+              const usageKnown = groupUsageKnown(account.provider, group);
+              return (
+                <div key={group.kind}>
+                  <dt>{group.name}</dt>
+                  <dd className="num">{fmtQuotaAmount(group.remaining, account.provider)}</dd>
+                  {usageKnown && (
+                    <dd className="acct-credit-track" aria-hidden="true" title={`剩余 ${fmtQuotaAmount(group.remaining, account.provider)} / ${fmtQuotaAmount(group.total, account.provider)}`}>
+                      <span style={{ width: `${group.total > 0 ? Math.min(100, Math.max(0, group.remaining / group.total * 100)) : 0}%` }} />
+                    </dd>
+                  )}
+                </div>
+              );
+            })}
+          </dl>
+        ) : view.quota && !quotaUsageKnown(account.provider, view.quota) ? (
+          <dl className="acct-credit-totals">
+            <div><dt>额度口径</dt><dd>仅显示可用余额</dd></div>
           </dl>
         ) : (
           <dl className="acct-credit-totals">

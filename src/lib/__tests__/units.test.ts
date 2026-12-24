@@ -52,6 +52,7 @@ describe("fmtQuotaAmount（按平台选格式）", () => {
   it("Token 平台缩写，积分平台千分位", () => {
     expect(fmtQuotaAmount(298_890_433, "zcode")).toBe("2.99亿");
     expect(fmtQuotaAmount(298_890_433, "minimax")).toBe("298,890,433");
+    expect(fmtQuotaAmount(0.39, "codearts")).toBe("0.39");
     expect(fmtQuotaAmount(400, "zcode")).toBe("400");
     expect(fmtQuotaAmount(400)).toBe("400");
   });

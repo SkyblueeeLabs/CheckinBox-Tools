@@ -274,13 +274,15 @@ impl Provider for MiaoshouProvider {
             }
         }
         // 下次刷新时间单独用 refresh_at_ms 返回，界面独立展示，避免和到期混在一起。
+        // 上游只返回剩余额度，没有总发放 / 已消耗字段；按「发放 = 剩余」展示，
+        // 否则界面会出现「剩余 1200 / 发放 0 / 已用 0」的矛盾数字。
         Ok(Quota {
-            total_granted: 0.0,
+            total_granted: available,
             total_consumed: 0.0,
             total_remaining: available,
             items: vec![CreditItem {
                 credit_type: "plan".to_string(),
-                granted: 0.0,
+                granted: available,
                 consumed: 0.0,
                 remaining: available,
                 granted_at_ms: 0,

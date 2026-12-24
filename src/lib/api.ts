@@ -292,10 +292,21 @@ export function fmtCompact(n: number): string {
   return fmtPoints(n);
 }
 
-/** 额度数值展示：Token 平台用缩写，WorkBuddy 保留两位小数，其它积分平台千分位取整 */
+/** 积分按次计费会产生小数的平台：保留最多两位，避免 0.39 这种消耗被取整成 0 */
+const DECIMAL_QUOTA_PROVIDERS = new Set([
+  "workbuddy",
+  "codearts",
+  "trae",
+  "dumate",
+  "minimax",
+  "miaoshou",
+  "qwenwork",
+]);
+
+/** 额度数值展示：Token 平台用缩写，按次计费平台保留两位小数，其它积分平台千分位取整 */
 export function fmtQuotaAmount(n: number, providerId?: string | null): string {
   if (quotaUnit(providerId) === "Token") return fmtCompact(n);
-  if (providerId === "workbuddy") return fmtCredits(n);
+  if (providerId && DECIMAL_QUOTA_PROVIDERS.has(providerId)) return fmtCredits(n);
   return fmtPoints(n);
 }
 
