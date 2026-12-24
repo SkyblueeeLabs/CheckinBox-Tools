@@ -165,6 +165,8 @@ export const api = {
     invoke<ChatBackupEntry[]>("delete_chat_backup", { provider, opId }),
   deleteOldChatBackups: (days: number) =>
     invoke<ChatBackupEntry[]>("delete_old_chat_backups", { days }),
+  setBackupRetention: (enabled: boolean, keepDays: number) =>
+    invoke<AppConfig>("set_backup_retention", { enabled, keepDays }),
   launchClient: (providerId: string, previousExe?: string) =>
     invoke<string>("launch_client", previousExe ? { providerId, previousExe } : { providerId }),
   getClientPath: (providerId: string, redetect = false) =>

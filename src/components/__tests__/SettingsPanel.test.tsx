@@ -13,6 +13,7 @@ vi.mock("../../lib/api", async (importOriginal) => {
       listChatBackups: vi.fn().mockResolvedValue([]),
       deleteChatBackup: vi.fn(),
       deleteOldChatBackups: vi.fn(),
+      openExternal: vi.fn().mockResolvedValue(undefined),
     },
   };
 });
@@ -267,5 +268,24 @@ describe("SettingsPanel（设置页 tab）", () => {
     fireEvent.click(toggle);
     expect(toggle.checked).toBe(false);
     expect(getCoverRitualEnabled()).toBe(false);
+  });
+
+  it("顶部展示 GitHub 开源共建横幅，Star / PR / Issue 按钮直跳对应链接", () => {
+    renderSettings();
+
+    fireEvent.click(screen.getByRole("button", { name: /点个 Star/ }));
+    expect(api.openExternal).toHaveBeenCalledWith(
+      "https://github.com/SkyblueeeLabs/CheckinBox-Tools"
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "参与建设 PR" }));
+    expect(api.openExternal).toHaveBeenCalledWith(
+      "https://github.com/SkyblueeeLabs/CheckinBox-Tools/pulls"
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "提 Issue" }));
+    expect(api.openExternal).toHaveBeenCalledWith(
+      "https://github.com/SkyblueeeLabs/CheckinBox-Tools/issues/new"
+    );
   });
 });

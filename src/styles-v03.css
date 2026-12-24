@@ -3034,6 +3034,311 @@ html[data-platform="macos"] .launch-inner {
   gap: 12px;
 }
 
+/* ---------- 设置页顶部：开源共建 / 宣传横幅 ---------- */
+.set-community-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 13px 16px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--blue) 22%, var(--line));
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--blue) 7%, var(--surface)),
+    color-mix(in srgb, var(--surface-2) 55%, var(--surface))
+  );
+  box-shadow: var(--shadow-xs), inset 0 1px 0 var(--inner-highlight);
+}
+
+.set-community-info {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1 1 320px;
+}
+
+.set-community-mark {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-xs);
+}
+
+.set-community-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.set-community-title {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--text);
+  line-height: 1.35;
+}
+
+.set-community-desc {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-2);
+  line-height: 1.45;
+}
+
+.set-community-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex: none;
+}
+
+.set-community-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.set-community-btn.is-star {
+  color: #b45309;
+  border-color: color-mix(in srgb, #f59e0b 45%, var(--line));
+  background: color-mix(in srgb, #f59e0b 12%, var(--surface));
+}
+
+.set-community-btn.is-star:hover:not(:disabled) {
+  border-color: color-mix(in srgb, #f59e0b 68%, var(--line));
+  background: color-mix(in srgb, #f59e0b 18%, var(--surface));
+}
+
+:root[data-theme="dark"] .set-community-btn.is-star {
+  color: #fbbf24;
+  border-color: rgba(251, 191, 36, 0.36);
+  background: rgba(251, 191, 36, 0.12);
+}
+
+:root[data-theme="dark"] .set-community-btn.is-star:hover:not(:disabled) {
+  background: rgba(251, 191, 36, 0.2);
+}
+
+/* ---------- 设置页：历史备份面板（修复 v0.3 set-block padding:0 导致的挤边） ---------- */
+.settings .backup-panel {
+  margin-top: 0;
+}
+
+.backup-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px 18px;
+  background: var(--surface);
+}
+
+.backup-head-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.backup-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.backup-status-pill {
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-2);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.backup-status-pill.is-on {
+  color: var(--green);
+  border-color: color-mix(in srgb, var(--green) 35%, var(--line));
+  background: color-mix(in srgb, var(--green) 10%, var(--surface));
+}
+
+.backup-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.backup-stats-pill {
+  font-size: 12px;
+  color: var(--text-2);
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+
+.backup-stats-pill b {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.backup-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 18px 18px;
+  border-top: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface-2) 18%, var(--surface));
+}
+
+.backup-policy-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.backup-policy-toggle {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 280px;
+}
+
+.backup-policy-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.backup-policy-desc {
+  font-size: 12px;
+  color: var(--text-2);
+  line-height: 1.45;
+}
+
+.backup-cleanup {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.backup-days {
+  width: 68px;
+  height: 30px;
+  padding: 0 9px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.backup-days:focus {
+  outline: none;
+  border-color: var(--blue);
+  background: var(--surface);
+}
+
+.backup-hint {
+  margin: 0;
+  line-height: 1.55;
+}
+
+.backup-msg {
+  margin: 0;
+  padding: 9px 12px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.backup-msg.ok {
+  border-color: color-mix(in srgb, var(--green) 35%, var(--line));
+  background: color-mix(in srgb, var(--green) 8%, var(--surface));
+}
+
+.backup-msg.err {
+  border-color: color-mix(in srgb, var(--red) 35%, var(--line));
+  background: color-mix(in srgb, var(--red) 8%, var(--surface));
+}
+
+.backup-empty {
+  padding: 28px 18px;
+  border-radius: 10px;
+  border: 1px dashed var(--line-2);
+  background: var(--surface);
+  text-align: center;
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+
+.backup-empty p {
+  margin: 0;
+  line-height: 1.55;
+}
+
+.backup-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.settings .backup-table-wrap .set-table {
+  border: none;
+  border-radius: 0;
+}
+
+.backup-provider-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+  font-weight: 550;
+}
+
+.backup-table .backup-when {
+  white-space: nowrap;
+}
+
+.backup-table .backup-items {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-2);
+  font-size: 12px;
+}
+
 .settings .close-choices {
   display: flex;
   flex-direction: column;

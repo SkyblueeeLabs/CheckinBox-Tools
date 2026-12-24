@@ -12,6 +12,7 @@ vi.mock("../../lib/api", async (importOriginal) => {
       listChatBackups: vi.fn(),
       deleteChatBackup: vi.fn(),
       deleteOldChatBackups: vi.fn(),
+      setBackupRetention: vi.fn(),
     },
   };
 });
@@ -112,5 +113,28 @@ describe("BackupPanel（换号备份管理）", () => {
     fireEvent.click(await screen.findByRole("button", { name: "批量清理" }));
     await waitFor(() => expect(api.deleteOldChatBackups).toHaveBeenCalledWith(30));
     expect(screen.getByText(/已清理 1 份旧备份/)).toBeInTheDocument();
+  });
+
+  it("自动清理超期备份默认开启并保留 30 天，支持开关切换与自定义天数保存", async () => {
+    const onRetentionChange = vi.fn().mockResolvedValue(undefined);
+    render(
+      <BackupPanel
+        providerNames={names}
+        providerAccents={accents}
+        onRetentionChange={onRetentionChange}
+      />
+    );
+
+    const toggle = (await screen.findByLabelText("自动清理超期备份")) as HTMLInputElement;
+    expect(toggle.checked).toBe(true);
+    expect(screen.getByText("自动保留 30 天")).toBeInTheDocument();
+
+    fireEvent.click(toggle);
+    await waitFor(() => expect(onRetentionChange).toHaveBeenCalledWith(false, 30));
+
+    const daysInput = screen.getByLabelText("保留天数") as HTMLInputElement;
+    fireEvent.change(daysInput, { target: { value: "14" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存天数" }));
+    await waitFor(() => expect(onRetentionChange).toHaveBeenCalledWith(true, 14));
   });
 });

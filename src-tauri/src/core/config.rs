@@ -438,6 +438,38 @@ impl AutoSwitchConfig {
     }
 }
 
+fn default_backup_keep_days() -> u32 {
+    30
+}
+
+/// 换号聊天记录历史备份的自动保留策略（默认开启，只保留最近 30 天，超期自动删除）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupRetentionConfig {
+    /// 是否自动删除超期备份（默认开启）
+    #[serde(default = "default_true")]
+    pub auto_prune_enabled: bool,
+    /// 自动保留天数（默认 30 天，范围 1–3650）
+    #[serde(default = "default_backup_keep_days")]
+    pub keep_days: u32,
+}
+
+impl Default for BackupRetentionConfig {
+    fn default() -> Self {
+        Self {
+            auto_prune_enabled: true,
+            keep_days: default_backup_keep_days(),
+        }
+    }
+}
+
+impl BackupRetentionConfig {
+    pub fn normalized(mut self) -> Self {
+        self.keep_days = self.keep_days.clamp(1, 3650);
+        self
+    }
+}
+
 /// 应用配置。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -453,6 +485,9 @@ pub struct AppConfig {
     /// 自动更新设置。
     #[serde(default)]
     pub update: UpdateConfig,
+    /// 历史备份自动保留策略（默认开启，保留最近 30 天）。
+    #[serde(default)]
+    pub backup_retention: BackupRetentionConfig,
     /// 每个 agent 当前激活（默认使用）的账号 id。
     /// 「多账号切换」就是改这个值。
     #[serde(default)]
@@ -542,6 +577,7 @@ impl Default for AppConfig {
             workbuddy_automation: WorkbuddyAutomationConfig::default(),
             auto_switch: BTreeMap::new(),
             update: UpdateConfig::default(),
+            backup_retention: BackupRetentionConfig::default(),
             // 全新安装：默认值已经是「换号同步聊天记录=开」，无需再迁移一次
             chat_sync_default_on_migrated: true,
             active_accounts: BTreeMap::new(),
@@ -977,5 +1013,26 @@ mod tests {
         assert!(json.contains("\"autoSwitch\""));
         let back: AppConfig = serde_json::from_str(&json).unwrap();
         assert_eq!(back.auto_switch_of("trae"), trae);
+    }
+
+    #[test]
+    fn 历史备份保留策略默认开启30天并兼容旧配置() {
+        let old: AppConfig = serde_json::from_str("{}").unwrap();
+        assert!(old.backup_retention.auto_prune_enabled);
+        assert_eq!(old.backup_retention.keep_days, 30);
+
+        let mut cfg = AppConfig::default();
+        cfg.backup_retention = BackupRetentionConfig {
+            auto_prune_enabled: false,
+            keep_days: 0,
+        }
+        .normalized();
+        assert!(!cfg.backup_retention.auto_prune_enabled);
+        assert_eq!(cfg.backup_retention.keep_days, 1);
+
+        let json = serde_json::to_string(&cfg).unwrap();
+        assert!(json.contains("\"backupRetention\""));
+        let back: AppConfig = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.backup_retention, cfg.backup_retention);
     }
 }

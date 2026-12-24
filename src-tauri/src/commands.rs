@@ -2790,6 +2790,48 @@ pub async fn delete_old_chat_backups(
     Ok(crate::core::chat_sync::list_backups())
 }
 
+/// 设置换号历史备份的自动保留策略（默认开启，只保留最近 30 天，超期自动删除）。
+/// 开启或调小保留天数时会立即执行一次超期清理。
+#[tauri::command]
+pub async fn set_backup_retention(
+    state: State<'_, AppState>,
+    enabled: bool,
+    keep_days: u32,
+) -> Result<AppConfig, String> {
+    if keep_days == 0 {
+        return Err("保留天数至少为 1 天".into());
+    }
+    let retention = crate::core::config::BackupRetentionConfig {
+        auto_prune_enabled: enabled,
+        keep_days,
+    }
+    .normalized();
+    let cfg = state.update_config(|config| {
+        config.backup_retention = retention.clone();
+        Ok(())
+    })?;
+    if retention.auto_prune_enabled {
+        let days = retention.keep_days;
+        let _ = tokio::task::spawn_blocking(move || {
+            let _ = crate::core::chat_sync::delete_backups_older_than(days);
+        })
+        .await;
+    }
+    Ok(cfg)
+}
+
+/// 若已开启「自动清理超期备份」，在后台异步删掉早于保留天数的换号聊天备份。
+fn spawn_auto_prune_chat_backups(config: &AppConfig) {
+    let retention = config.backup_retention.clone().normalized();
+    if !retention.auto_prune_enabled {
+        return;
+    }
+    let days = retention.keep_days;
+    tokio::task::spawn_blocking(move || {
+        let _ = crate::core::chat_sync::delete_backups_older_than(days);
+    });
+}
+
 /// 列出客户端登录态的多代备份（可回滚）。
 #[tauri::command]
 pub async fn list_client_login_backups(
@@ -4379,6 +4421,10 @@ async fn switch_account_with_launch(
     }) {
         outcome.config_error = Some(format!("保存当前账号设置失败：{error}"));
     }
+    if chat_sync_enabled {
+        let cfg = state.config.lock().unwrap().clone();
+        spawn_auto_prune_chat_backups(&cfg);
+    }
     Ok(outcome)
 }
 
@@ -5682,6 +5728,12 @@ async fn evaluate_and_run_auto_switch(
 ///      （受「自动同步」开关控制）。**跨天时不看间隔，强制同步一次**，
 ///      这样「今天已签 / 今天可签」不会停在昨天的状态。
 pub async fn scheduler_loop(app: AppHandle) {
+    // 启动时按保留策略自动清理一次超期换号聊天备份（默认保留 30 天）
+    if let Some(state) = app.try_state::<AppState>() {
+        let config = state.config.lock().unwrap().clone();
+        spawn_auto_prune_chat_backups(&config);
+    }
+
     loop {
         tokio::time::sleep(std::time::Duration::from_secs(30)).await;
 
@@ -5717,6 +5769,10 @@ pub async fn scheduler_loop(app: AppHandle) {
             let sched = state.scheduler.lock().unwrap();
             sched.date != today
         };
+
+        if day_changed {
+            spawn_auto_prune_chat_backups(&config);
+        }
 
         // 跨天重排计划（各 agent 用自己的时间窗）
         {

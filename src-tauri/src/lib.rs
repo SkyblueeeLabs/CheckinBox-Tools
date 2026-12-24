@@ -105,6 +105,7 @@ pub fn run() {
             commands::list_chat_backups,
             commands::delete_chat_backup,
             commands::delete_old_chat_backups,
+            commands::set_backup_retention,
             commands::list_client_login_backups,
             commands::restore_client_login_backup,
             commands::delete_client_login_backup,

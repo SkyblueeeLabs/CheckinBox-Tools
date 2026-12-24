@@ -605,6 +605,11 @@ export interface InstallInfo {
   oldInstalls: OldInstallInfo[];
 }
 
+export interface BackupRetentionConfig {
+  autoPruneEnabled: boolean;
+  keepDays: number;
+}
+
 export interface AppConfig {
   scheduler: SchedulerConfig;
   /** WorkBuddy 专属自动化（自动派猫等） */
@@ -613,6 +618,8 @@ export interface AppConfig {
   autoSwitch?: Record<string, AutoSwitchConfig>;
   /** 自动更新设置；缺省按默认值处理 */
   update?: UpdateConfig;
+  /** 历史备份自动保留策略（默认开启，只保留最近 30 天） */
+  backupRetention?: BackupRetentionConfig;
   /** 每个 agent 当前激活的账号 id */
   activeAccounts: Record<string, string>;
   alertThresholds: Record<string, number>;

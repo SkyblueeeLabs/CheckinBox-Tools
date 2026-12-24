@@ -1352,6 +1352,26 @@ export default function App() {
     [pushToast]
   );
 
+  const changeBackupRetention = useCallback(
+    async (enabled: boolean, keepDays: number) => {
+      const days = Math.max(1, Math.min(3650, Math.round(keepDays)));
+      try {
+        const cfg = await api.setBackupRetention(enabled, days);
+        setConfig(cfg);
+        pushToast(
+          "ok",
+          enabled
+            ? `已开启超期备份自动清理（保留最近 ${days} 天）`
+            : "已关闭超期备份自动清理"
+        );
+      } catch (e) {
+        pushToast("err", `保存备份保留策略失败：${e}`);
+        throw e;
+      }
+    },
+    [pushToast]
+  );
+
   const testNotification = useCallback(async () => {
     try {
       await api.sendTestNotification();
@@ -1975,6 +1995,8 @@ export default function App() {
             onTestNotification={() => void testNotification()}
             onStartTour={startTour}
             onOpenChangelog={() => setChangelogOpen(true)}
+            onOpenWebsite={openWebsite}
+            onBackupRetentionChange={changeBackupRetention}
             focusBlock={settingsFocus}
           />
         ) : inWebPerks ? (

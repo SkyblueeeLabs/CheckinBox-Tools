@@ -1,13 +1,19 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, fmtBytes, fmtDateTime } from "../lib/api";
-import type { ChatBackupEntry } from "../lib/types";
+import type { BackupRetentionConfig, ChatBackupEntry } from "../lib/types";
 
 interface Props {
   /** provider id -> 显示名（来自 overview.providers） */
   providerNames: Record<string, string>;
   /** 每个 provider 的主题色，用于小圆点 */
   providerAccents: Record<string, string>;
+  /** 历史备份自动保留策略（默认自动开启，保留 30 天） */
+  retention?: BackupRetentionConfig;
+  /** 保存保留策略并触发一次超期清理 */
+  onRetentionChange?: (enabled: boolean, keepDays: number) => Promise<void> | void;
 }
+
+const DEFAULT_KEEP_DAYS = 30;
 
 /**
  * 换号聊天记录备份管理（设置页「历史备份」tab）。
@@ -16,16 +22,28 @@ interface Props {
  * 这些**换号前的现场备份**。账号归档（`<账号id>\payload`）是同步功能本身的数据源，
  * 不在这里列出、也不允许删除 —— 删了对应账号的历史就回不来了。
  *
- * 删除是**不可撤销**的，所以每条都要用户确认；批量清理只处理时间能解析出来的
- * 旧备份（后端同样拒绝删时间未知的条目）。
+ * 默认自动开启「只保留最近 30 天，超期自动删除」，应用启动、跨天和换号后自动清理；
+ * 删除操作不可撤销，单条或手动批量清理前仍需用户确认。
  */
-export default function BackupPanel({ providerNames, providerAccents }: Props) {
+export default function BackupPanel({
+  providerNames,
+  providerAccents,
+  retention,
+  onRetentionChange,
+}: Props) {
+  const autoPruneEnabled = retention?.autoPruneEnabled ?? true;
+  const savedKeepDays = retention?.keepDays ?? DEFAULT_KEEP_DAYS;
+
   const [entries, setEntries] = useState<ChatBackupEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [keepDays, setKeepDays] = useState(30);
+  const [keepDaysInput, setKeepDaysInput] = useState(String(savedKeepDays));
+
+  useEffect(() => {
+    setKeepDaysInput(String(savedKeepDays));
+  }, [savedKeepDays]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -42,6 +60,39 @@ export default function BackupPanel({ providerNames, providerAccents }: Props) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  const parsedDays = (() => {
+    const n = Math.round(Number(keepDaysInput));
+    if (!Number.isFinite(n) || n < 1) return null;
+    return Math.min(3650, n);
+  })();
+
+  const isDaysDirty = parsedDays !== null && parsedDays !== savedKeepDays;
+
+  const saveRetention = async (nextEnabled: boolean, nextDays: number) => {
+    const days = Math.max(1, Math.min(3650, Math.round(nextDays)));
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      if (onRetentionChange) {
+        await onRetentionChange(nextEnabled, days);
+      } else {
+        await api.setBackupRetention(nextEnabled, days);
+      }
+      setKeepDaysInput(String(days));
+      if (nextEnabled) {
+        setEntries(await api.listChatBackups());
+        setNotice(`已开启自动清理：只保留最近 ${days} 天内的备份，超期自动删除`);
+      } else {
+        setNotice("已关闭自动清理超期备份");
+      }
+    } catch (e) {
+      setError(`保存保留策略失败：${e}`);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const removeOne = async (entry: ChatBackupEntry) => {
     const name = providerNames[entry.provider] ?? entry.provider;
@@ -63,8 +114,8 @@ export default function BackupPanel({ providerNames, providerAccents }: Props) {
   };
 
   const removeOld = async () => {
-    const days = Math.round(keepDays);
-    if (!Number.isFinite(days) || days < 1) return;
+    const days = parsedDays ?? savedKeepDays;
+    if (days < 1) return;
     const candidates = entries.filter(
       (e) => e.createdAtMs > 0 && e.createdAtMs < Date.now() - days * 24 * 3600 * 1000
     );
@@ -97,91 +148,152 @@ export default function BackupPanel({ providerNames, providerAccents }: Props) {
 
   return (
     <div className="set-block backup-panel">
-      <div className="set-block-head">
-        <h3>换号聊天记录备份</h3>
-        <button className="btn small" onClick={() => void load()} disabled={loading || busy}>
-          {loading ? "读取中…" : "刷新"}
-        </button>
-      </div>
-      <p className="set-hint">
-        每次「切换客户端账号」并开启聊天记录同步时，会先把现场聊天数据完整备份到这里
-        （<code>chat_history\&lt;平台&gt;\_backups\&lt;操作id&gt;\</code>）。
-        备份不会自动清理；确认换号无误后可以在这里删掉旧的。
-        <b> 账号归档不在列表中</b>——它是同步功能的数据源，删除会导致该账号的历史丢失。
-      </p>
-
-      {error && <p className="backup-msg err">{error}</p>}
-      {notice && <p className="backup-msg ok">{notice}</p>}
-
-      <div className="backup-summary">
-        <span>
-          共 <b>{entries.length}</b> 份 · 合计 <b>{fmtBytes(totalBytes)}</b>
-        </span>
-        <span className="backup-cleanup">
-          <span className="sched-hint">保留最近</span>
-          <input
-            className="backup-days"
-            type="number"
-            min={1}
-            max={3650}
-            value={keepDays}
-            onChange={(e) => setKeepDays(Number(e.target.value))}
-          />
-          <span className="sched-hint">天，更早的</span>
-          <button className="btn small danger" onClick={() => void removeOld()} disabled={busy || loading}>
-            批量清理
-          </button>
-        </span>
-      </div>
-
-      {loading ? (
-        <p className="set-hint">正在读取备份…</p>
-      ) : entries.length === 0 ? (
-        <div className="empty-state">
-          <p>还没有换号备份。开启「换号同步聊天记录」并切换一次客户端账号后，这里会出现备份。</p>
+      <div className="backup-head">
+        <div className="backup-head-main">
+          <h3 className="backup-title">换号聊天记录备份</h3>
+          <span className={`backup-status-pill ${autoPruneEnabled ? "is-on" : ""}`}>
+            {autoPruneEnabled ? `自动保留 ${savedKeepDays} 天` : "自动清理已关闭"}
+          </span>
         </div>
-      ) : (
-        <table className="set-table backup-table">
-          <thead>
-            <tr>
-              <th>平台</th>
-              <th>备份时间</th>
-              <th className="r">大小</th>
-              <th className="r">文件</th>
-              <th>内容</th>
-              <th className="r">操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            {entries.map((e) => (
-              <tr key={`${e.provider}:${e.opId}`}>
-                <td>
-                  <span
-                    className="set-dot"
-                    style={{ background: providerAccents[e.provider] ?? "#999" }}
-                  />
-                  {providerNames[e.provider] ?? e.provider}
-                </td>
-                <td className="backup-when">{fmtDateTime(e.createdAtMs)}</td>
-                <td className="r num">{fmtBytes(e.bytes)}</td>
-                <td className="r num">{e.files}</td>
-                <td className="backup-items" title={e.items.join("\n")}>
-                  {e.items.length > 0 ? e.items.join("、") : "—"}
-                </td>
-                <td className="r">
-                  <button
-                    className="btn small danger"
-                    onClick={() => void removeOne(e)}
-                    disabled={busy}
-                  >
-                    删除
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+        <div className="backup-head-actions">
+          <span className="backup-stats-pill num">
+            共 <b>{entries.length}</b> 份 · <b>{fmtBytes(totalBytes)}</b>
+          </span>
+          <button
+            type="button"
+            className="btn small"
+            onClick={() => void load()}
+            disabled={loading || busy}
+          >
+            {loading ? "读取中…" : "刷新"}
+          </button>
+        </div>
+      </div>
+
+      <div className="backup-body">
+        <div className="backup-policy-bar">
+          <div className="backup-policy-toggle">
+            <label className="switch">
+              <input
+                type="checkbox"
+                aria-label="自动清理超期备份"
+                checked={autoPruneEnabled}
+                disabled={busy}
+                onChange={(e) => void saveRetention(e.target.checked, parsedDays ?? savedKeepDays)}
+              />
+              <span className="backup-policy-title">自动清理超期备份</span>
+            </label>
+            <span className="backup-policy-desc">
+              {autoPruneEnabled
+                ? `默认只保留最近 ${savedKeepDays} 天内的备份，启动、跨天与换号后自动删除超期条目。`
+                : "关闭后不会自动删除旧备份，需在此手动清理。"}
+            </span>
+          </div>
+
+          <div className="backup-cleanup">
+            <span className="sched-hint">保留最近</span>
+            <input
+              className="backup-days"
+              aria-label="保留天数"
+              type="number"
+              min={1}
+              max={3650}
+              value={keepDaysInput}
+              disabled={busy}
+              onChange={(e) => setKeepDaysInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && parsedDays !== null && isDaysDirty) {
+                  void saveRetention(autoPruneEnabled, parsedDays);
+                }
+              }}
+            />
+            <span className="sched-hint">天</span>
+            {isDaysDirty && parsedDays !== null && (
+              <button
+                type="button"
+                className="btn small primary"
+                disabled={busy}
+                onClick={() => void saveRetention(autoPruneEnabled, parsedDays)}
+              >
+                保存天数
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn small danger"
+              onClick={() => void removeOld()}
+              disabled={busy || loading || parsedDays === null}
+            >
+              批量清理
+            </button>
+          </div>
+        </div>
+
+        <p className="set-hint backup-hint">
+          每次「切换客户端账号」并开启聊天记录同步时，会先把现场聊天数据完整备份到{" "}
+          <code>chat_history\&lt;平台&gt;\_backups\&lt;操作id&gt;\</code>。
+          <b> 账号归档不在列表中</b>——它是同步功能的数据源，不会被自动或手动清理。
+        </p>
+
+        {error && <p className="backup-msg err">{error}</p>}
+        {notice && <p className="backup-msg ok">{notice}</p>}
+
+        {loading ? (
+          <div className="backup-empty">
+            <p>正在读取备份…</p>
+          </div>
+        ) : entries.length === 0 ? (
+          <div className="backup-empty">
+            <p>还没有换号备份。开启「换号同步聊天记录」并切换一次客户端账号后，这里会出现备份。</p>
+          </div>
+        ) : (
+          <div className="backup-table-wrap">
+            <table className="set-table backup-table">
+              <thead>
+                <tr>
+                  <th>平台</th>
+                  <th>备份时间</th>
+                  <th className="r">大小</th>
+                  <th className="r">文件</th>
+                  <th>内容</th>
+                  <th className="r">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                {entries.map((e) => (
+                  <tr key={`${e.provider}:${e.opId}`}>
+                    <td>
+                      <span className="backup-provider-cell">
+                        <span
+                          className="set-dot"
+                          style={{ background: providerAccents[e.provider] ?? "#999" }}
+                        />
+                        <span>{providerNames[e.provider] ?? e.provider}</span>
+                      </span>
+                    </td>
+                    <td className="backup-when">{fmtDateTime(e.createdAtMs)}</td>
+                    <td className="r num">{fmtBytes(e.bytes)}</td>
+                    <td className="r num">{e.files}</td>
+                    <td className="backup-items" title={e.items.join("\n")}>
+                      {e.items.length > 0 ? e.items.join("、") : "—"}
+                    </td>
+                    <td className="r">
+                      <button
+                        type="button"
+                        className="btn small danger"
+                        onClick={() => void removeOne(e)}
+                        disabled={busy}
+                      >
+                        删除
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

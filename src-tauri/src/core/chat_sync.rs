@@ -871,11 +871,20 @@ fn delete_backup_in(root: &Path, provider: &str, op_id: &str) -> Result<()> {
 /// 删除早于 `days` 天的备份，返回删除条数。时间解析不出来的条目**不删**
 ///（宁可留着让用户手动处理，也不猜）。
 pub fn delete_backups_older_than(days: u32) -> Result<usize> {
-    let cutoff = chrono::Utc::now().timestamp_millis() - (days as i64) * 24 * 3600 * 1000;
+    delete_backups_older_than_in(
+        &chat_history_root(),
+        days,
+        chrono::Utc::now().timestamp_millis(),
+    )
+}
+
+fn delete_backups_older_than_in(root: &Path, days: u32, now_ms: i64) -> Result<usize> {
+    let keep_days = days.max(1) as i64;
+    let cutoff = now_ms - keep_days * 24 * 3600 * 1000;
     let mut removed = 0usize;
-    for entry in list_backups() {
+    for entry in list_backups_in(root) {
         if entry.created_at_ms > 0 && entry.created_at_ms < cutoff {
-            if delete_backup(&entry.provider, &entry.op_id).is_ok() {
+            if delete_backup_in(root, &entry.provider, &entry.op_id).is_ok() {
                 removed += 1;
             }
         }
@@ -1986,6 +1995,28 @@ mod tests {
         assert_eq!(op_timestamp_ms("1700000000000-1234"), 1_700_000_000_000);
         assert_eq!(op_timestamp_ms("bogus"), 0);
         assert_eq!(op_timestamp_ms(""), 0);
+    }
+
+    #[test]
+    fn 自动按天清理备份_只删超期且时间可解析的条目() {
+        let tmp = TempDir::new("backup-prune-days");
+        let root = tmp.0.join("chat_history");
+        let day_ms: i64 = 24 * 3600 * 1000;
+        let now_ms: i64 = 1_800_000_000_000;
+        let old_op = format!("{}-1", now_ms - 31 * day_ms);
+        let fresh_op = format!("{}-2", now_ms - 10 * day_ms);
+
+        write_file(&root.join(format!("workbuddy/_backups/{old_op}/db.sqlite")), b"old");
+        write_file(&root.join(format!("workbuddy/_backups/{fresh_op}/db.sqlite")), b"new");
+        write_file(&root.join("qoder/_backups/unknown-name/main.sqlite"), b"keep");
+        write_file(&root.join("workbuddy/accA/payload/db.sqlite"), b"archive");
+
+        let removed = delete_backups_older_than_in(&root, 30, now_ms).unwrap();
+        assert_eq!(removed, 1);
+        assert!(!root.join(format!("workbuddy/_backups/{old_op}")).exists());
+        assert!(root.join(format!("workbuddy/_backups/{fresh_op}")).is_dir());
+        assert!(root.join("qoder/_backups/unknown-name").is_dir());
+        assert!(root.join("workbuddy/accA/payload/db.sqlite").is_file());
     }
 
     /// mac 上 Trae 的会话库密钥只存在于客户端进程内存，SIP 禁读 → 永久不支持。

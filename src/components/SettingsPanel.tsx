@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { api } from "../lib/api";
 import type { AppConfig, CloseAction, LightweightStyle, Overview, UpdateSource } from "../lib/types";
 import { updateInstallKindLabel } from "../lib/update";
 import { useMotion, useTheme, type ThemePref } from "../lib/theme";
@@ -6,6 +7,10 @@ import { useCoverRitual, useCoverSound } from "../lib/coverRitual";
 import TimeInput from "./TimeInput";
 import BackupPanel from "./BackupPanel";
 import TransferDialog from "./TransferDialog";
+
+const GITHUB_REPO_URL = "https://github.com/SkyblueeeLabs/CheckinBox-Tools";
+const GITHUB_PR_URL = `${GITHUB_REPO_URL}/pulls`;
+const GITHUB_ISSUE_URL = `${GITHUB_REPO_URL}/issues/new`;
 
 const CLOSE_OPTIONS: Array<{ value: CloseAction; label: string; desc: string }> = [
   { value: "ask", label: "每次询问", desc: "弹确认框，自己选最小化还是退出" },
@@ -127,6 +132,10 @@ interface Props {
   onStartTour?: () => void;
   /** 打开更新日志弹窗 */
   onOpenChangelog?: () => void;
+  /** 打开外部网页链接 */
+  onOpenWebsite?: (url: string) => void;
+  /** 修改历史备份自动清理策略 */
+  onBackupRetentionChange?: (enabled: boolean, keepDays: number) => Promise<void> | void;
   /** 从通知等入口跳转过来时，自动展开并定位到指定设置块 */
   focusBlock?: { block: string; nonce: number } | null;
 }
@@ -173,6 +182,8 @@ export default function SettingsPanel({
   onTestNotification,
   onStartTour,
   onOpenChangelog,
+  onOpenWebsite,
+  onBackupRetentionChange,
   focusBlock,
 }: Props) {
   const providers = overview.providers;
@@ -271,9 +282,62 @@ export default function SettingsPanel({
   const updateSourceLabel =
     updateSource === "gitee" ? "国内镜像" : updateSource === "github" ? "GitHub" : "自动源";
 
+  const openExternal = (url: string) => {
+    if (onOpenWebsite) {
+      onOpenWebsite(url);
+    } else {
+      void api.openExternal(url);
+    }
+  };
+
   return (
     <section className="panel settings">
       <div className="settings-wrap">
+        <div className="set-community-banner" role="region" aria-label="开源共建与反馈">
+          <div className="set-community-info">
+            <span className="set-community-mark" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z" />
+              </svg>
+            </span>
+            <div className="set-community-copy">
+              <strong className="set-community-title">开源共建 · 欢迎一起打磨 CheckinBox</strong>
+              <p className="set-community-desc">
+                觉得不错可以点个 Star，觉得不够好欢迎提 PR 一起建设，发现问题随时来提 Issue。
+              </p>
+            </div>
+          </div>
+          <div className="set-community-actions">
+            <button
+              type="button"
+              className="btn small set-community-btn is-star"
+              onClick={() => openExternal(GITHUB_REPO_URL)}
+              title="前往 GitHub 仓库点个 Star"
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M12 2.6l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.5l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.6z" />
+              </svg>
+              点个 Star
+            </button>
+            <button
+              type="button"
+              className="btn small set-community-btn"
+              onClick={() => openExternal(GITHUB_PR_URL)}
+              title="前往 GitHub Pull Requests 参与共建"
+            >
+              参与建设 PR
+            </button>
+            <button
+              type="button"
+              className="btn small set-community-btn"
+              onClick={() => openExternal(GITHUB_ISSUE_URL)}
+              title="前往 GitHub 提交问题或建议"
+            >
+              提 Issue
+            </button>
+          </div>
+        </div>
+
         <div className="set-header">
           <div className="set-tabs" role="tablist">
             <button
@@ -304,7 +368,12 @@ export default function SettingsPanel({
         </div>
 
       {tab === "backups" ? (
-        <BackupPanel providerNames={providerNames} providerAccents={providerAccents} />
+        <BackupPanel
+          providerNames={providerNames}
+          providerAccents={providerAccents}
+          retention={config.backupRetention}
+          onRetentionChange={onBackupRetentionChange}
+        />
       ) : (
         <div className="set-grid">
         <div className="set-group-label">外观与系统</div>
