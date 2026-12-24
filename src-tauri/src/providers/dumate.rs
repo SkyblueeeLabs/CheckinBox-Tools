@@ -7,9 +7,9 @@
 //!   * `<roaming>/qianfan-desktop-app/.cookie-key`：32 字节 AES-256-GCM 密钥；
 //!   * 密文布局为 base64(`[12B iv][16B auth_tag][ciphertext]`)，解密后是 Electron cookies JSON 数组。
 //!
-//! 业务接口同时支持 `dumate.baidu.com`（主）与 `www.dumate.cn`（备），
-//! 主域出现网络错误、裸 403 或 GET 200 空 body 时自动切到备用域；空 200 绝不当作余额 0。
-//! 签到写接口必须携带整套 6 个桌面端请求头，积分按签到前后 `totalPoints` 差值记账。
+//! 业务接口按官方桌面端 `BceConsoleRequest` 优先走 `console.bce.baidu.com`，
+//! 失败时按顺序回退 `dumate.baidu.com` 与 `www.dumate.cn`；空 200 绝不当作余额 0。
+//! 签到写接口必须携带整套桌面端请求头与 `riskContext` 请求体，积分按签到前后 `totalPoints` 差值记账。
 
 use aes_gcm::aead::{Aead, KeyInit};
 use aes_gcm::{Aes256Gcm, Nonce};
@@ -38,7 +38,12 @@ use crate::core::provider::{
 const DEFAULT_DUMATE_VERSION: &str = "1.0.104";
 
 /// 生产域名，按优先级排列：主域返回完整 JSON 时才采用，否则回退备用域。
-const HOSTS: [&str; 2] = ["https://dumate.baidu.com", "https://www.dumate.cn"];
+/// 官方桌面端 `BceConsoleRequest` 统一请求 `console.bce.baidu.com`。
+const HOSTS: [&str; 3] = [
+    "https://console.bce.baidu.com",
+    "https://dumate.baidu.com",
+    "https://www.dumate.cn",
+];
 
 const LOGIN_BONUS_INFO_PATH: &str = "/api/dumate/points/loginBonusInfo";
 const LOGIN_BONUS_PATH: &str = "/api/dumate/points/loginBonus";
@@ -193,12 +198,13 @@ impl DumateProvider {
     ) -> Result<Attempt> {
         let url = format!("{host}{path}");
         let headers = desktop_request_headers(host, cookie, account_id, cred)?;
+        let body = build_login_bonus_body(cookie, account_id, cred);
 
         let resp = match self
             .http
             .post(&url)
             .headers(headers)
-            .json(&json!({}))
+            .json(&body)
             .send()
             .await
         {
@@ -263,8 +269,13 @@ impl Provider for DumateProvider {
 
     async fn status(&self, account: &Account, cred: &Value) -> Result<CheckinStatus> {
         let mut cookie = cred_cookie(cred)?;
+        let effective_cred = enrich_cred_from_local(cred);
         let body = self
-            .get_json(LOGIN_BONUS_INFO_PATH, &mut cookie, Some((&account.id, cred)))
+            .get_json(
+                LOGIN_BONUS_INFO_PATH,
+                &mut cookie,
+                Some((&account.id, &effective_cred)),
+            )
             .await?;
         let (status, _total) = parse_login_bonus_info(&body)?;
         Ok(status)
@@ -272,8 +283,13 @@ impl Provider for DumateProvider {
 
     async fn claim(&self, account: &Account, cred: &Value) -> Result<ClaimOutcome> {
         let mut cookie = cred_cookie(cred)?;
+        let effective_cred = enrich_cred_from_local(cred);
         let before_body = self
-            .get_json(LOGIN_BONUS_INFO_PATH, &mut cookie, Some((&account.id, cred)))
+            .get_json(
+                LOGIN_BONUS_INFO_PATH,
+                &mut cookie,
+                Some((&account.id, &effective_cred)),
+            )
             .await?;
         let (before_status, before_total) = parse_login_bonus_info(&before_body)?;
         if before_status.state == ClaimState::Claimed {
@@ -281,12 +297,18 @@ impl Provider for DumateProvider {
         }
 
         let post_body = self
-            .post_checkin_json(LOGIN_BONUS_PATH, &cookie, &account.id, cred)
+            .post_checkin_json(LOGIN_BONUS_PATH, &cookie, &account.id, &effective_cred)
             .await?;
         if let Some(code) = post_body.get("code").and_then(value_to_i64) {
             if code == 410105 {
+                let msg = response_error_message(&post_body);
+                if msg.is_empty() {
+                    return Err(anyhow!(
+                        "签到受客户端版本限制（410105），请更新 DuMate 客户端后重新导入"
+                    ));
+                }
                 return Err(anyhow!(
-                    "签到受客户端版本限制（410105），请更新 DuMate 客户端后重新导入"
+                    "签到受客户端版本限制（410105）：{msg}，请更新 DuMate 客户端后重新导入"
                 ));
             }
             if code != 0 {
@@ -306,7 +328,11 @@ impl Provider for DumateProvider {
         }
 
         let after_body = self
-            .get_json(LOGIN_BONUS_INFO_PATH, &mut cookie, Some((&account.id, cred)))
+            .get_json(
+                LOGIN_BONUS_INFO_PATH,
+                &mut cookie,
+                Some((&account.id, &effective_cred)),
+            )
             .await?;
         let (_after_status, after_total) = parse_login_bonus_info(&after_body)?;
         let delta = (after_total - before_total).max(0);
@@ -367,6 +393,8 @@ fn discover_local_accounts() -> Result<Vec<(Account, Value)>> {
         ));
     }
     let dumate_version = read_dumate_version(&data_dir);
+    let local_device_id = read_local_device_id(&data_dir);
+    let local_channel = read_local_channel(&data_dir);
     let now_sec = Utc::now().timestamp() as f64;
 
     // 每项：(account_id, label, cookie_header)
@@ -438,7 +466,9 @@ fn discover_local_accounts() -> Result<Vec<(Account, Value)>> {
 
     let mut result = Vec::new();
     for (account_id, label, cookie) in found {
-        let device_id = derive_device_id(&format!("dumate-{}", account_id));
+        let device_id = local_device_id
+            .clone()
+            .unwrap_or_else(|| derive_device_id(&format!("dumate-{}", account_id)));
         let account = Account {
             id: account_id.clone(),
             provider: "dumate".to_string(),
@@ -447,33 +477,90 @@ fn discover_local_accounts() -> Result<Vec<(Account, Value)>> {
             last_used: None,
             origin: "本机 DuMate 桌面端".to_string(),
         };
-        let cred = json!({
-            "cookie": cookie,
-            "bce_account_id": account_id.clone(),
-            "device_id": device_id,
-            "dumate_version": dumate_version.clone(),
-            "display_name": label.clone(),
-        });
-        result.push((account, cred));
+        let mut cred_map = serde_json::Map::new();
+        cred_map.insert("cookie".to_string(), json!(cookie));
+        cred_map.insert("bce_account_id".to_string(), json!(account_id.clone()));
+        cred_map.insert("device_id".to_string(), json!(device_id));
+        cred_map.insert("dumate_version".to_string(), json!(dumate_version.clone()));
+        cred_map.insert("display_name".to_string(), json!(label.clone()));
+        if let Some(ref channel) = local_channel {
+            cred_map.insert("channel".to_string(), json!(channel));
+        }
+        result.push((account, Value::Object(cred_map)));
     }
     Ok(result)
 }
 
 fn read_dumate_version(data_dir: &Path) -> String {
+    read_dumate_version_opt(data_dir).unwrap_or_else(|| DEFAULT_DUMATE_VERSION.to_string())
+}
+
+fn read_dumate_version_opt(data_dir: &Path) -> Option<String> {
     let path = data_dir.join("app.json");
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return DEFAULT_DUMATE_VERSION.to_string();
-    };
-    let Ok(value) = serde_json::from_str::<Value>(&text) else {
-        return DEFAULT_DUMATE_VERSION.to_string();
-    };
+    let text = std::fs::read_to_string(path).ok()?;
+    let value = serde_json::from_str::<Value>(&text).ok()?;
     value
         .get("fileAssociationSyncVersion")
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .unwrap_or(DEFAULT_DUMATE_VERSION)
-        .to_string()
+        .map(str::to_string)
+}
+
+fn read_local_device_id(data_dir: &Path) -> Option<String> {
+    let path = data_dir
+        .join("qianfan_desk_xdg")
+        .join("data")
+        .join("sts")
+        .join("device_id.json");
+    let text = std::fs::read_to_string(path).ok()?;
+    let value = serde_json::from_str::<Value>(&text).ok()?;
+    value
+        .get("device_id")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| is_valid_device_id(s))
+        .map(str::to_string)
+}
+
+fn read_local_channel(data_dir: &Path) -> Option<String> {
+    let path = data_dir.join("channel_distributor");
+    let text = std::fs::read_to_string(path).ok()?;
+    let trimmed = text.trim();
+    if trimmed.is_empty() || trimmed.len() > 64 {
+        return None;
+    }
+    Some(trimmed.to_string())
+}
+
+/// 兼容老版本已导入凭据：若本机安装了 DuMate 桌面端，自动补齐最新版本号、真实设备 ID 与渠道号，
+/// 用户无需重新导入即可通过新版签到校验。
+fn enrich_cred_from_local(cred: &Value) -> Value {
+    let Some(data_dir) = appdata::roaming().map(|d| d.join("qianfan-desktop-app")) else {
+        return cred.clone();
+    };
+    let mut enriched = cred.clone();
+    let Some(obj) = enriched.as_object_mut() else {
+        return enriched;
+    };
+    if let Some(ver) = read_dumate_version_opt(&data_dir) {
+        obj.insert("dumate_version".to_string(), json!(ver));
+    }
+    if let Some(dev_id) = read_local_device_id(&data_dir) {
+        obj.insert("device_id".to_string(), json!(dev_id));
+    }
+    let has_channel = obj
+        .get("channel")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .is_some();
+    if !has_channel {
+        if let Some(channel) = read_local_channel(&data_dir) {
+            obj.insert("channel".to_string(), json!(channel));
+        }
+    }
+    enriched
 }
 
 /// 解密 Electron Cookie 密文：base64(`[12B iv][16B auth_tag][ciphertext]`)。
@@ -553,21 +640,45 @@ pub fn cookies_to_header(cookies: &[Value], now_sec: f64) -> String {
     parts.join("; ")
 }
 
+fn strip_outer_quotes(value: &str) -> &str {
+    value.trim().trim_matches(|c| c == '"' || c == '\'')
+}
+
+/// 对齐官方桌面端 `buildCookieHeader`：先剥离首尾已存在的引号，
+/// 仅在含 `:` / `|` / `;` / `=` / 空白时用双引号包裹，避免把 Electron 自带的双引号值二次包成 `'"..."'`。
 fn format_cookie_value(value: &str) -> String {
-    let needs_quote = value.chars().any(|c| {
-        c.is_whitespace()
-            || matches!(c, ':' | '|' | ';' | '=' | '"' | '\'')
-    });
+    let inner = strip_outer_quotes(value);
+    let needs_quote = inner
+        .chars()
+        .any(|c| c.is_whitespace() || matches!(c, ':' | '|' | ';' | '='));
     if !needs_quote {
-        return value.to_string();
+        return inner.to_string();
     }
-    if !value.contains('"') {
-        format!("\"{value}\"")
-    } else if !value.contains('\'') {
-        format!("'{value}'")
+    if !inner.contains('"') {
+        format!("\"{inner}\"")
+    } else if !inner.contains('\'') {
+        format!("'{inner}'")
     } else {
-        value.to_string()
+        inner.to_string()
     }
+}
+
+/// 规范化整条 Cookie 请求头：修复旧版本已保存凭据中可能出现的 `'"..."'` 双重引号，
+/// 使老用户无需重新导入即可兼容 `console.bce.baidu.com`。
+pub fn normalize_cookie_header(header: &str) -> String {
+    split_cookie_header(header)
+        .into_iter()
+        .filter_map(|part| {
+            let (name, value) = part.split_once('=')?;
+            let name = name.trim();
+            if name.is_empty() {
+                None
+            } else {
+                Some(format!("{name}={}", format_cookie_value(value)))
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
 }
 
 /// 按分号切分 Cookie 头（引号内的分号不切）。
@@ -606,21 +717,12 @@ pub fn split_cookie_header(header: &str) -> Vec<String> {
     parts
 }
 
-/// 取第一个同名 Cookie 的值（去掉外层成对引号）。
+/// 取第一个同名 Cookie 的值（剥离外层所有成对或嵌套引号）。
 pub fn extract_cookie_value(header: &str, name: &str) -> Option<String> {
     for part in split_cookie_header(header) {
         if let Some((key, value)) = part.split_once('=') {
             if key.trim() == name {
-                let mut val = value.trim();
-                if val.len() >= 2 {
-                    let bytes = val.as_bytes();
-                    let first = bytes[0] as char;
-                    let last = bytes[val.len() - 1] as char;
-                    if (first == '"' && last == '"') || (first == '\'' && last == '\'') {
-                        val = &val[1..val.len() - 1];
-                    }
-                }
-                return Some(val.to_string());
+                return Some(strip_outer_quotes(value).to_string());
             }
         }
     }
@@ -728,6 +830,14 @@ pub fn derive_device_id(seed: &str) -> String {
 // 请求头
 // ---------------------------------------------------------------------------
 
+fn host_referer(host: &str) -> String {
+    if host == "https://console.bce.baidu.com" {
+        format!("{host}/")
+    } else {
+        format!("{host}/app")
+    }
+}
+
 fn web_headers(host: &str, cookie: &str) -> Result<HeaderMap> {
     let mut headers = HeaderMap::new();
     headers.insert(
@@ -745,7 +855,7 @@ fn web_headers(host: &str, cookie: &str) -> Result<HeaderMap> {
     );
     headers.insert(
         REFERER,
-        HeaderValue::from_str(&format!("{host}/app"))
+        HeaderValue::from_str(&host_referer(host))
             .map_err(|_| anyhow!("DuMate Referer 非法"))?,
     );
     headers.insert(
@@ -756,7 +866,7 @@ fn web_headers(host: &str, cookie: &str) -> Result<HeaderMap> {
     Ok(headers)
 }
 
-/// 桌面端完整请求头（6 个必需头 + Cookie/Accept/Origin/Referer），用于 `loginBonusInfo` 与 `loginBonus`。
+/// 桌面端完整请求头（桌面端必需头 + Cookie/Accept/Origin/Referer），用于 `loginBonusInfo` 与 `loginBonus`。
 fn desktop_request_headers(
     host: &str,
     cookie: &str,
@@ -779,13 +889,64 @@ fn desktop_request_headers(
     );
     headers.insert(
         REFERER,
-        HeaderValue::from_str(&format!("{host}/app"))
+        HeaderValue::from_str(&host_referer(host))
             .map_err(|_| anyhow!("DuMate Referer 非法"))?,
     );
     Ok(headers)
 }
 
-/// 仅用于 `POST /api/dumate/points/loginBonus` 的 6 个桌面端必需请求头。
+fn resolve_dumate_version(cred: &Value) -> String {
+    cred.get("dumate_version")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(DEFAULT_DUMATE_VERSION)
+        .to_string()
+}
+
+fn resolve_device_id(account_id: &str, cred: &Value) -> String {
+    cred.get("device_id")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| is_valid_device_id(s))
+        .map(str::to_string)
+        .unwrap_or_else(|| derive_device_id(&format!("dumate-{account_id}")))
+}
+
+fn desktop_user_agent(version: &str) -> String {
+    format!(
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) qianfan-desktop-app/{version} Chrome/150.0.7871.114 Electron/43.1.1 Safari/537.36"
+    )
+}
+
+/// 构造 `POST /api/dumate/points/loginBonus` 请求体（携带桌面端 `riskContext`）。
+///
+/// 官方 DuMate 1.0.104 桌面端在签写接口固定提交 `riskContext`（`app` / `js_env` / `ver` / `ua` / `c` / `baiduid`）；
+/// 缺少该结构时后端会返回 `410105`「您当前版本无法参加此活动，请更新成最新版本」。
+pub fn build_login_bonus_body(cookie: &str, account_id: &str, cred: &Value) -> Value {
+    let version = resolve_dumate_version(cred);
+    let ua = desktop_user_agent(&version);
+    let device_id = resolve_device_id(account_id, cred);
+    let mut rc = serde_json::Map::new();
+    rc.insert("app".to_string(), json!("universe"));
+    rc.insert("js_env".to_string(), json!("h5"));
+    rc.insert("jt".to_string(), json!(""));
+    rc.insert("z".to_string(), json!(""));
+    rc.insert("oz".to_string(), json!(""));
+    rc.insert("ver".to_string(), json!(version));
+    rc.insert("ua".to_string(), json!(ua));
+    if let Some(hash) = extract_device_hash(&device_id) {
+        rc.insert("c".to_string(), json!(hash));
+    }
+    if let Some(baiduid) =
+        extract_cookie_value(cookie, "BAIDUID").filter(|s| !s.is_empty() && s.len() <= 256)
+    {
+        rc.insert("baiduid".to_string(), json!(baiduid));
+    }
+    json!({ "riskContext": Value::Object(rc) })
+}
+
+/// 仅用于 `POST /api/dumate/points/loginBonus` 的桌面端必需请求头（含可选 `X-Dumate-Channel`）。
 pub fn desktop_checkin_headers(cookie: &str, account_id: &str, cred: &Value) -> HeaderMap {
     let mut headers = HeaderMap::new();
     headers.insert(
@@ -793,19 +954,12 @@ pub fn desktop_checkin_headers(cookie: &str, account_id: &str, cred: &Value) -> 
         HeaderValue::from_static("desktop"),
     );
 
-    let version = cred
-        .get("dumate_version")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or(DEFAULT_DUMATE_VERSION);
-    if let Ok(val) = HeaderValue::from_str(version) {
+    let version = resolve_dumate_version(cred);
+    if let Ok(val) = HeaderValue::from_str(&version) {
         headers.insert(HeaderName::from_static("dumate-version"), val);
     }
 
-    let ua = format!(
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) qianfan-desktop-app/{version} Chrome/150.0.7871.114 Electron/43.1.1 Safari/537.36"
-    );
+    let ua = desktop_user_agent(&version);
     if let Ok(val) = HeaderValue::from_str(&ua) {
         headers.insert(USER_AGENT, val);
     }
@@ -821,24 +975,43 @@ pub fn desktop_checkin_headers(cookie: &str, account_id: &str, cred: &Value) -> 
         }
     }
 
-    let device_id = cred
-        .get("device_id")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| is_valid_device_id(s))
-        .map(str::to_string)
-        .unwrap_or_else(|| derive_device_id(&format!("dumate-{account_id}")));
+    let device_id = resolve_device_id(account_id, cred);
     if let Ok(val) = HeaderValue::from_str(&device_id) {
         headers.insert(HeaderName::from_static("x-dumate-device-id"), val);
+    }
+
+    if let Some(channel) = cred
+        .get("channel")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        if let Ok(val) = HeaderValue::from_str(channel) {
+            headers.insert(HeaderName::from_static("x-dumate-channel"), val);
+        }
     }
     headers
 }
 
+/// 从设备 ID 中提取 64 位十六进制指纹，兼容 `1|windows.<hex>` / `1|darwin.<hex>` / `1|linux.<hex>`。
+pub fn extract_device_hash(value: &str) -> Option<&str> {
+    let (prefix, rest) = value.split_once('|')?;
+    if prefix.is_empty() || !prefix.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let (platform, hash) = rest.split_once('.')?;
+    if !matches!(platform, "windows" | "darwin" | "linux") {
+        return None;
+    }
+    if hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Some(hash)
+    } else {
+        None
+    }
+}
+
 fn is_valid_device_id(value: &str) -> bool {
-    let Some(rest) = value.strip_prefix("1|windows.") else {
-        return false;
-    };
-    rest.len() == 64 && rest.bytes().all(|b| b.is_ascii_hexdigit())
+    extract_device_hash(value).is_some()
 }
 
 // ---------------------------------------------------------------------------
@@ -1255,9 +1428,8 @@ fn timestamp_to_ms(value: &Value) -> i64 {
 fn cred_cookie(cred: &Value) -> Result<String> {
     cred.get("cookie")
         .and_then(Value::as_str)
-        .map(str::trim)
+        .map(normalize_cookie_header)
         .filter(|s| !s.is_empty())
-        .map(str::to_string)
         .ok_or_else(|| anyhow!("缺少 DuMate Cookie，请重新从本机导入"))
 }
 
@@ -1268,6 +1440,12 @@ fn auth_expired() -> anyhow::Error {
 fn check_business_auth(payload: &Value) -> Result<()> {
     if let Some(code) = payload.get("code").and_then(value_to_i64) {
         if code == 10001 || code == 10006 {
+            return Err(auth_expired());
+        }
+    }
+    if payload.get("success").and_then(Value::as_bool) == Some(false) {
+        let msg = response_error_message(payload);
+        if msg.contains("登录凭证已过期") || msg.contains("重新登录") {
             return Err(auth_expired());
         }
     }
@@ -1309,12 +1487,18 @@ fn collect_set_cookies(resp: &reqwest::Response) -> Vec<String> {
 fn response_error_message(body: &Value) -> String {
     ["message", "msg", "error", "errMsg", "errmsg"]
         .iter()
-        .find_map(|key| {
-            body.get(*key)
+        .find_map(|key| match body.get(*key) {
+            Some(Value::String(s)) => {
+                let t = s.trim();
+                (!t.is_empty()).then(|| t.to_string())
+            }
+            Some(Value::Object(map)) => map
+                .get("global")
                 .and_then(Value::as_str)
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
-                .map(str::to_string)
+                .map(str::to_string),
+            _ => None,
         })
         .unwrap_or_default()
 }
@@ -1683,6 +1867,77 @@ mod tests {
                 .to_str()
                 .unwrap(),
             derive_device_id("dumate-acc-2")
+        );
+    }
+
+    #[test]
+    fn cookie_quoting_and_normalization_avoid_double_quotes() {
+        // Electron 原始值自带双引号时，不应二次包成 '"..."'
+        let cookies = vec![
+            json!({"name": "bce-user-info", "value": "\"abc:123\"", "domain": ".bce.baidu.com"}),
+            json!({"name": "BAIDUID", "value": "XYZ:FG=1", "domain": ".baidu.com"}),
+            json!({"name": "plain", "value": "\"simple\"", "domain": ".baidu.com"}),
+        ];
+        let header = cookies_to_header(&cookies, 0.0);
+        assert_eq!(
+            header,
+            "bce-user-info=\"abc:123\"; BAIDUID=\"XYZ:FG=1\"; plain=simple"
+        );
+        assert_eq!(extract_csrf_token(&header).as_deref(), Some("abc:123"));
+
+        // 修复老版本已保存凭据中的嵌套引号
+        let legacy = "bce-user-info='\"abc:123\"'; BAIDUID=\"XYZ:FG=1\"";
+        let normalized = normalize_cookie_header(legacy);
+        assert_eq!(
+            normalized,
+            "bce-user-info=\"abc:123\"; BAIDUID=\"XYZ:FG=1\""
+        );
+        assert_eq!(extract_csrf_token(legacy).as_deref(), Some("abc:123"));
+    }
+
+    #[test]
+    fn build_login_bonus_body_includes_risk_context_for_windows_and_macos() {
+        let hex_hash = "b".repeat(64);
+        let cred = json!({
+            "device_id": format!("1|darwin.{hex_hash}"),
+            "dumate_version": "1.0.104",
+            "channel": "1064533l"
+        });
+        let cookie = "bce-user-info=\"csrf123\"; BAIDUID=\"BID123:FG=1\"";
+
+        let body = build_login_bonus_body(cookie, "acc-mac", &cred);
+        let rc = body.get("riskContext").expect("缺少 riskContext");
+        assert_eq!(rc["app"], "universe");
+        assert_eq!(rc["js_env"], "h5");
+        assert_eq!(rc["jt"], "");
+        assert_eq!(rc["z"], "");
+        assert_eq!(rc["oz"], "");
+        assert_eq!(rc["ver"], "1.0.104");
+        assert!(rc["ua"].as_str().unwrap().contains("qianfan-desktop-app/1.0.104"));
+        assert_eq!(rc["c"], hex_hash);
+        assert_eq!(rc["baiduid"], "BID123:FG=1");
+
+        let headers = desktop_checkin_headers(cookie, "acc-mac", &cred);
+        assert_eq!(
+            headers.get("x-dumate-channel").unwrap().to_str().unwrap(),
+            "1064533l"
+        );
+        assert_eq!(
+            headers.get("x-dumate-device-id").unwrap().to_str().unwrap(),
+            format!("1|darwin.{hex_hash}")
+        );
+    }
+
+    #[test]
+    fn check_business_auth_handles_bce_global_expired_message() {
+        let expired = json!({
+            "success": false,
+            "message": { "global": "登录凭证已过期，请重新登录" }
+        });
+        assert!(check_business_auth(&expired).is_err());
+        assert_eq!(
+            response_error_message(&expired),
+            "登录凭证已过期，请重新登录"
         );
     }
 
