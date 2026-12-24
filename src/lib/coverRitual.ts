@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 export const COVER_RITUAL_STORAGE_KEY = "checkinbox-cover-ritual";
+export const COVER_SOUND_STORAGE_KEY = "checkinbox-cover-sound";
 export const COVER_UNBOXED_STORAGE_KEY = "checkinbox-cover-unboxed";
 
 export type EggTier = "gold" | "silver" | "bronze";
@@ -54,6 +55,7 @@ export const EGG_TIER_META: Record<EggTier, EggTierMeta> = {
 };
 
 const ritualListeners = new Set<() => void>();
+const soundListeners = new Set<() => void>();
 const unboxedListeners = new Set<() => void>();
 
 function readStorage(key: string): string | null {
@@ -105,6 +107,29 @@ export function useCoverRitual(): [boolean, (enabled: boolean) => void] {
     };
   }, []);
   const update = useCallback((next: boolean) => setCoverRitualEnabled(next), []);
+  return [enabled, update];
+}
+
+export function getCoverSoundEnabled(): boolean {
+  return readStorage(COVER_SOUND_STORAGE_KEY) !== "off";
+}
+
+export function setCoverSoundEnabled(enabled: boolean): void {
+  writeStorage(COVER_SOUND_STORAGE_KEY, enabled ? "on" : "off");
+  soundListeners.forEach((fn) => fn());
+}
+
+export function useCoverSound(): [boolean, (enabled: boolean) => void] {
+  const [enabled, setEnabled] = useState<boolean>(getCoverSoundEnabled);
+  useEffect(() => {
+    const sync = () => setEnabled(getCoverSoundEnabled());
+    soundListeners.add(sync);
+    sync();
+    return () => {
+      soundListeners.delete(sync);
+    };
+  }, []);
+  const update = useCallback((next: boolean) => setCoverSoundEnabled(next), []);
   return [enabled, update];
 }
 

@@ -13,6 +13,7 @@ import {
   useUnboxedToday,
   type EggTier,
 } from "../lib/coverRitual";
+import { playEggCrack, playEggTap } from "../lib/coverSound";
 import { useCountUp } from "../lib/useCountUp";
 
 interface Props {
@@ -33,7 +34,7 @@ interface Props {
 }
 
 type BaseEggState = "done" | "ready" | "manual" | "wait" | "none" | "empty" | "error";
-type EggState = "loading" | "unbox" | BaseEggState;
+type EggState = "loading" | "unbox" | "emptyShell" | BaseEggState;
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const TAU = Math.PI * 2;
@@ -336,7 +337,8 @@ function claimModeOf(group: AgentGroup) {
 function baseStateOf(g: AgentGroup): BaseEggState {
   if (g.accounts.length === 0) return "empty";
   if (g.accounts.every((a) => !!a.error)) return "error";
-  if (claimModeOf(g) === "none") return "none";
+  // 真的领到了优先显示已领蛋；只有未领到时才按「无每日福利」分区显示空壳候选
+  if (claimModeOf(g) === "none" && g.claimedToday === 0) return "none";
   if (g.claimableCount > 0) return g.provider.supportsClaim ? "ready" : "manual";
   if (g.claimedToday > 0) return "done";
   return "wait";
@@ -743,7 +745,7 @@ export default function LaunchScreen({
   const motionOk = motionPref && !prefersReducedMotionNow();
   const loading = overview === null && !loadError;
 
-  // 入场编排：等数据加载完成并完整播完所有入场动效（含 3.2s 窗光与 13 枚蛋落位）后再移除 is-intro
+  // 入场编排：等数据加载完成并完整播完所有入场动效（含 3.2s 窗光与 13 枚蛋落位）后再移除 is-intro。
   const [introActive, setIntroActive] = useState(true);
   useEffect(() => {
     if (!introActive || loading) return;
@@ -751,13 +753,23 @@ export default function LaunchScreen({
     return () => window.clearTimeout(t);
   }, [introActive, loading]);
 
+  // 落位动画只作用于数据到达后的真蛋（骨架占位杯不播 egg-drop），播完一次即摘除动画规则。
+  // 这样后续后台刷新、跨行重排或节点重挂载都不会再触发「全部蛋重新掉一遍」。
+  const [dropDone, setDropDone] = useState(false);
+  useEffect(() => {
+    if (dropDone || loading) return;
+    // 最晚一枚蛋：380ms + 12*54ms 延迟 + 640ms 动画 ≈ 1.67s，留余量取 1.8s
+    const t = window.setTimeout(() => setDropDone(true), 1800);
+    return () => window.clearTimeout(t);
+  }, [dropDone, loading]);
+
   // 纯视觉「再敲一遍」轮次（0 = 今日真实敲蛋状态；> 0 = 本轮视觉重敲，不触发任何后端请求）
   const [replayRound, setReplayRound] = useState(0);
   const [replayCracked, setReplayCracked] = useState<Set<string>>(() => new Set());
   const [chargingIds, setChargingIds] = useState<Set<string>>(() => new Set());
   const [crackingIds, setCrackingIds] = useState<Set<string>>(() => new Set());
   const [crackingAll, setCrackingAll] = useState(false);
-  const [floatPops, setFloatPops] = useState<Record<string, { id: number; text: string; tier: EggTier }>>({});
+  const [floatPops, setFloatPops] = useState<Record<string, { id: number; text: string; tier: EggTier | null }>>({});
   const [pointsPulse, setPointsPulse] = useState(false);
   const [pointsDelta, setPointsDelta] = useState<{ id: number; text: string } | null>(null);
 
@@ -826,7 +838,7 @@ export default function LaunchScreen({
   const eggMetaById = useMemo(() => {
     const map = new Map<
       string,
-      { base: BaseEggState; state: EggState; tier: EggTier; pts: number; claimed: number; total: number; claimable: number }
+      { base: BaseEggState; state: EggState; mode: ReturnType<typeof claimModeOf>; tier: EggTier; pts: number; claimed: number; total: number; claimable: number }
     >();
     for (const g of groups) {
       const pid = g.provider.id;
@@ -836,15 +848,18 @@ export default function LaunchScreen({
       const claimable = g.claimableCount;
       const tier = eggTierOf(pid, dateKey, pts, replayRound);
       let state: EggState = base;
-      if (ritualEnabled && base === "done") {
+      if (ritualEnabled && (base === "done" || base === "wait" || base === "none")) {
         const isOpened = replayRound > 0 ? replayCracked.has(pid) : unboxedToday.has(pid);
         if (!isOpened) {
           state = "unbox";
+        } else if (base === "wait" || base === "none") {
+          state = "emptyShell";
         }
       }
       map.set(pid, {
         base,
         state,
+        mode: claimModeOf(g),
         tier,
         pts,
         claimed,
@@ -865,15 +880,21 @@ export default function LaunchScreen({
     const ready = allGroups.reduce((s, g) => s + g.claimableCount, 0);
     const accountCount = allGroups.reduce((s, g) => s + g.accounts.length, 0);
     let unboxCount = 0;
+    let rewardUnboxCount = 0;
     let crackedCount = 0;
+    let emptyShellCount = 0;
     const crackedTiers: EggTier[] = [];
     for (const g of groups) {
       const meta = eggMetaById.get(g.provider.id);
       if (!meta) continue;
-      if (meta.state === "unbox") unboxCount++;
-      else if (meta.state === "done") {
+      if (meta.state === "unbox") {
+        unboxCount++;
+        if (meta.base === "done") rewardUnboxCount++;
+      } else if (meta.state === "done") {
         crackedCount++;
         crackedTiers.push(meta.tier);
+      } else if (meta.state === "emptyShell") {
+        emptyShellCount++;
       }
     }
     const pct =
@@ -884,7 +905,9 @@ export default function LaunchScreen({
       ready,
       autoReady,
       unboxCount,
+      rewardUnboxCount,
       crackedCount,
+      emptyShellCount,
       crackedTiers,
       accountCount,
       pct,
@@ -928,8 +951,8 @@ export default function LaunchScreen({
     [scheduleTimeout]
   );
 
-  // 抛出蛋盖 + 9 块落地反弹碎壳
-  const spawnCrackPhysics = useCallback((pid: string, tier: EggTier, pts: number) => {
+  // 抛出蛋盖 + 9 块落地反弹碎壳（空壳不飞积分粒子、不脉冲积分表）
+  const spawnCrackPhysics = useCallback((pid: string, tier: EggTier, pts: number, isEmpty = false) => {
     const rt = eggMapRef.current.get(pid);
     const meta = EGG_TIER_META[tier];
     if (!rt) return;
@@ -1020,6 +1043,7 @@ export default function LaunchScreen({
     }
 
     // 3. 前景 Canvas 能量粒子（按金/银/铜配色弧线飞入今日积分里程表）
+    if (isEmpty) return;
     const anchor = pointsAnchorRef.current;
     if (rt.svg && anchor) {
       const sr = rt.svg.getBoundingClientRect();
@@ -1049,9 +1073,25 @@ export default function LaunchScreen({
     }
   }, [triggerPointsPulse]);
 
-  // 完成一颗蛋的破壳展示（显示品质气泡 + 写入已敲状态 + 物理特效）
+  const showFloatPop = useCallback(
+    (pid: string, text: string, tier: EggTier | null) => {
+      const popId = ++popNonceRef.current;
+      setFloatPops((prev) => ({ ...prev, [pid]: { id: popId, text, tier } }));
+      scheduleTimeout(() => {
+        setFloatPops((prev) => (prev[pid]?.id === popId ? (() => {
+          const copy = { ...prev };
+          delete copy[pid];
+          return copy;
+        })() : prev));
+      }, 1300);
+    },
+    [scheduleTimeout]
+  );
+
+  // 完成一颗蛋的破壳展示（显示品质/空壳气泡 + 写入已敲状态 + 物理特效）
   const finishCrack = useCallback(
-    (pid: string, tier: EggTier, pts: number, isReplay: boolean) => {
+    (pid: string, tier: EggTier, pts: number, isReplay: boolean, isEmpty = false, emptyLabel = "空蛋壳") => {
+      playEggCrack(isEmpty ? null : tier);
       const meta = EGG_TIER_META[tier];
       if (isReplay) {
         setReplayCracked((prev) => {
@@ -1063,16 +1103,11 @@ export default function LaunchScreen({
         markUnboxedToday(pid);
       }
 
-      const popId = ++popNonceRef.current;
-      const popText = pts > 0 ? `+${fmtPoints(pts)} · ${meta.label}` : `${meta.label}！`;
-      setFloatPops((prev) => ({ ...prev, [pid]: { id: popId, text: popText, tier } }));
-      scheduleTimeout(() => {
-        setFloatPops((prev) => (prev[pid]?.id === popId ? (() => {
-          const copy = { ...prev };
-          delete copy[pid];
-          return copy;
-        })() : prev));
-      }, 1300);
+      showFloatPop(
+        pid,
+        isEmpty ? emptyLabel : pts > 0 ? `+${fmtPoints(pts)} · ${meta.label}` : `${meta.label}！`,
+        isEmpty ? null : tier
+      );
 
       if (motionOkRef.current) {
         setCrackingIds((prev) => {
@@ -1080,7 +1115,7 @@ export default function LaunchScreen({
           next.add(pid);
           return next;
         });
-        spawnCrackPhysics(pid, tier, pts);
+        spawnCrackPhysics(pid, tier, pts, isEmpty);
         scheduleTimeout(() => {
           setCrackingIds((prev) => {
             if (!prev.has(pid)) return prev;
@@ -1089,11 +1124,11 @@ export default function LaunchScreen({
             return next;
           });
         }, 760);
-      } else {
+      } else if (!isEmpty) {
         triggerPointsPulse(pts, meta.label);
       }
     },
-    [markUnboxedToday, scheduleTimeout, spawnCrackPhysics, triggerPointsPulse]
+    [markUnboxedToday, scheduleTimeout, showFloatPop, spawnCrackPhysics, triggerPointsPulse]
   );
 
   // 对单颗「待敲开 (unbox)」的蛋执行完整 4 拍小木槌敲蛋
@@ -1105,13 +1140,27 @@ export default function LaunchScreen({
       const isReplay = replayRound > 0;
 
       if (!motionOkRef.current) {
-        finishCrack(pid, meta.tier, meta.pts, isReplay);
+        finishCrack(
+          pid,
+          meta.tier,
+          meta.pts,
+          isReplay,
+          meta.base !== "done",
+          meta.mode === "manual" ? "漏领 · 空壳" : "空蛋壳"
+        );
         return;
       }
 
       const rt = eggMapRef.current.get(pid);
       if (!rt || !rt.liftEl || !rt.crackEl) {
-        finishCrack(pid, meta.tier, meta.pts, isReplay);
+        finishCrack(
+          pid,
+          meta.tier,
+          meta.pts,
+          isReplay,
+          meta.base !== "done",
+          meta.mode === "manual" ? "漏领 · 空壳" : "空蛋壳"
+        );
         return;
       }
 
@@ -1155,6 +1204,7 @@ export default function LaunchScreen({
           crackTo = tap ? 56 : 100;
           crackT = 0;
           tap++;
+          playEggTap(tap === 1 ? 0.75 : 0.95);
         }
         let phi: number;
         if (t < 95) phi = -30;
@@ -1209,7 +1259,14 @@ export default function LaunchScreen({
             next.delete(pid);
             return next;
           });
-          finishCrack(pid, meta.tier, meta.pts, isReplay);
+          finishCrack(
+          pid,
+          meta.tier,
+          meta.pts,
+          isReplay,
+          meta.base !== "done",
+          meta.mode === "manual" ? "漏领 · 空壳" : "空蛋壳"
+        );
         }
 
         if (t >= CHARGE_MS + HAMMER.out) {
@@ -1268,6 +1325,7 @@ export default function LaunchScreen({
         rt.liftV += 48;
         rt.leanV += 16;
         starT = 0;
+        playEggTap(0.65);
       }
       hammer.setAttribute("opacity", Math.min(1, t / 90).toFixed(3));
       hammer.setAttribute(
@@ -1324,7 +1382,16 @@ export default function LaunchScreen({
     if (!motionOkRef.current) {
       for (const pid of targets) {
         const meta = eggMetaById.get(pid);
-        if (meta) finishCrack(pid, meta.tier, meta.pts, replayRound > 0);
+        if (meta) {
+          finishCrack(
+            pid,
+            meta.tier,
+            meta.pts,
+            replayRound > 0,
+            meta.base !== "done",
+            meta.mode === "manual" ? "漏领 · 空壳" : "空蛋壳"
+          );
+        }
       }
       return;
     }
@@ -1342,6 +1409,16 @@ export default function LaunchScreen({
       onClaimProvider(pid);
     },
     [onClaimProvider, startWaitingHammer]
+  );
+
+  // 手动领取但当天还有福利没领：不敲成持久空壳，轻点提示「还没领哦」并引导去平台领取
+  const nudgeManualEgg = useCallback(
+    (pid: string) => {
+      playEggTap(0.7);
+      showFloatPop(pid, "还没领哦", null);
+      onOpenProvider(pid);
+    },
+    [onOpenProvider, showFloatPop]
   );
 
   const handleMainCta = useCallback(() => {
@@ -1784,14 +1861,20 @@ export default function LaunchScreen({
     if (stats.accountCount === 0) return "巢里还没蛋，先去各平台导入账号。";
     if (stats.total === 0) return "今天没有需要签到的蛋。";
     if (stats.ready === 0 && stats.unboxCount > 0) {
-      return `后台已帮你领好 ${stats.claimed} 枚蛋，亲手敲开今日金银铜盲盒吧！`;
+      return stats.rewardUnboxCount > 0
+        ? `后台已帮你领好 ${stats.claimed} 枚蛋，亲手敲开今日金银铜盲盒吧！`
+        : `今日无蛋可领，剩下 ${stats.unboxCount} 枚蛋也可以敲开解闷。`;
     }
     if (stats.ready === 0 && stats.unboxCount === 0 && stats.claimed > 0) {
       return haulSummary
         ? `领完了！今日孵化舱满员运转 · ${haulSummary}`
         : "领完了！今日孵化舱满员运转。";
     }
-    if (stats.claimed === 0) return `一枚都没领，${stats.ready} 枚蛋在等你下手。`;
+    if (stats.claimed === 0) {
+      return stats.ready === 0
+        ? "空壳也敲完啦，点空壳可以看各平台额度。"
+        : `一枚都没领，${stats.ready} 枚蛋在等你下手。`;
+    }
     if (stats.unboxCount > 0) {
       return `还有 ${stats.ready} 枚待领，另有 ${stats.unboxCount} 枚已代领等你敲开。`;
     }
@@ -1821,7 +1904,7 @@ export default function LaunchScreen({
     !busy &&
     !crackingAll &&
     stats.unboxCount === 0 &&
-    stats.crackedCount > 0;
+    stats.crackedCount + stats.emptyShellCount > 0;
 
   const dateLabel = coverDateLabel();
 
@@ -1834,7 +1917,7 @@ export default function LaunchScreen({
   return (
     <div
       ref={coverRef}
-      className={`launch${introActive ? " is-intro" : ""}`}
+      className={`launch${introActive ? " is-intro" : ""}${dropDone ? " drop-done" : ""}`}
     >
       <div className="cv-light" aria-hidden="true" />
       <div ref={keyLightRef} className="cv-key" aria-hidden="true" />
@@ -1971,23 +2054,35 @@ export default function LaunchScreen({
                         const floatPop = floatPops[pid];
 
                         const statusText =
-                          state === "done" || state === "unbox"
-                            ? `已领 ${claimed}/${g.accounts.length}`
-                            : state === "ready"
-                              ? `${claimable} 枚待领`
-                              : state === "manual"
-                                ? `${claimable} 枚待领取`
-                                : state === "none"
-                                  ? "无每日福利"
-                                  : state === "empty"
-                                    ? "空巢"
-                                    : state === "error"
-                                      ? "读取失败"
-                                      : "今日无可领";
+                          state === "emptyShell"
+                            ? meta?.mode === "manual"
+                              ? "漏领 · 空壳"
+                              : "空蛋壳"
+                            : state === "unbox" && meta?.base !== "done"
+                              ? meta?.base === "none"
+                                ? "无每日福利"
+                                : meta?.mode === "manual"
+                                  ? "今日未领"
+                                  : "今日无可领"
+                              : state === "done" || state === "unbox"
+                                ? `已领 ${claimed}/${g.accounts.length}`
+                                : state === "ready"
+                                  ? `${claimable} 枚待领`
+                                  : state === "manual"
+                                    ? `${claimable} 枚待领取`
+                                    : state === "none"
+                                      ? "无每日福利"
+                                      : state === "empty"
+                                        ? "空巢"
+                                        : state === "error"
+                                          ? "读取失败"
+                                          : "今日无可领";
 
                         const onEggClick = () => {
                           if (state === "unbox") {
                             crackUnboxEgg(pid);
+                          } else if (state === "manual") {
+                            nudgeManualEgg(pid);
                           } else if (state === "ready" && !busy) {
                             handleClaimProvider(pid);
                           } else if (state !== "loading") {
@@ -2128,16 +2223,30 @@ export default function LaunchScreen({
                               onClick={onEggClick}
                               title={
                                 state === "unbox"
-                                  ? `${g.provider.name}（已代领，点击敲开今日盲盒）`
-                                  : state === "none"
-                                    ? `${g.provider.name}（无每日福利 · 空壳，点击查看额度）`
-                                    : g.provider.name
+                                  ? meta?.base === "done"
+                                    ? `${g.provider.name}（已代领，点击敲开今日盲盒）`
+                                    : `${g.provider.name}（${
+                                        meta?.base === "none"
+                                          ? "无每日福利"
+                                          : meta?.mode === "manual"
+                                            ? "手动福利今日未领到"
+                                            : "今日无可领"
+                                      }，点击敲开看看）`
+                                  : state === "emptyShell"
+                                    ? meta?.mode === "manual"
+                                      ? `${g.provider.name}（漏领 · 空壳，点击去平台查看/领取）`
+                                      : `${g.provider.name}（空蛋壳 · 点击查看平台）`
+                                    : state === "manual"
+                                      ? `${g.provider.name}（手动福利还没领 · 点击前往领取，领到后可敲金蛋）`
+                                      : state === "none"
+                                        ? `${g.provider.name}（无每日福利 · 空壳，点击查看额度）`
+                                        : g.provider.name
                               }
                             >
                               {floatPop && (
                                 <span
                                   key={floatPop.id}
-                                  className={`egg-float-pop ${EGG_TIER_META[floatPop.tier].chipClass}`}
+                                  className={`egg-float-pop ${floatPop.tier ? EGG_TIER_META[floatPop.tier].chipClass : "egg-pop-empty"}`}
                                   aria-hidden="true"
                                 >
                                   {floatPop.text}
@@ -2236,9 +2345,9 @@ export default function LaunchScreen({
                                           <g clipPath="url(#eg-clip)">
                                             <use
                                               href="#eg-inner-path"
-                                              fill={state === "none" ? "url(#eg-inner-hollow)" : "url(#eg-inner)"}
+                                              fill={state === "none" || state === "emptyShell" ? "url(#eg-inner-hollow)" : "url(#eg-inner)"}
                                             />
-                                            {state === "none" && (
+                                            {(state === "none" || state === "emptyShell") && (
                                               <ellipse
                                                 className="hollow-depth"
                                                 cx="60"
@@ -2453,6 +2562,20 @@ export default function LaunchScreen({
                                       已入袋
                                     </button>
                                   ))}
+                                {state === "emptyShell" &&
+                                  (meta?.mode === "manual" ? (
+                                    <button
+                                      type="button"
+                                      className="egg-claim manual"
+                                      onClick={() => onOpenProvider(pid)}
+                                    >
+                                      去领取
+                                    </button>
+                                  ) : (
+                                    <span className="egg-chip egg-chip-dim">
+                                      {meta?.base === "none" ? "仅查看额度" : "明日再来"}
+                                    </span>
+                                  ))}
                                 {state === "wait" && (
                                   <span className="egg-chip egg-chip-dim">明日再来</span>
                                 )}
@@ -2558,7 +2681,7 @@ export default function LaunchScreen({
 
         <p className="launch-foot">
           {ritualEnabled
-            ? "点蛋即领 / 敲开金银铜盲盒 · 后台自动签到照常进行 · Esc 直接进入"
+            ? "点蛋即领 / 敲开盲盒与空壳蛋 · 后台自动签到照常进行 · Esc 直接进入"
             : "点蛋即领 · 进入主界面不影响后台自动签到与同步 · Esc 直接进入"}
         </p>
       </div>

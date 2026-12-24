@@ -4,9 +4,11 @@ import {
   eggTierOf,
   formatTierHaulSummary,
   getCoverRitualEnabled,
+  getCoverSoundEnabled,
   getUnboxedToday,
   markUnboxedToday,
   setCoverRitualEnabled,
+  setCoverSoundEnabled,
   todayDateKey,
   type EggTier,
 } from "../coverRitual";
@@ -22,6 +24,14 @@ describe("coverRitual（每日敲蛋仪式与金银铜蛋）", () => {
     expect(getCoverRitualEnabled()).toBe(false);
     setCoverRitualEnabled(true);
     expect(getCoverRitualEnabled()).toBe(true);
+  });
+
+  it("敲蛋音效默认开启，开关持久化生效", () => {
+    expect(getCoverSoundEnabled()).toBe(true);
+    setCoverSoundEnabled(false);
+    expect(getCoverSoundEnabled()).toBe(false);
+    setCoverSoundEnabled(true);
+    expect(getCoverSoundEnabled()).toBe(true);
   });
 
   it("每日已敲记录按本地日期隔离，跨天自动清空", () => {

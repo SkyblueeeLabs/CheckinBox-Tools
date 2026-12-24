@@ -3670,7 +3670,8 @@ html[data-platform="macos"] .launch-inner {
   text-align: center;
 }
 
-.launch.is-intro .egg-pod.egg-slot {
+/* 蛋落位只对真蛋播一次：排除骨架占位杯；drop-done 后即使节点因重排/刷新重挂载也不再重播 */
+.launch.is-intro:not(.drop-done) .egg-pod.egg-slot:not(.is-loading) {
   animation: egg-drop 0.64s cubic-bezier(0.3, 0.7, 0.3, 1) calc(380ms + var(--i, 0) * 54ms) both;
 }
 
@@ -3829,6 +3830,13 @@ html[data-platform="macos"] .launch-inner {
   text-shadow: 0 1px 0 rgba(255, 255, 255, 0.52);
 }
 
+.launch .egg-float-pop.egg-pop-empty {
+  --pop-glow: rgba(110, 95, 76, 0.28);
+  color: #5d5347;
+  border-color: rgba(130, 114, 94, 0.24);
+  background: linear-gradient(145deg, rgba(255, 253, 249, 0.97), rgba(231, 224, 212, 0.94));
+}
+
 [data-theme="dark"] .launch .egg-float-pop.egg-tier-gold {
   color: #ffe7ac;
   border-color: rgba(255, 218, 128, 0.42);
@@ -3847,6 +3855,13 @@ html[data-platform="macos"] .launch-inner {
   color: #ffd1aa;
   border-color: rgba(235, 160, 105, 0.38);
   background: linear-gradient(145deg, rgba(104, 60, 34, 0.96), rgba(48, 31, 23, 0.96));
+  text-shadow: none;
+}
+
+[data-theme="dark"] .launch .egg-float-pop.egg-pop-empty {
+  color: #ddd2c3;
+  border-color: rgba(190, 172, 148, 0.24);
+  background: linear-gradient(145deg, rgba(56, 50, 42, 0.96), rgba(32, 28, 23, 0.96));
   text-shadow: none;
 }
 
@@ -4202,6 +4217,31 @@ html[data-platform="macos"] .launch-inner {
 .launch .is-none .yolk-glow {
   opacity: 0;
   animation: none;
+}
+
+/* 空蛋壳（今日无可领 / 无每日福利敲开后）：已裂开的素净空壳，phase-crack 期间也不冒蛋黄与金光 */
+.launch .egg-pod.is-emptyShell .egg-whole {
+  display: none;
+}
+
+.launch .egg-pod.is-emptyShell .egg-bottom {
+  display: block;
+  filter: saturate(0.72) contrast(0.96);
+}
+
+.launch .egg-pod.is-emptyShell .egg-yolk,
+.launch .egg-pod.is-emptyShell .yolk-glow,
+.launch .egg-pod.is-emptyShell .hatch-flash {
+  opacity: 0;
+  animation: none;
+}
+
+.launch .egg-pod.is-emptyShell .egg-shell-edge {
+  opacity: 0.58;
+}
+
+.launch .egg-pod.is-emptyShell .shell-medallion {
+  opacity: 0.9;
 }
 
 .launch .phase-crack .shell-cap {

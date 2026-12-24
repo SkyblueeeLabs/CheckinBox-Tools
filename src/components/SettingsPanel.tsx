@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { AppConfig, CloseAction, LightweightStyle, Overview, UpdateSource } from "../lib/types";
 import { updateInstallKindLabel } from "../lib/update";
 import { useMotion, useTheme, type ThemePref } from "../lib/theme";
-import { useCoverRitual } from "../lib/coverRitual";
+import { useCoverRitual, useCoverSound } from "../lib/coverRitual";
 import TimeInput from "./TimeInput";
 import BackupPanel from "./BackupPanel";
 import TransferDialog from "./TransferDialog";
@@ -180,6 +180,7 @@ export default function SettingsPanel({
   const { pref: themePref, setPref: setThemePref } = useTheme();
   const { enabled: motionEnabled, setEnabled: setMotionEnabled } = useMotion();
   const [coverRitualEnabled, setCoverRitualEnabled] = useCoverRitual();
+  const [coverSoundEnabled, setCoverSoundEnabled] = useCoverSound();
 
   /** 设置页分 tab：「常规」放同步/调度/数据说明，「历史备份」放换号聊天记录的备份管理。 */
   const [tab, setTab] = useState<"general" | "backups">("general");
@@ -359,7 +360,7 @@ export default function SettingsPanel({
             <div className="set-row-label">
               <span className="set-row-title">启动页敲蛋仪式</span>
               <span className="set-row-desc">
-                积分仍照常自动领取不延迟；开启后当天已代领的蛋在启动页保留为待敲开状态，每天可亲手敲一次，随机开出金蛋、银蛋或铜蛋。
+                积分仍照常自动领取不延迟；开启后当天已代领的蛋在启动页保留为待敲开状态，每天可亲手敲一次，随机开出金蛋、银蛋或铜蛋；今日无可领与无每日福利的蛋敲开是空蛋壳，手动领取没领到的敲出「漏领」空壳并引导去领。
               </span>
             </div>
             <label className="switch">
@@ -370,6 +371,23 @@ export default function SettingsPanel({
                 onChange={(e) => setCoverRitualEnabled(e.target.checked)}
               />
               <span>{coverRitualEnabled ? "已开启" : "已关闭"}</span>
+            </label>
+          </div>
+          <div className="set-row">
+            <div className="set-row-label">
+              <span className="set-row-title">敲蛋音效</span>
+              <span className="set-row-desc">
+                亲手敲蛋与盲盒揭晓时播放轻柔的瓷壳敲击、碎壳与品质泛音；仅在交互时发声，进入封面自动落位不响。
+              </span>
+            </div>
+            <label className="switch">
+              <input
+                type="checkbox"
+                aria-label="敲蛋音效"
+                checked={coverSoundEnabled}
+                onChange={(e) => setCoverSoundEnabled(e.target.checked)}
+              />
+              <span>{coverSoundEnabled ? "已开启" : "已关闭"}</span>
             </label>
           </div>
           <div className="set-row">
