@@ -530,4 +530,65 @@ describe("桌面窗口", () => {
     fireEvent.keyDown(window, { key: "Escape" });
     expect(drawerBtn).toHaveAttribute("aria-expanded", "false");
   });
+
+  it("没有检测到客户端时，账号卡的「打开客户端」改在浏览器打开官方领取页", async () => {
+    const ov: Overview = {
+      ...overview,
+      providers: [
+        {
+          id: "xiaohuanxiong",
+          name: "商汤小浣熊",
+          accent: "#ff7a1a",
+          docsUrl: "",
+          supportsDiscovery: true,
+          supportsOAuth: true,
+          configured: true,
+          hasClient: false,
+          supportsClaim: false,
+          claimBlockedReason: "需在官方网页完成人机验证后领取",
+        },
+      ],
+      accounts: [
+        {
+          account: {
+            id: "xhx-1",
+            provider: "xiaohuanxiong",
+            label: "RaccoonMason",
+            createdAt: 1,
+            origin: "浏览器授权",
+          },
+          providerName: "商汤小浣熊",
+          accent: "#ff7a1a",
+          isActive: true,
+          isClientLogin: false,
+          projectCount: 0,
+          sessionCount: 0,
+          isLow: false,
+          alertThreshold: 0,
+          trend: [],
+          supportsClaim: false,
+          claimBlockedReason: "需在官方网页完成人机验证后领取",
+        },
+      ],
+    };
+    vi.mocked(invoke).mockImplementation(async (command) => {
+      switch (command) {
+        case "overview": return ov;
+        case "get_config": return config;
+        case "autostart_enabled": return false;
+        default: return [];
+      }
+    });
+
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: /进入 CheckinBox/ }));
+    fireEvent.click(await screen.findByTitle("打开 商汤小浣熊 面板"));
+
+    // 顶栏不再提供「打开官网领取」，改由账号卡的「打开客户端」触发网页领取
+    expect(screen.queryByRole("button", { name: "打开官网领取" })).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "打开客户端" }));
+    expect(invoke).toHaveBeenCalledWith("open_external", {
+      url: "https://xiaohuanxiong.com/work/home",
+    });
+  });
 });

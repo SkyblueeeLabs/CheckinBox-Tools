@@ -9,6 +9,7 @@ import {
 } from "./lib/api";
 import { buildGroups, checkinProgress } from "./lib/groups";
 import { supportsLiveModels } from "./lib/models";
+import { webClaimUrlOf } from "./lib/webClaim";
 import type {
   AgentVisibility,
   AppConfig,
@@ -686,6 +687,21 @@ export default function App() {
   };
 
   const launch = async (providerId: string) => {
+    // 没检测到桌面客户端、但该平台支持纯网页领取时，直接去官方领取页，
+    // 让用户在浏览器里完成人机验证后手动签到（目前只有商汤小浣熊）。
+    const webUrl = webClaimUrlOf(providerId);
+    const hasClient = overview?.providers.some(
+      (p) => p.id === providerId && p.hasClient
+    );
+    if (webUrl && !hasClient) {
+      try {
+        await api.openExternal(webUrl);
+        pushToast("ok", "已在浏览器打开官方领取页");
+      } catch (e) {
+        pushToast("err", `打开网站失败：${e}`);
+      }
+      return;
+    }
     try {
       await api.launchClient(providerId);
       pushToast("ok", `已打开客户端`);
