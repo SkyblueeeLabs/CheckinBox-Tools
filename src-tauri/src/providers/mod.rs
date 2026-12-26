@@ -4,6 +4,7 @@
 //! 另外还要在 `commands.rs::AppState::new()` 的 `providers` 列表里挂上
 //! （那才是运行时真正用的列表）。
 
+pub(crate) mod browser;
 pub mod codearts;
 pub mod doubao;
 pub mod dumate;
