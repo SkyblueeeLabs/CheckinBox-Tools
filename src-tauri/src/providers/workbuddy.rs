@@ -20,8 +20,8 @@
 //! 积分汇总  POST www.codebuddy.cn/billing/meter/get-user-resource-summary
 //! 包明细    POST /billing/meter/get-user-resource-{paid,free}-packages
 //! 消耗明细  POST /billing/meter/get-user-request-usage（需 X-Client-Platform: workbuddy）
-//! 刷新      POST copilot.tencent.com/v2/plugin/auth/token/refresh（X-Refresh-Token / X-Auth-Refresh-Source: plugin）
-//! 浏览器授权 POST /v2/plugin/auth/state?platform=workbuddy → authUrl → 轮询 token → 查询账号
+//! 刷新      POST www.workbuddy.cn/v2/plugin/auth/token/refresh（X-Refresh-Token / X-Auth-Refresh-Source: plugin / X-Domain）
+//! 浏览器授权 POST www.workbuddy.cn/v2/plugin/auth/state?platform=workbuddy → authUrl → 轮询 token → 查询账号
 //! ```
 
 use std::collections::HashMap;
@@ -40,7 +40,9 @@ use crate::core::provider::{
 
 /// 默认基址（CN 版）。实际调用时跟随账号的 domain 字段（国际版是 codebuddy.ai）
 const BASE_DEFAULT: &str = "https://www.codebuddy.cn";
-const AUTH_BASE: &str = "https://copilot.tencent.com";
+/// WorkBuddy 5.13+ / 5.14 桌面端认证与续期网关（对齐 Cockpit v1.6.6+ #3902）。
+const AUTH_HOST: &str = "www.workbuddy.cn";
+const AUTH_BASE: &str = "https://www.workbuddy.cn";
 /// 浏览器 UA（网关会校验，非浏览器 UA 直接 401）
 const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
 
@@ -662,14 +664,35 @@ fn with_identity(mut cred: Value, profile: Option<&Value>) -> Option<(String, Va
 }
 
 impl WorkBuddyProvider {
+    fn begin_authorization_request(&self) -> reqwest::RequestBuilder {
+        self.http
+            .post(format!("{AUTH_BASE}/v2/plugin/auth/state?platform=workbuddy"))
+            .header("accept", "application/json")
+            .header("X-Domain", AUTH_HOST)
+            .header("X-No-Tenant-Id", "true")
+            .header("X-No-Authorization", "true")
+            .header("X-No-User-Id", "true")
+            .header("X-No-Enterprise-Id", "true")
+            .header("X-No-Department-Info", "true")
+            .json(&json!({}))
+    }
+
+    fn poll_token_request(&self, base: &str, state: &str) -> reqwest::RequestBuilder {
+        self.http
+            .get(format!("{base}/v2/plugin/auth/token"))
+            .query(&[("state", state)])
+            .header("accept", "application/json")
+            .header("X-No-Tenant-Id", "true")
+            .header("X-No-Authorization", "true")
+            .header("X-No-User-Id", "true")
+            .header("X-No-Enterprise-Id", "true")
+            .header("X-No-Department-Info", "true")
+    }
+
     /// 发起授权：拿到 state 和浏览器授权地址。
     pub async fn begin_authorization(&self) -> Result<(String, String)> {
         let resp: Value = self
-            .http
-            .post(format!("{AUTH_BASE}/v2/plugin/auth/state?platform=workbuddy"))
-            .header("accept", "application/json")
-            .header("X-Domain", AUTH_BASE.trim_start_matches("https://"))
-            .json(&json!({}))
+            .begin_authorization_request()
             .send()
             .await?
             .error_for_status()?
@@ -692,14 +715,7 @@ impl WorkBuddyProvider {
     pub async fn poll_authorization(&self, state: &str, legacy: bool) -> Result<Option<(Account, Value)>> {
         let base = if legacy { BASE_DEFAULT } else { AUTH_BASE };
         let resp = self
-            .http
-            .get(format!("{base}/v2/plugin/auth/token"))
-            .query(&[("state", state)])
-            .header("accept", "application/json")
-            .header("X-No-Authorization", "true")
-            .header("X-No-User-Id", "true")
-            .header("X-No-Enterprise-Id", "true")
-            .header("X-No-Department-Info", "true")
+            .poll_token_request(base, state)
             .send()
             .await
             .map_err(reqwest::Error::without_url)?;
@@ -772,13 +788,14 @@ impl WorkBuddyProvider {
             })
             .bearer_auth(access)
             .header("accept", "application/json")
-            .header("X-Requested-With", "XMLHttpRequest");
+            .header("X-Requested-With", "XMLHttpRequest")
+            .header("X-No-User-Id", "true")
+            .header("X-No-Enterprise-Id", "true")
+            .header("X-No-Department-Info", "true");
         if let Some(state) = state {
-            request = request
-                .query(&[("state", state)])
-                .header("X-No-User-Id", "true")
-                .header("X-No-Enterprise-Id", "true")
-                .header("X-No-Department-Info", "true");
+            request = request.query(&[("state", state)]);
+        } else {
+            request = request.header("X-No-Tenant-Id", "true");
         }
         let domain = non_empty(&cred["domain"])
             .unwrap_or_else(|| base.trim_start_matches("https://"));
@@ -790,14 +807,15 @@ impl WorkBuddyProvider {
         with_identity(cred.clone(), profile.as_ref()).map(|(_, cred)| cred)
     }
 
-    /// 构造 WorkBuddy 刷新请求：固定走官方插件网关，来源头 `plugin`，
-    /// 账号 domain 只放在 `X-Domain` 头里（不是请求地址）。
+    /// 构造 WorkBuddy 刷新请求：走桌面端认证网关 `www.workbuddy.cn`，来源头 `plugin`，
+    /// 账号 domain 放在 `X-Domain` 头里（缺省回退 `www.workbuddy.cn`，对齐 Cockpit #3902）。
     fn refresh_request(&self, cred: &Value) -> Result<reqwest::RequestBuilder> {
         let rt = cred["refresh_token"]
             .as_str()
             .filter(|s| !s.is_empty())
             .ok_or_else(|| anyhow!("凭据里没有 refresh token"))?;
-        let mut req = self
+        let domain = non_empty(&cred["domain"]).unwrap_or(AUTH_HOST);
+        let req = self
             .http
             .post(format!("{AUTH_BASE}{REFRESH_PATH}"))
             .header(
@@ -806,17 +824,15 @@ impl WorkBuddyProvider {
             )
             .header("X-Refresh-Token", rt)
             .header("X-Auth-Refresh-Source", "plugin")
+            .header("X-Domain", domain)
             .header("accept", "application/json")
             .json(&json!({}));
-        if let Some(domain) = non_empty(&cred["domain"]) {
-            req = req.header("X-Domain", domain);
-        }
         Ok(req)
     }
 }
 
 // ---------------------------------------------------------------------------
-// 凭据续期引擎（对齐 Cockpit Tools v1.6.5 的 WorkBuddy renewal 思路）
+// 凭据续期引擎（对齐 Cockpit Tools v1.6.9 的 WorkBuddy renewal 思路）
 // ---------------------------------------------------------------------------
 
 type CredPersistHook = fn(&str, &str, &Value);
@@ -979,7 +995,10 @@ fn local_same_login(account: &Account, cred: &Value) -> Option<Value> {
 }
 
 /// 客户端里的凭据是否比池里的新：优先比较 lastRefreshTime，否则比较到期时间。
-fn local_cred_newer(local: &Value, current: &Value) -> bool {
+///
+/// 当桌面端用更新的会话替换了旧登录时，新会话的过期时间可能略短于旧记录，
+/// 只要尚未过期（`new_exp > now_ms`）仍应采纳（对齐 Cockpit v1.6.6+）。
+fn local_cred_newer_at(local: &Value, current: &Value, now_ms: i64) -> bool {
     let local_access = local["access_token"].as_str().unwrap_or("");
     let local_refresh = local["refresh_token"].as_str().unwrap_or("");
     if local_access.trim().is_empty() || local_refresh.trim().is_empty() {
@@ -996,9 +1015,38 @@ fn local_cred_newer(local: &Value, current: &Value) -> bool {
         return false;
     }
     match (cred_last_refresh_ms(current), cred_last_refresh_ms(local)) {
-        (Some(a), Some(b)) => b > a && new_exp >= old_exp,
+        (Some(a), Some(b)) => b > a && (new_exp >= old_exp || new_exp > now_ms),
         _ => new_exp > old_exp,
     }
+}
+
+fn local_cred_newer(local: &Value, current: &Value) -> bool {
+    local_cred_newer_at(local, current, chrono::Utc::now().timestamp_millis())
+}
+
+/// 桌面端是否持有与池内同一份（或更新的）会话，从而应由桌面端负责续期。
+///
+/// 若池内凭据是更新的独立授权（`last_refresh_at` 更新，且 access/refresh token 均不同），
+/// 运行中的旧桌面端无法替这份独立会话续期，不能再压制工具续期（对齐 Cockpit v1.6.9 #4001）。
+fn desktop_owns_session(current: &Value, local: &Value, client_running: bool) -> bool {
+    if !client_running {
+        return false;
+    }
+    let local_refresh = local["refresh_token"].as_str().unwrap_or("").trim();
+    if local_refresh.is_empty() {
+        return false;
+    }
+    let stored_is_newer = match (cred_last_refresh_ms(current), cred_last_refresh_ms(local)) {
+        (Some(stored), Some(desktop)) => stored > desktop,
+        _ => false,
+    };
+    let current_access = current["access_token"].as_str().unwrap_or("").trim();
+    let local_access = local["access_token"].as_str().unwrap_or("").trim();
+    let current_refresh = current["refresh_token"].as_str().unwrap_or("").trim();
+    let separate = !current_refresh.is_empty()
+        && current_access != local_access
+        && current_refresh != local_refresh;
+    !(stored_is_newer && separate)
 }
 
 fn adopt_local(current: &Value, local: &Value) -> Value {
@@ -1099,6 +1147,8 @@ pub async fn ensure_fresh(account: &Account, cred: &Value) -> Value {
     }
 
     let local = local_same_login(account, &latest);
+    let client_running = crate::core::launcher::client_process_state("workbuddy")
+        != crate::core::launcher::ClientProcessState::Absent;
     if let Some(local_cred) = &local {
         if local_cred_newer(local_cred, &latest) {
             let merged = adopt_local(&latest, local_cred);
@@ -1106,9 +1156,8 @@ pub async fn ensure_fresh(account: &Account, cred: &Value) -> Value {
             sync_refreshed_to_cli(&[&latest, local_cred], &merged);
             return merged;
         }
-        let process = crate::core::launcher::client_process_state("workbuddy");
-        if process != crate::core::launcher::ClientProcessState::Absent {
-            // 客户端在跑（或进程状态未知）：RT 可能正被客户端持有，别抢着轮换
+        if desktop_owns_session(&latest, local_cred, client_running) {
+            // 客户端在跑（或进程状态未知）且持有同一会话：RT 正被客户端持有，别抢着轮换
             return latest;
         }
     }
@@ -1118,7 +1167,7 @@ pub async fn ensure_fresh(account: &Account, cred: &Value) -> Value {
     }
     match refresh_with_provider(account, &latest).await {
         Ok(fresh) => {
-            if local.is_some() {
+            if local.is_some() && !client_running {
                 sync_refreshed_to_client(account, &fresh);
             }
             mark_renew_success(account);
@@ -1159,6 +1208,8 @@ pub async fn force_refresh_after_401(account: &Account, cred: &Value) -> Option<
     }
 
     let local = local_same_login(account, &latest);
+    let client_running = crate::core::launcher::client_process_state("workbuddy")
+        != crate::core::launcher::ClientProcessState::Absent;
     if let Some(local_cred) = &local {
         if local_cred_newer(local_cred, &latest) {
             let merged = adopt_local(&latest, local_cred);
@@ -1166,8 +1217,7 @@ pub async fn force_refresh_after_401(account: &Account, cred: &Value) -> Option<
             sync_refreshed_to_cli(&[&latest, local_cred], &merged);
             return Some(merged);
         }
-        let process = crate::core::launcher::client_process_state("workbuddy");
-        if process != crate::core::launcher::ClientProcessState::Absent {
+        if desktop_owns_session(&latest, local_cred, client_running) {
             return None;
         }
     }
@@ -1177,7 +1227,7 @@ pub async fn force_refresh_after_401(account: &Account, cred: &Value) -> Option<
     }
     match refresh_with_provider(account, &latest).await {
         Ok(fresh) => {
-            if local.is_some() {
+            if local.is_some() && !client_running {
                 sync_refreshed_to_client(account, &fresh);
             }
             mark_renew_success(account);
@@ -2080,15 +2130,34 @@ mod tests {
         });
         let cred = browser_token_credential(&token, 1_800_000_000_000).unwrap();
         let provider = WorkBuddyProvider::new();
+        let start_req = provider.begin_authorization_request().build().unwrap();
+        assert_eq!(
+            start_req.url().as_str(),
+            "https://www.workbuddy.cn/v2/plugin/auth/state?platform=workbuddy"
+        );
+        assert_eq!(start_req.headers()["x-domain"], "www.workbuddy.cn");
+        assert_eq!(start_req.headers()["x-no-tenant-id"], "true");
+
+        let poll_req = provider
+            .poll_token_request(AUTH_BASE, "state-1")
+            .build()
+            .unwrap();
+        assert_eq!(
+            poll_req.url().as_str(),
+            "https://www.workbuddy.cn/v2/plugin/auth/token?state=state-1"
+        );
+        assert_eq!(poll_req.headers()["x-no-tenant-id"], "true");
+
         let request = provider
             .account_profile_request(&cred, AUTH_BASE, None)
             .unwrap()
             .build()
             .unwrap();
-        assert_eq!(request.url().host_str(), Some("copilot.tencent.com"));
+        assert_eq!(request.url().host_str(), Some("www.workbuddy.cn"));
         assert_eq!(request.url().path(), "/v2/plugin/account");
         assert_eq!(request.headers()["authorization"], "Bearer test-access");
         assert_eq!(request.headers()["x-domain"], "www.workbuddy.cn");
+        assert_eq!(request.headers()["x-no-tenant-id"], "true");
         let legacy = provider
             .account_profile_request(&cred, BASE_DEFAULT, Some("session+state"))
             .unwrap()
@@ -2145,7 +2214,7 @@ mod tests {
         let request = provider.refresh_request(&cred).unwrap().build().unwrap();
         assert_eq!(
             request.url().as_str(),
-            "https://copilot.tencent.com/v2/plugin/auth/token/refresh"
+            "https://www.workbuddy.cn/v2/plugin/auth/token/refresh"
         );
         assert_eq!(request.method(), reqwest::Method::POST);
         assert_eq!(
@@ -2166,10 +2235,10 @@ mod tests {
             .unwrap()
             .build()
             .unwrap();
-        assert!(request.headers().get("x-domain").is_none());
+        assert_eq!(request.headers()["x-domain"], "www.workbuddy.cn");
         assert_eq!(
             request.url().as_str(),
-            "https://copilot.tencent.com/v2/plugin/auth/token/refresh"
+            "https://www.workbuddy.cn/v2/plugin/auth/token/refresh"
         );
     }
 
@@ -2319,6 +2388,58 @@ mod tests {
             &cred,
             &json!({"uid": "u2", "enterprise_id": "ent-1"})
         ));
+
+        // 桌面端替换了更新会话（lastRefreshTime 更新），即使新有效期略短但未过期也应采纳
+        let shorter_but_fresh = json!({
+            "uid": "u1",
+            "access_token": "replaced-access",
+            "refresh_token": "replaced-refresh",
+            "expires_at": now + 600_000,
+            "last_refresh_at": now + 60_000
+        });
+        assert!(local_cred_newer_at(
+            &shorter_but_fresh,
+            &current_with_time,
+            now
+        ));
+        let already_expired = json!({
+            "uid": "u1",
+            "access_token": "replaced-access",
+            "refresh_token": "replaced-refresh",
+            "expires_at": now - 10,
+            "last_refresh_at": now + 60_000
+        });
+        assert!(!local_cred_newer_at(
+            &already_expired,
+            &current_with_time,
+            now
+        ));
+
+        // 桌面端持较旧独立凭据时，不应压制池内更新的独立授权续期（Cockpit #4001）
+        let stored_newer = json!({
+            "access_token": "reauth-access",
+            "refresh_token": "reauth-refresh",
+            "last_refresh_at": now
+        });
+        let desktop_older = json!({
+            "access_token": "old-desktop-access",
+            "refresh_token": "old-desktop-refresh",
+            "last_refresh_at": now - day
+        });
+        assert!(!desktop_owns_session(&stored_newer, &desktop_older, true));
+        // 若共享同一 refresh_token 或无法判断先后顺序，仍交由运行中的桌面端续期
+        let desktop_shared = json!({
+            "access_token": "old-desktop-access",
+            "refresh_token": "reauth-refresh",
+            "last_refresh_at": now - day
+        });
+        assert!(desktop_owns_session(&stored_newer, &desktop_shared, true));
+        let desktop_no_ts = json!({
+            "access_token": "old-desktop-access",
+            "refresh_token": "old-desktop-refresh"
+        });
+        assert!(desktop_owns_session(&stored_newer, &desktop_no_ts, true));
+        assert!(!desktop_owns_session(&stored_newer, &desktop_shared, false));
     }
 
     #[test]
