@@ -12,6 +12,7 @@ import { accountExpiryBadge } from "../lib/expiry";
 import { maskId, useMasked } from "../lib/mask";
 import { prefersReducedMotionNow } from "../lib/theme";
 import { useCountUp } from "../lib/useCountUp";
+import { webClaimUrlOf } from "../lib/webClaim";
 import CreditsDialog from "./CreditsDialog";
 
 interface Props {
@@ -20,6 +21,8 @@ interface Props {
   quotaLoading: boolean;
   /** 这个平台的客户端能不能靠写凭据文件换账号 */
   switchable: boolean;
+  /** 本机是否检测到该平台桌面客户端；未检测到且登记了网页领取入口时改为跳转官网 */
+  hasClient?: boolean;
   onSwitchClient: () => void;
   onCheckin: () => void;
   onRefreshQuota: () => void;
@@ -175,6 +178,7 @@ export default function AccountCard({
   busy,
   quotaLoading,
   switchable,
+  hasClient = true,
   onSwitchClient,
   onCheckin,
   onRefreshQuota,
@@ -247,11 +251,14 @@ export default function AccountCard({
   const hasError = !!error;
   const badge = hasError ? "读取失败" : stateText(view.supportsClaim, state);
   const canSwitchClient = switchable && !view.isClientLogin;
+  const usesWebClaim = !hasClient && Boolean(webClaimUrlOf(account.provider));
   const launchLabel = canSwitchClient
     ? "切换并打开客户端"
-    : !view.supportsClaim && !view.claimBlockedReason && state === "claimable"
-      ? `打开${view.providerName}领取`
-      : "打开客户端";
+    : usesWebClaim
+      ? state === "claimable" ? "去官网领取" : "打开官网"
+      : !view.supportsClaim && !view.claimBlockedReason && state === "claimable"
+        ? `打开${view.providerName}领取`
+        : "打开客户端";
   const checkinLabel = hasError && state !== "claimable" ? "重试" : "签到";
   const primaryCheckin = view.supportsClaim && state === "claimable" && !hasError;
   const primaryCheckinText =

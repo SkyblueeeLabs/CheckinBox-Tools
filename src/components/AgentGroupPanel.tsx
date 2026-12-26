@@ -741,6 +741,7 @@ export default function AgentGroupPanel({
                 busy={busy}
                 quotaLoading={quotaLoadingId === `${view.account.provider}:${view.account.id}`}
                 switchable={schedule.switchable}
+                hasClient={provider.hasClient}
                 onSwitchClient={() =>
                   onSwitchClient(view.account.provider, view.account.id)
                 }

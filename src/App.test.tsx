@@ -531,7 +531,7 @@ describe("桌面窗口", () => {
     expect(drawerBtn).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("没有检测到客户端时，账号卡的「打开客户端」改在浏览器打开官方领取页", async () => {
+  it("没有检测到客户端时，小浣熊账号卡显示官网领取/打开官网并在浏览器打开官方领取页", async () => {
     const ov: Overview = {
       ...overview,
       providers: [
@@ -568,6 +568,28 @@ describe("桌面窗口", () => {
           trend: [],
           supportsClaim: false,
           claimBlockedReason: "需在官方网页完成人机验证后领取",
+          status: { state: "claimable", points: 300, streakDays: 0, bonusPoints: 0, message: "今日可领 +300 每日积分" },
+        },
+        {
+          account: {
+            id: "xhx-2",
+            provider: "xiaohuanxiong",
+            label: "RaccoonClaimed",
+            createdAt: 2,
+            origin: "浏览器授权",
+          },
+          providerName: "商汤小浣熊",
+          accent: "#ff7a1a",
+          isActive: false,
+          isClientLogin: false,
+          projectCount: 0,
+          sessionCount: 0,
+          isLow: false,
+          alertThreshold: 0,
+          trend: [],
+          supportsClaim: false,
+          claimBlockedReason: "需在官方网页完成人机验证后领取",
+          status: { state: "claimed", points: 300, streakDays: 0, bonusPoints: 0, message: "今日已领取" },
         },
       ],
     };
@@ -584,9 +606,15 @@ describe("桌面窗口", () => {
     fireEvent.click(await screen.findByRole("button", { name: /进入 CheckinBox/ }));
     fireEvent.click(await screen.findByTitle("打开 商汤小浣熊 面板"));
 
-    // 顶栏不再提供「打开官网领取」，改由账号卡的「打开客户端」触发网页领取
     expect(screen.queryByRole("button", { name: "打开官网领取" })).not.toBeInTheDocument();
-    fireEvent.click(await screen.findByRole("button", { name: "打开客户端" }));
+    expect(screen.queryByRole("button", { name: "打开客户端" })).not.toBeInTheDocument();
+
+    fireEvent.click(await screen.findByRole("button", { name: "去官网领取" }));
+    expect(invoke).toHaveBeenCalledWith("open_external", {
+      url: "https://xiaohuanxiong.com/work/home",
+    });
+
+    fireEvent.click(await screen.findByRole("button", { name: "打开官网" }));
     expect(invoke).toHaveBeenCalledWith("open_external", {
       url: "https://xiaohuanxiong.com/work/home",
     });
