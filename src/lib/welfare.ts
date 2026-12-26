@@ -9,8 +9,8 @@ import { fmtCompact, fmtPoints, formatMinute } from "./api";
  *   2. 领取方式固定：每日 = 自动领取 / 手动领取；新用户、注册、每月 = 自动到账；
  *      周末活动 = 手动领取；周期加成跟随签到，不单独标方式；
  *   3. 数量优先取上游（签到状态 / 额度 / 周期面板）；注册 / 每月这类平台规则
- *      只写在 WELFARE_META 里，避免两处各写一份；
- *   4. 免费模型单独一行：面板给完整清单，首页给紧凑提示。
+ *      只写在 WELFARE_META 里，避免两处各写一份。
+ *   模型清单统一由「支持模型」实时读取客户端内置模型，不再在福利说明里重复展示。
  */
 
 export type WelfareBenefitKind =
@@ -202,69 +202,6 @@ export const WELFARE_KIND_TEXT: Record<WelfareBenefitKind, string> = {
   bonus: "加成",
 };
 
-/** 免费模型核对信息（时效敏感，标注核对月份）。积分/额度福利见 WELFARE_META。 */
-export interface FreeModelInfo {
-  /** 当前确认免费的模型 */
-  models?: string[];
-  /** current=有免费模型；none=暂无免费模型 */
-  status: "current" | "none";
-  /** 清单由实时来源核对（WorkBuddy 模型目录 / Qoder 官方活动文档） */
-  live?: boolean;
-  note?: string;
-  asOf?: string;
-}
-
-export const FREE_STATUS_TEXT: Record<FreeModelInfo["status"], string> = {
-  current: "有免费模型",
-  none: "暂无免费模型",
-};
-
-/** 各平台免费模型核对表（改内容只改这里）。积分/额度统一走 WELFARE_META。 */
-export const FREE_MODELS: Record<string, FreeModelInfo> = {
-  // 实时清单由 fetch_workbuddy_free_models 从模型目录核对；此处为回退标注。
-  workbuddy: { status: "current", live: true, asOf: "2026-11-16" },
-  miaoshou: {
-    status: "current",
-    // 模型目录走 SSO + 客户端本地 IPC，工具拿不到实时清单；不写死具体模型，
-    // 避免限时免费结束后还继续宣称免费。
-    note: "限时免费 · 以官方客户端为准",
-    asOf: "2026-11-17",
-  },
-  zcode: { status: "none", asOf: "2026-11-16" },
-  minimax: { status: "none", asOf: "2026-11-16" },
-  // 实时清单由 fetch_qoder_free_models 从官方活动文档（events/*-free）核对
-  qoder: { status: "current", live: true, asOf: "2026-11-25" },
-  // 实时清单由 fetch_trae_free_models 从官方活动文档（llms.txt 的限免活动页）核对
-  trae: { status: "current", live: true, asOf: "2026-12-09" },
-  doubao: { status: "current", note: "豆包官方模型免费对话 · 额度按账号套餐/活动发放", asOf: "2026-11-26" },
-  codearts: { status: "none", asOf: "2026-11-28" },
-  loomy: {
-    status: "current",
-    note: "默认星火 X2.6 等限时免费模型 · 以客户端目录为准",
-    asOf: "2026-12-22",
-  },
-  lingxi: {
-    status: "current",
-    note: "日常对话免费不限次 · 专家模式消耗智点",
-    asOf: "2026-12-22",
-  },
-  xiaohuanxiong: {
-    status: "current",
-    note: "每日 300 积分可用商汤日日新标准模型",
-    asOf: "2026-12-22",
-  },
-  qwenwork: {
-    status: "none",
-    note: "消耗月度/新人积分，无独立免费模型",
-    asOf: "2026-12-22",
-  },
-  dumate: {
-    status: "none",
-    note: "按轮消耗积分，具体可用模型以客户端为准",
-    asOf: "2026-12-23",
-  },
-};
-
 /** 每日开放领取的实时状态（现在可领 / 未到点）。
  *
  * 只给**需要手动领取**的平台用：自动领取的平台由工具在时间窗内处理，
@@ -301,8 +238,6 @@ export interface WelfareView {
   extraNote: string;
   /** 平台规则的官方说明链接（没有就不展示） */
   docs?: { label: string; url: string };
-  /** 免费模型的紧凑提示（首页用；没有免费模型的平台为空） */
-  freeText: string;
   /** 悬浮完整说明 */
   title: string;
 }
@@ -456,33 +391,11 @@ export function welfareOf(group: AgentGroup): WelfareView {
   const extraNote = meta.extraNote ?? "";
   if (extraNote) parts.push(extraNote);
 
-  // 4) 免费模型（单独一行；首页只给紧凑提示，完整清单在悬浮说明里）
-  const free = FREE_MODELS[group.provider.id];
-  const freeText = free
-    ? free.models?.length
-      ? `免费模型 ${free.models.join("、")}`
-      : free.live
-        ? "免费模型 实时核对"
-        : free.note
-          ? `免费模型 ${free.note}`
-          : ""
-    : "";
-  const freeSuffix = free
-    ? free.models?.length
-      ? ` · 免费模型：${free.models.join("、")}`
-      : free.live
-        ? " · 有免费模型（清单实时核对）"
-        : free.note
-          ? ` · 免费模型：${free.note}`
-          : ` · ${FREE_STATUS_TEXT[free.status]}`
-    : "";
-
   return {
     benefits,
     note,
     extraNote,
     docs: meta.docs,
-    freeText,
-    title: `${parts.length > 0 ? parts.join(" · ") : "暂无福利"}${freeSuffix}`,
+    title: parts.length > 0 ? parts.join(" · ") : "暂无福利",
   };
 }

@@ -401,9 +401,6 @@ export default function DashboardPanel({ overview, groups, onOpenAgent, announce
                 {welfare.extraNote && (
                   <span className="welfare-note">{welfare.extraNote}</span>
                 )}
-                {welfare.freeText && (
-                  <span className="welfare-note">{welfare.freeText}</span>
-                )}
               </div>
             </button>
             {official && (

@@ -13,7 +13,6 @@ import type {
   CloseAction,
   CreditPackagePage,
   CreditUsagePage,
-  FreeModel,
   PlatformModelsResult,
   ImportedClientAccount,
   LogEntry,
@@ -103,12 +102,6 @@ export const api = {
       home: patch.home ?? null,
       launch: patch.launch ?? null,
     }),
-  fetchWorkbuddyFreeModels: (accountId?: string) =>
-    invoke<FreeModel[]>("fetch_workbuddy_free_models", {
-      accountId: accountId ?? null,
-    }),
-  fetchQoderFreeModels: () => invoke<FreeModel[]>("fetch_qoder_free_models"),
-  fetchTraeFreeModels: () => invoke<FreeModel[]>("fetch_trae_free_models"),
   fetchPlatformModels: (providerId: string, accountId?: string) =>
     invoke<PlatformModelsResult>("fetch_platform_models", {
       providerId,

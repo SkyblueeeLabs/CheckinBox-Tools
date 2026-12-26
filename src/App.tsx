@@ -17,7 +17,6 @@ import type {
   ClaimMode,
   CloseAction,
   LightweightStyle,
-  LiveFreeModels,
   LivePlatformModels,
   LogEntry,
   Notice,
@@ -122,8 +121,7 @@ export default function App() {
   const [changelogOpen, setChangelogOpen] = useState(false);
   /** 「随时看一眼」封面浮层：顶栏蛋图标打开，Esc/返回 关闭，不丢导航状态 */
   const [coverOpen, setCoverOpen] = useState(false);
-  /** 实时免费模型核对结果（按平台分开缓存；福利提示条用） */
-  const [liveFreeByProvider, setLiveFreeByProvider] = useState<Record<string, LiveFreeModels>>({});
+  /** 实时读取的客户端内置模型（按平台分开缓存；支持模型面板用） */
   const [liveModelsByProvider, setLiveModelsByProvider] = useState<Record<string, LivePlatformModels>>({});
   const [loadError, setLoadError] = useState<string | null>(null);
   const [notices, setNotices] = useState<Notice[] | null>(null);
@@ -1132,53 +1130,6 @@ export default function App() {
     [pushToast]
   );
 
-  /** 实时核对免费模型：WorkBuddy 走模型目录，Qoder / Trae 走官方活动文档 */
-  const refreshFreeModels = useCallback(async (providerId: string) => {
-    setLiveFreeByProvider((prev) => ({
-      ...prev,
-      [providerId]: {
-        models: prev[providerId]?.models ?? [],
-        fetchedAt: prev[providerId]?.fetchedAt ?? 0,
-        loading: true,
-        error: null,
-      },
-    }));
-    try {
-      const models =
-        providerId === "workbuddy"
-          ? await api.fetchWorkbuddyFreeModels()
-          : providerId === "qoder"
-            ? await api.fetchQoderFreeModels()
-            : providerId === "trae"
-              ? await api.fetchTraeFreeModels()
-              : [];
-      setLiveFreeByProvider((prev) => ({
-        ...prev,
-        [providerId]: { models, fetchedAt: Date.now(), loading: false, error: null },
-      }));
-    } catch (e) {
-      setLiveFreeByProvider((prev) => ({
-        ...prev,
-        [providerId]: {
-          models: prev[providerId]?.models ?? [],
-          fetchedAt: prev[providerId]?.fetchedAt ?? 0,
-          loading: false,
-          error: String(e),
-        },
-      }));
-    }
-  }, []);
-
-  // 进入 WorkBuddy / Qoder / Trae 面板时自动核对一次最新免费模型
-  useEffect(() => {
-    if (
-      (selected === "workbuddy" || selected === "qoder" || selected === "trae") &&
-      !liveFreeByProvider[selected]
-    ) {
-      void refreshFreeModels(selected);
-    }
-  }, [selected, liveFreeByProvider, refreshFreeModels]);
-
   /** 实时读取某平台客户端真实内置可用模型（不含静态表与 BYOK） */
   const refreshPlatformModels = useCallback(async (providerId: string) => {
     if (!supportsLiveModels(providerId)) return;
@@ -2046,8 +1997,6 @@ export default function App() {
                 : agentSettings?.resume?.kind === "restart" ? "重试启动" : "打开客户端",
               onContinue: agentSettings?.resume ? continueAgentSettings : undefined,
             }}
-            liveFree={liveFreeByProvider[current.provider.id] ?? null}
-            onRefreshFree={() => void refreshFreeModels(current.provider.id)}
             liveModels={liveModelsByProvider[current.provider.id] ?? null}
             onRefreshModels={() => void refreshPlatformModels(current.provider.id)}
           />

@@ -4,11 +4,10 @@ import {
   type AgentGroup,
   type AutoSwitchConfig,
   type ClaimMode,
-  type LiveFreeModels,
   type LivePlatformModels,
 } from "../lib/types";
 import { api, fmtQuotaAmount, quotaLabels } from "../lib/api";
-import { WELFARE_KIND_TEXT, WELFARE_META, FREE_MODELS, FREE_STATUS_TEXT, welfareOpenState, welfareOf } from "../lib/welfare";
+import { WELFARE_KIND_TEXT, WELFARE_META, welfareOpenState, welfareOf } from "../lib/welfare";
 import { groupClientModelsByVendor, supportsLiveModels } from "../lib/models";
 import { officialSiteOf } from "../lib/officialSites";
 import TimeInput from "./TimeInput";
@@ -65,9 +64,6 @@ interface Props {
     continueLabel?: string;
     onContinue?: () => void;
   };
-  /** WorkBuddy 实时免费模型核对状态 */
-  liveFree?: LiveFreeModels | null;
-  onRefreshFree?: () => void;
   /** 客户端实时读取的内置可用模型（只展示真实客户端模型，不含静态猜测与 BYOK） */
   liveModels?: LivePlatformModels | null;
   onRefreshModels?: () => void;
@@ -162,8 +158,6 @@ export default function AgentGroupPanel({
   onAutoSwitchChange,
   onResumeAutoSwitch,
   settings,
-  liveFree,
-  onRefreshFree,
   liveModels,
   onRefreshModels,
 }: Props) {
@@ -187,10 +181,6 @@ export default function AgentGroupPanel({
   const mismatch =
     !!clientAccount && !!activeId && clientAccount.accountId !== activeId;
   const formatMinute = (minute: number) => `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
-  const free = FREE_MODELS[provider.id];
-  // 能实时核对免费模型的平台：WorkBuddy（模型目录）/ Qoder、Trae（官方活动文档）
-  const hasLiveFree =
-    provider.id === "workbuddy" || provider.id === "qoder" || provider.id === "trae";
   const openState = welfareOpenState(provider.id);
   const welfare = welfareOf(group);
   const meta = WELFARE_META[provider.id];
@@ -206,21 +196,9 @@ export default function AgentGroupPanel({
   useEffect(() => {
     setDrawerTab(null);
   }, [provider.id]);
-  const liveFreeNames = liveFree?.models.filter((m) => m.free).map((m) => m.name) ?? [];
-  const freeSummaryText = (() => {
-    if (!free) return null;
-    if (hasLiveFree) {
-      if (liveFreeNames.length > 0) return `含 ${liveFreeNames.length} 个免费模型`;
-      if (liveFree && !liveFree.loading && !liveFree.error) return "本期暂无免费模型";
-      return "含免费模型";
-    }
-    if (free.models?.length) return `含 ${free.models.length} 个免费模型`;
-    return free.note ?? FREE_STATUS_TEXT[free.status];
-  })();
   const welfareSummary = [
     ...welfare.benefits.map((b) => (b.modeText ? `${b.label}（${b.modeText}）` : b.label)),
     openState?.label,
-    freeSummaryText,
   ].filter(Boolean).join(" · ");
   // 缺省视为已就绪；Trae 首版先展示「即将开放」。
   const oauthReady = provider.oauthReady !== false;
@@ -403,7 +381,7 @@ export default function AgentGroupPanel({
         </div>
       </header>
 
-      {/* 福利说明：默认收在标题旁胶囊里节省纵向空间，点击后展开完整积分/额度与免费模型详情 */}
+      {/* 福利说明：默认收在标题旁胶囊里节省纵向空间，点击后展开完整积分/额度详情 */}
       {meta && welfareOpen && (
         <div
           className="welfare-brief open"
@@ -437,71 +415,6 @@ export default function AgentGroupPanel({
                 </button>
               )}
             </div>
-            {free && (
-              <div className="wb-row">
-                <span className="wb-label">免费模型</span>
-                {hasLiveFree ? (
-                  <>
-                    {liveFree?.models
-                      .filter((m) => m.free)
-                      .map((m) => (
-                        <span key={m.id} className="wb-chip" title={`计费倍率 ${m.credits || "未知"}`}>
-                          {m.name}
-                        </span>
-                      ))}
-                    {liveFree &&
-                      !liveFree.loading &&
-                      !liveFree.error &&
-                      !liveFree.models.some((m) => m.free) && (
-                        <span className="wb-none">
-                          {provider.id === "workbuddy"
-                            ? "本期目录暂无免费模型"
-                            : "本期暂无免费模型"}
-                        </span>
-                      )}
-                    {!liveFree && <span className="wb-none">有免费模型 · 待实时核对</span>}
-                    {liveFree?.loading && <span className="wb-none">核对中…</span>}
-                    {liveFree?.error && (
-                      <span className="wb-none">有免费模型 · 实时核对不可用</span>
-                    )}
-                    {liveFree && !liveFree.loading && !liveFree.error && (
-                      <span className="wb-live">
-                        实时{" "}
-                        {new Date(liveFree.fetchedAt).toLocaleTimeString("zh-CN", {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
-                      </span>
-                    )}
-                    {onRefreshFree && (
-                      <button
-                        className={`wb-refresh ${liveFree?.loading ? "is-loading" : ""}`}
-                        onClick={onRefreshFree}
-                        disabled={liveFree?.loading}
-                        aria-label="核对最新免费模型"
-                        title={
-                          provider.id === "workbuddy"
-                            ? "从 WorkBuddy 模型目录实时核对当前免费模型"
-                            : "从官方活动文档核对当前免费模型"
-                        }
-                      >
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                          <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
-                          <path d="M21 3v5h-5" />
-                        </svg>
-                      </button>
-                    )}
-                  </>
-                ) : free.models?.length ? (
-                  free.models.map((m) => (
-                    <span key={m} className="wb-chip">{m}</span>
-                  ))
-                ) : (
-                  <span className="wb-none">{free.note ?? FREE_STATUS_TEXT[free.status]}</span>
-                )}
-                {free.asOf && <span className="wb-asof">核对 {free.asOf}</span>}
-              </div>
-            )}
           </div>
         </div>
       )}

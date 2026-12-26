@@ -273,10 +273,10 @@ function openWelfarePanel(providerName: string): HTMLElement {
   return screen.getByRole("note", { name: `${providerName} 福利` });
 }
 
-describe("AgentGroupPanel（福利统一口径：收在标题旁胶囊，展开看积分/额度与免费模型）", () => {
+describe("AgentGroupPanel（福利统一口径：收在标题旁胶囊，展开看积分/额度）", () => {
   it("默认收在标题旁胶囊里不占正文行，点击可展开/收起详情，且标题旁展示官网入口", () => {
     const openExt = vi.spyOn(api, "openExternal").mockResolvedValue(undefined);
-    renderPanel(group(), noop, { onRefreshFree: noop });
+    renderPanel(group(), noop);
     expect(screen.queryByRole("note", { name: "WorkBuddy 福利" })).not.toBeInTheDocument();
 
     const siteLink = screen.getByRole("link", { name: "官网 ↗" });
@@ -295,7 +295,7 @@ describe("AgentGroupPanel（福利统一口径：收在标题旁胶囊，展开�
     expect(screen.queryByRole("note", { name: "WorkBuddy 福利" })).not.toBeInTheDocument();
   });
 
-  it("妙手：注册送 1,000 + 每月 200 统一自动到账 + 免费模型 chip + 核对月份", () => {
+  it("妙手：注册送 1,000 + 每月 200 统一自动到账，福利说明不再显示免费模型", () => {
     renderPanel(
       group({ provider: provider({ id: "miaoshou", name: "妙手", supportsClaim: false }) })
     );
@@ -306,9 +306,7 @@ describe("AgentGroupPanel（福利统一口径：收在标题旁胶囊，展开�
     expect(within(brief).getByText("每月")).toBeInTheDocument();
     expect(within(brief).getByText("每月 +200 积分")).toBeInTheDocument();
     expect(within(brief).getAllByText("自动到账")).toHaveLength(2);
-    expect(within(brief).getByText("免费模型")).toBeInTheDocument();
-    expect(within(brief).getByText("限时免费 · 以官方客户端为准")).toBeInTheDocument();
-    expect(within(brief).getByText(/核对 2026-11/)).toBeInTheDocument();
+    expect(within(brief).queryByText("免费模型")).not.toBeInTheDocument();
   });
 
   it("ZCode：新用户 Start Plan + 周末福利（周五晚），不再显示已下线的午夜活动", () => {
@@ -323,11 +321,10 @@ describe("AgentGroupPanel（福利统一口径：收在标题旁胶囊，展开�
     expect(within(brief).getAllByText(/周五晚开放领取/).length).toBeGreaterThan(0);
     expect(within(brief).queryByText(/午夜爽瞪/)).not.toBeInTheDocument();
     expect(within(brief).queryByText(/19:00 开放领取/)).not.toBeInTheDocument();
-    expect(within(brief).getAllByText("暂无免费模型").length).toBeGreaterThan(0);
   });
 
-  it("WorkBuddy 未核对：每日自动 + 注册/每月自动到账 + 免费模型待核对", () => {
-    renderPanel(group(), noop, { onRefreshFree: noop });
+  it("WorkBuddy：每日自动 + 注册/每月自动到账，福利说明不再显示免费模型", () => {
+    renderPanel(group(), noop);
     const brief = openWelfarePanel("WorkBuddy");
     expect(within(brief).getByText("每日")).toBeInTheDocument();
     expect(within(brief).getByText("自动领取")).toBeInTheDocument();
@@ -337,11 +334,10 @@ describe("AgentGroupPanel（福利统一口径：收在标题旁胶囊，展开�
     expect(within(brief).getByText("每月 +500 积分")).toBeInTheDocument();
     expect(within(brief).getAllByText("自动到账")).toHaveLength(2);
     expect(within(brief).getByText("06:00-08:00")).toBeInTheDocument();
-    expect(within(brief).getByText("有免费模型 · 待实时核对")).toBeInTheDocument();
-    expect(within(brief).getByRole("button", { name: "核对最新免费模型" })).toBeInTheDocument();
+    expect(within(brief).queryByText("免费模型")).not.toBeInTheDocument();
   });
 
-  it("Trae CN：每日 → 注册 → 每月，免费模型待实时核对，支持浏览器授权", () => {
+  it("Trae CN：每日 → 注册 → 每月，支持浏览器授权", () => {
     renderPanel(
       group({
         provider: provider({
@@ -361,8 +357,7 @@ describe("AgentGroupPanel（福利统一口径：收在标题旁胶囊，展开�
     expect(within(brief).getByText("注册送 1,000 积分")).toBeInTheDocument();
     expect(within(brief).getByText("每月 +500 积分")).toBeInTheDocument();
     expect(within(brief).queryByText(/邀好友/)).not.toBeInTheDocument();
-    const modelsRow = within(brief).getByText("免费模型").parentElement!;
-    expect(within(modelsRow).getByText("有免费模型 · 待实时核对")).toBeInTheDocument();
+    expect(within(brief).queryByText("免费模型")).not.toBeInTheDocument();
 
     expect(screen.getByRole("button", { name: "添加账号" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "从本机导入" })).toBeEnabled();
@@ -380,102 +375,11 @@ describe("AgentGroupPanel（福利统一口径：收在标题旁胶囊，展开�
     ).toBeInTheDocument();
   });
 
-  it("minimax：每日自动免费积分 + 暂无免费模型", () => {
+  it("minimax：每日自动免费积分", () => {
     renderPanel(group({ provider: provider({ id: "minimax", name: "MiniMax Code" }) }));
     const brief = openWelfarePanel("MiniMax Code");
     expect(within(brief).getByText("自动领取")).toBeInTheDocument();
-    expect(within(brief).getByText("暂无免费模型")).toBeInTheDocument();
-  });
-
-  it("WorkBuddy 实时免费模型：live chip + 实时标记 + 核对按钮回调", () => {
-    const onRefreshFree = vi.fn();
-    renderPanel(group(), noop, {
-      liveFree: {
-        models: [
-          { id: "hy4", name: "Hy4", credits: "x0.00", free: true },
-          { id: "pro", name: "Pro", credits: "x1", free: false },
-        ],
-        fetchedAt: Date.now(),
-        loading: false,
-        error: null,
-      },
-      onRefreshFree,
-    });
-    const brief = openWelfarePanel("WorkBuddy");
-    expect(within(brief).getByText("Hy4")).toBeInTheDocument();
-    expect(within(brief).queryByText("Pro")).not.toBeInTheDocument();
-    expect(within(brief).getByText(/实时/)).toBeInTheDocument();
-    fireEvent.click(within(brief).getByRole("button", { name: "核对最新免费模型" }));
-    expect(onRefreshFree).toHaveBeenCalledOnce();
-  });
-
-  it("实时核对不可用：保留有免费模型标注 + 失败标记", () => {
-    renderPanel(group(), noop, {
-      liveFree: { models: [], fetchedAt: 0, loading: false, error: "HTTP 401" },
-      onRefreshFree: noop,
-    });
-    const brief = openWelfarePanel("WorkBuddy");
-    expect(within(brief).getByText(/实时核对不可用/)).toBeInTheDocument();
-    expect(within(brief).getByText(/有免费模型/)).toBeInTheDocument();
-  });
-
-  it("Qoder：官方活动文档核对出的免费模型按 live chip 展示", () => {
-    const onRefreshFree = vi.fn();
-    renderPanel(
-      group({ provider: provider({ id: "qoder", name: "Qoder CN" }) }),
-      noop,
-      {
-        liveFree: {
-          models: [
-            { id: "hungerg-free", name: "HungerG", credits: "0.0×", free: true },
-            { id: "qwen4max", name: "Qwen4-Max", credits: "0.4×", free: false },
-          ],
-          fetchedAt: Date.now(),
-          loading: false,
-          error: null,
-        },
-        onRefreshFree,
-      }
-    );
-    const brief = openWelfarePanel("Qoder CN");
-    expect(within(brief).getByText("HungerG")).toBeInTheDocument();
-    expect(within(brief).queryByText("Qwen4-Max")).not.toBeInTheDocument();
-    expect(within(brief).getByText(/实时/)).toBeInTheDocument();
-    fireEvent.click(within(brief).getByRole("button", { name: "核对最新免费模型" }));
-    expect(onRefreshFree).toHaveBeenCalledOnce();
-  });
-
-  it("Qoder：活动结束后核对结果为空，显示本期暂无免费模型", () => {
-    renderPanel(
-      group({ provider: provider({ id: "qoder", name: "Qoder CN" }) }),
-      noop,
-      {
-        liveFree: { models: [], fetchedAt: Date.now(), loading: false, error: null },
-        onRefreshFree: noop,
-      }
-    );
-    const brief = openWelfarePanel("Qoder CN");
-    expect(within(brief).getByText("本期暂无免费模型")).toBeInTheDocument();
-  });
-
-  it("Trae：官方活动文档核对出的免费模型按 live chip 展示", () => {
-    const onRefreshFree = vi.fn();
-    renderPanel(group({ provider: provider({ id: "trae", name: "Trae CN" }) }), noop, {
-      liveFree: {
-        models: [
-          { id: "ide_kuka-t-model-two-week-free-trial", name: "Kuka-T", credits: "0 积分", free: true },
-        ],
-        fetchedAt: Date.now(),
-        loading: false,
-        error: null,
-      },
-      onRefreshFree,
-    });
-    const brief = openWelfarePanel("Trae CN");
-    expect(within(brief).getByText("Kuka-T")).toBeInTheDocument();
-    expect(within(brief).getByText(/实时/)).toBeInTheDocument();
-    fireEvent.click(within(brief).getByRole("button", { name: "核对最新免费模型" }));
-    expect(onRefreshFree).toHaveBeenCalledOnce();
+    expect(within(brief).queryByText("免费模型")).not.toBeInTheDocument();
   });
 
   it("WorkBuddy 顶栏直接外放自动派猫开关与立即派猫按钮（不藏在设置里），其他平台不显示", () => {

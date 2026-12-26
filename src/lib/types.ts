@@ -511,23 +511,6 @@ export function agentVisibilityOf(
   return visibility?.[providerId] ?? defaultAgentVisibility(providerId);
 }
 
-/** WorkBuddy 实时模型目录里的一条模型 */
-export interface FreeModel {
-  id: string;
-  name: string;
-  /** 计费倍率原文（如 "x0.00"） */
-  credits: string;
-  free: boolean;
-}
-
-/** 实时免费模型核对状态（福利提示条用） */
-export interface LiveFreeModels {
-  models: FreeModel[];
-  fetchedAt: number;
-  loading: boolean;
-  error: string | null;
-}
-
 /** 某平台客户端真实内置可用模型 */
 export interface ClientModel {
   id: string;

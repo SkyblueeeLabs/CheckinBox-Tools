@@ -83,7 +83,7 @@ function group(
 }
 
 describe("welfareOf（首页福利画像：单账号每天多少 / 自动还是手动 / 节奏）", () => {
-  it("Trae CN：每日 → 注册 → 每月固定顺序，免费模型清单实时核对", () => {
+  it("Trae CN：每日 → 注册 → 每月固定顺序，福利说明不再附带免费模型", () => {
     const w = welfareOf(group("trae", true, [account(100)]));
     expect(w.benefits.map((b) => b.kind)).toEqual(["daily", "signup", "monthly"]);
     expect(w.benefits[0].label).toBe("单账号 +100 积分/日");
@@ -94,7 +94,7 @@ describe("welfareOf（首页福利画像：单账号每天多少 / 自动还是�
     expect(w.benefits[2].modeText).toBe("自动到账");
     expect(w.extraNote).toBe("");
     expect(w.title).not.toContain("邀好友");
-    expect(w.title).toContain("有免费模型（清单实时核对）");
+    expect(w.title).not.toContain("免费模型");
   });
 
   it("单账号金额：各账号不同时给区间，多账号合计放悬浮说明", () => {
@@ -194,7 +194,7 @@ describe("welfareOf（首页福利画像：单账号每天多少 / 自动还是�
     expect(w.note).toBe("");
     expect(w.title).toContain("自动到账");
     expect(w.title).toContain("无每日签到");
-    expect(w.title).toContain("限时免费 · 以官方客户端为准");
+    expect(w.title).not.toContain("免费模型");
   });
 
   it("MiniMax：按上游 7 天面板说明第 4/7 天加成，每日按基础档报数", () => {
@@ -254,24 +254,6 @@ describe("welfareOf（首页福利画像：单账号每天多少 / 自动还是�
     // 注册 / 每月是平台规则，不依赖账号是否加载
     expect(w.benefits.map((b) => b.kind)).toContain("signup");
     expect(w.benefits.map((b) => b.kind)).toContain("monthly");
-  });
-
-  it("免费模型核对信息：首页紧凑提示 + 悬浮完整说明", () => {
-    const ms = welfareOf(group("miaoshou", false, [account(0)]));
-    expect(ms.title).toContain("免费模型：限时免费 · 以官方客户端为准");
-    expect(ms.freeText).toBe("免费模型 限时免费 · 以官方客户端为准");
-    const mm = welfareOf(group("minimax", true, [account(100)]));
-    expect(mm.title).toContain("暂无免费模型");
-    expect(mm.freeText).toBe("");
-    const wb = welfareOf(group("workbuddy", true, [account(100)]));
-    expect(wb.title).toContain("有免费模型（清单实时核对）");
-    expect(wb.freeText).toBe("免费模型 实时核对");
-    const zc = welfareOf(group("zcode", false, [account(0, 300_000_000)]));
-    expect(zc.title).toContain("暂无免费模型");
-    expect(zc.freeText).toBe("");
-    const tr = welfareOf(group("trae", true, [account(100)]));
-    expect(tr.title).toContain("有免费模型（清单实时核对）");
-    expect(tr.freeText).toBe("免费模型 实时核对");
   });
 
   it("CodeArts：签到当日有效，注册 30 天，学生福利可叠加且需手动领取", () => {
