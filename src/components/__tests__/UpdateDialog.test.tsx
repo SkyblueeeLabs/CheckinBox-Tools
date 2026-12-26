@@ -91,6 +91,26 @@ describe("UpdateDialog", () => {
       "href",
       "https://github.com/Qc-qingci"
     );
-    expect(screen.getByRole("link", { name: "issue #9" })).toHaveAttribute("href", prUrl);
+    expect(screen.getByRole("link", { name: "issue #9" })).toHaveAttribute(
+      "href",
+      prUrl
+    );
+  });
+
+  it("更新说明顶部的速览引用块渲染为独立摘要卡且不保留原始 > 前缀", () => {
+    renderDialog({
+      update: {
+        ...update,
+        notes:
+          "> **涉及平台**：`WorkBuddy` · `讯飞 Loomy`\n" +
+          "> **如何升级**：覆盖安装保留账号池。\n\n" +
+          "### 平台与体验更新\n- **WorkBuddy**：认证域更新",
+      },
+    });
+    const quote = document.querySelector("blockquote.update-note-quote");
+    expect(quote).not.toBeNull();
+    expect(quote?.textContent).toContain("涉及平台");
+    expect(quote?.textContent).toContain("WorkBuddy");
+    expect(quote?.textContent).not.toContain(">");
   });
 });

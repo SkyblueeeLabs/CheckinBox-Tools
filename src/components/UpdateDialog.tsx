@@ -98,26 +98,50 @@ export function ReleaseNotes({
   const lines = text.split(/\r?\n/);
   const elements: ReactNode[] = [];
   let list: ReactNode[] = [];
+  let quote: ReactNode[] = [];
   const flushList = () => {
     if (list.length === 0) return;
     elements.push(<ul key={`list-${elements.length}`}>{list}</ul>);
     list = [];
+  };
+  const flushQuote = () => {
+    if (quote.length === 0) return;
+    elements.push(
+      <blockquote key={`quote-${elements.length}`} className="update-note-quote">
+        {quote}
+      </blockquote>
+    );
+    quote = [];
   };
 
   for (const raw of lines) {
     const line = raw.trim();
     if (!line) {
       flushList();
+      flushQuote();
       continue;
     }
     const indent = raw.length - raw.trimStart().length;
-    if (line.startsWith("### ")) {
+    if (line.startsWith(">")) {
       flushList();
+      const content = line.slice(1).trim();
+      if (content) {
+        quote.push(
+          <p key={`q-${elements.length}-${quote.length}`}>
+            {renderInline(content, openLink, `q-${elements.length}-${quote.length}`)}
+          </p>
+        );
+      }
+    } else if (line.startsWith("### ")) {
+      flushList();
+      flushQuote();
       elements.push(<h4 key={`h4-${elements.length}`}>{line.slice(4)}</h4>);
     } else if (line.startsWith("## ")) {
       flushList();
+      flushQuote();
       elements.push(<h3 key={`h3-${elements.length}`}>{line.slice(3)}</h3>);
     } else if (line.startsWith("- ")) {
+      flushQuote();
       list.push(
         <li
           key={`li-${elements.length}-${list.length}`}
@@ -128,6 +152,7 @@ export function ReleaseNotes({
       );
     } else {
       flushList();
+      flushQuote();
       elements.push(
         <p key={`p-${elements.length}`}>
           {renderInline(line, openLink, `p-${elements.length}`)}
@@ -136,6 +161,7 @@ export function ReleaseNotes({
     }
   }
   flushList();
+  flushQuote();
 
   return <div className="update-notes">{elements}</div>;
 }

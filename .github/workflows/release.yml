@@ -109,11 +109,11 @@ jobs:
             echo "Tag ${TAG} does not match package.json v${VERSION}" >&2
             exit 1
           fi
-          node scripts/release-notes.mjs --version "${VERSION}" --output latest-notes.md
+          node scripts/release-notes.mjs --version "${VERSION}" --output latest-notes.md --release-body release-body.md
           {
             echo "version=${VERSION}"
             echo "body<<EOF"
-            cat latest-notes.md
+            cat release-body.md
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
 
@@ -128,21 +128,6 @@ jobs:
           releaseName: "CheckinBox ${{ github.event.inputs.tag || github.ref_name }}"
           releaseBody: |
             ${{ steps.release_notes.outputs.body }}
-
-            ---
-            **Windows**
-            - `*_x64-setup.exe`：推荐；自动更新只支持 NSIS 安装版
-            - `*_portable.exe`：免安装；便携版不自动安装更新
-            - `*_x64_zh-CN.msi`：企业部署
-
-            **macOS（Apple Silicon）**
-            - `CheckinBox_${{ steps.release_notes.outputs.version }}_arm64.dmg`：拖进「应用程序」即可
-            - 首次打开会被 Gatekeeper 拦（未做开发者签名与公证）：
-              macOS 15+ 到「系统设置 → 隐私与安全性」点「仍要打开」；
-              或执行 `xattr -dr com.apple.quarantine /Applications/CheckinBox.app`
-            - 从本版起支持应用内更新：之后升级在应用内一键完成，无需重新下载 dmg；Intel Mac 暂未提供
-
-            安装包未做代码签名，首次运行可能提示「未知发布者」：点「更多信息 → 仍要运行」即可。
           releaseDraft: true
           prerelease: false
           args: --features custom-protocol
@@ -253,7 +238,7 @@ jobs:
             --version "${VERSION}" \
             --assets-dir "gitee-assets" \
             --manifest "latest-cn.json" \
-            --notes-file "latest-notes.md"
+            --notes-file "release-body.md"
 
       # 资产（安装包 / 便携版 / 校验和 / latest.json）全部上传完再发布，
       # 避免「release 已公开但 latest.json 还没传」的窗口期。

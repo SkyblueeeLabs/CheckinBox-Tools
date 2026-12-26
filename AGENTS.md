@@ -104,6 +104,23 @@ sh rustup-init.sh -y --default-toolchain stable --profile minimal --no-modify-pa
 4. 官网镜像站当前托管在 MiniMax Code 站点（`https://2i6tw9xlniltg.space.mcode.cn/`）：改完 `site/` 要重新部署镜像站；
    旧 Qoder 站点积分耗尽已停止维护，下一版起客户端侧栏链接随包切换到新地址。
 
+### 发版文案与公告规范（CheckinBox 统一模板）
+
+- **`CHANGELOG.md`**（同步供给应用内更新弹窗、更新日志弹窗，以及 Release 正文前半段）：
+  - 版本标题固定 `## [<版本>] - YYYY-MM-DD`，紧跟两行速览引用块（应用内 `ReleaseNotes` 会渲染为独立摘要卡）：
+    ```markdown
+    > **涉及平台**：`平台 A` · `平台 B`　｜　**当前覆盖**：N 个平台
+    > **如何升级**：已在用 `v0.3.6+`（Win / macOS）可直接「设置 → 软件更新」一键升级；覆盖安装保留账号池、备注与历史记录。
+    ```
+  - 常规 / 修复版本用单节 `### 平台与体验更新`；大版本（多平台接入或大改版）拆为 `### 新接入平台`、`### 核心能力与体验`、`### 修复与打磨`、`### 致谢`。
+  - 每条采用 `- **平台或模块 · 改动点**（可选：感谢 [@贡献者](...) · [#PR](...)）：一句话说清结果`；**单条不硬折行**（避免应用内弹窗拆成多段），不写选包表格（选包表与未签名放行折叠块由 `.github/workflows/release.yml` 自动拼到 GitHub / Gitee Release 底部）。
+- **`release_notes::NOTES`**（升级后首次启动写入应用内铃铛提醒）：
+  - 与 `CHANGELOG.md` 保持一致但更精炼（4–6 行，按「新增 / 修复 / 优化 / 说明」分行），支持 Markdown 链接，直说老用户最关心的变化。
+- **`site/announcement.json`**（首页顶栏一句话公告，≤ 120 字）：
+  - `id` 格式 `v<版本>-YYYY-MM-DD`，`detailsUrl` 指向镜像站 `#download`；
+  - `text` 固定结构：`v<版本> 已发布：<2–3 句核心变动，优先点明涉及平台>。直接覆盖安装或在应用内检查更新，账号池与历史记录都会保留`。
+- **`site/index.html`**：同步更新顶部 `.release-banner` 文案、`releases/tag/v<版本>` 及全部 8 处 `releases/download/v<版本>` 下载直链。
+
 发版踩过的坑：
 
 - **Gitee 对 GitHub runner 的出口 IP 会返回 403/451**，旧脚本把「回读校验失败」当致命错误，整条 Release 判红、

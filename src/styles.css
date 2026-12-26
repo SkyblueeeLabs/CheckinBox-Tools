@@ -4073,6 +4073,18 @@ button:disabled {
 .update-notes p {
   margin: 4px 0 8px;
 }
+.update-notes blockquote.update-note-quote {
+  margin: 4px 0 10px;
+  padding: 8px 12px;
+  border-left: 3px solid var(--blue);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+.update-notes blockquote.update-note-quote p {
+  margin: 2px 0;
+}
 .update-notes a {
   color: var(--blue);
   text-decoration: none;
