@@ -11,6 +11,15 @@ use crate::notifications::{self, NoticeKind};
 /// (版本号, 说明正文)。正文按行分段展示。
 const NOTES: &[(&str, &str)] = &[
     (
+        "0.4.1",
+        "涉及平台：WorkBuddy · 讯飞 Loomy · 商汤小浣熊（当前共覆盖 13 个平台）。\n\
+         新增：商汤小浣熊无客户端时支持账号卡直达官方网页领取（感谢 [@wxd-dev](https://github.com/wxd-dev) · [PR #14](https://github.com/SkyblueeeLabs/CheckinBox-Tools/pull/14)），按钮按状态显示「去官网领取 / 打开官网」。\n\
+         修复：WorkBuddy 授权与续期切换至官方桌面端网关 www.workbuddy.cn（适配 5.13 / 5.14），修复旧桌面会话压制池内独立登录续期的问题。\n\
+         修复：讯飞 Loomy 跨零点不再仅凭每日池余额误显「已签到」，改为校验当日流水与服务端 first-login 周期确认记录。\n\
+         优化：福利面板移除重复的免费模型静态表，可用模型统一以实时客户端目录为准。\n\
+         说明：直接覆盖安装即可，账号池、备注与历史记录都会保留；遇到问题欢迎到 [GitHub Issues](https://github.com/SkyblueeeLabs/CheckinBox-Tools/issues) 反馈。",
+    ),
+    (
         "0.4.0",
         "新增：5 个平台（共 13 个）——讯飞 Loomy、WPS 灵犀、商汤小浣熊、千问办公、百度搭子 DuMate，\n\
          均支持「从本机导入」，其中灵犀 / 小浣熊可直接在工具内登录加号。\n\
