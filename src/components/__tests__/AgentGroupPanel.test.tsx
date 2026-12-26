@@ -572,3 +572,34 @@ describe("AgentGroupPanel（福利统一口径：收在标题旁胶囊，展开�
     expect(within(modelsRegion).getByText("Trae 实时目录")).toBeInTheDocument();
   });
 });
+
+describe("AgentGroupPanel（顶栏不出现网页领取按钮）", () => {
+  it("无客户端的平台顶栏不再显示「打开官网领取」，也不显示「打开 平台名」", () => {
+    renderPanel(
+      group({
+        provider: provider({
+          id: "xiaohuanxiong",
+          name: "商汤小浣熊",
+          supportsClaim: false,
+          hasClient: false,
+        }),
+      })
+    );
+    expect(screen.queryByRole("button", { name: "打开官网领取" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "打开 商汤小浣熊" })).not.toBeInTheDocument();
+  });
+
+  it("有客户端的平台顶栏仍是「打开 平台名」", () => {
+    renderPanel(
+      group({
+        provider: provider({
+          id: "xiaohuanxiong",
+          name: "商汤小浣熊",
+          supportsClaim: false,
+          hasClient: true,
+        }),
+      })
+    );
+    expect(screen.getByRole("button", { name: "打开 商汤小浣熊" })).toBeInTheDocument();
+  });
+});
