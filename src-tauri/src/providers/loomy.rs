@@ -24,9 +24,12 @@
 use anyhow::{anyhow, Result};
 use async_trait::async_trait;
 use chrono::{FixedOffset, TimeZone, Utc};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use crate::core::os_crypt;
 use crate::core::platform::appdata;
@@ -49,6 +52,57 @@ const V2_SESSION_CANDIDATES: [&str; 2] = [
     "cache/official-models/session.enc",
 ];
 const V2_PROFILE_CANDIDATES: [&str; 2] = ["Cache/auth/profile.json", "cache/auth/profile.json"];
+
+/// 串行化 Loomy 当日 `first-login` 确认记录的读写，避免多账号并发相互覆盖。
+static DAILY_CLAIMS_LOCK: Mutex<()> = Mutex::new(());
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+struct DailyClaimRecord {
+    /// 已由服务端 `first-login` 确认过当日周期的北京日期（`YYYY-MM-DD`）
+    date: String,
+    /// 当日每日赠送额度（来自 `first-login` 的 `dailyQuota` 或 `dailyBalance`）
+    #[serde(default)]
+    daily_quota: i64,
+}
+
+fn daily_claims_file() -> PathBuf {
+    crate::core::paths::data_dir().join("loomy_daily_claims.json")
+}
+
+fn load_daily_claims(path: &Path) -> BTreeMap<String, DailyClaimRecord> {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default()
+}
+
+fn record_daily_claim_at(path: &Path, account_id: &str, date: &str, daily_quota: i64) {
+    let mut records = load_daily_claims(path);
+    let next = DailyClaimRecord {
+        date: date.to_string(),
+        daily_quota: daily_quota.max(0),
+    };
+    if records.get(account_id) == Some(&next) {
+        return;
+    }
+    records.insert(account_id.to_string(), next);
+    if let Ok(text) = serde_json::to_string_pretty(&records) {
+        let _ = crate::core::paths::atomic_write(path, text.as_bytes());
+    }
+}
+
+fn confirmed_today_record(account_id: &str, today_bj: &str) -> Option<DailyClaimRecord> {
+    let _guard = DAILY_CLAIMS_LOCK.lock().unwrap();
+    load_daily_claims(&daily_claims_file())
+        .remove(account_id)
+        .filter(|r| r.date == today_bj)
+}
+
+fn mark_daily_claim_confirmed(account_id: &str, today_bj: &str, daily_quota: i64) {
+    let _guard = DAILY_CLAIMS_LOCK.lock().unwrap();
+    record_daily_claim_at(&daily_claims_file(), account_id, today_bj, daily_quota);
+}
 
 /// Loomy 平台内部路径辅助（遵循 AGENTS.md：平台分支只留在 platform 层或 provider 内部子模块）。
 mod platform_paths {
@@ -334,19 +388,21 @@ impl Provider for LoomyProvider {
         let (session, base_url) = Self::current_session(account, cred)?;
         let payload = self.fetch_records(&session, &base_url).await?;
         let today = beijing_today_str(Utc::now().timestamp_millis());
-        Ok(parse_status_from_records(&payload, &today))
+        let confirmed = confirmed_today_record(&account.id, &today);
+        Ok(parse_status_from_records(&payload, &today, confirmed.as_ref()))
     }
 
     async fn claim(&self, account: &Account, cred: &Value) -> Result<ClaimOutcome> {
         let (session, base_url) = Self::current_session(account, cred)?;
         let today = beijing_today_str(Utc::now().timestamp_millis());
+        let confirmed = confirmed_today_record(&account.id, &today);
         let before_daily = self
             .fetch_records(&session, &base_url)
             .await
             .ok()
-            .and_then(|v| {
-                let s = parse_status_from_records(&v, &today);
-                Some((s.state == ClaimState::Claimed, s.points))
+            .map(|v| {
+                let s = parse_status_from_records(&v, &today, confirmed.as_ref());
+                (s.state == ClaimState::Claimed, s.points)
             });
 
         let url = format!("{}{}", base_url.trim_end_matches('/'), FIRST_LOGIN_PATH);
@@ -361,7 +417,12 @@ impl Provider for LoomyProvider {
         let status = resp.status();
         let text = resp.text().await.unwrap_or_default();
         let payload = check_http_and_envelope(status.as_u16(), &text, "领取 Loomy 每日积分")?;
-        Ok(parse_claim_outcome(&payload, before_daily))
+        let outcome = parse_claim_outcome(&payload, &today, before_daily);
+        if outcome.state == ClaimState::Claimed {
+            let quota = extract_claim_daily_quota(&payload).max(outcome.points);
+            mark_daily_claim_confirmed(&account.id, &today, quota);
+        }
+        Ok(outcome)
     }
 
     async fn quota(&self, account: &Account, cred: &Value) -> Result<Quota> {
@@ -604,9 +665,14 @@ fn beijing_end_of_day_ms(now_ms: i64) -> i64 {
         .unwrap_or(0)
 }
 
-fn parse_status_from_records(payload: &Value, today_bj: &str) -> CheckinStatus {
+fn parse_status_from_records(
+    payload: &Value,
+    today_bj: &str,
+    confirmed: Option<&DailyClaimRecord>,
+) -> CheckinStatus {
     let data = payload.get("data").unwrap_or(payload);
     let daily_balance = json_f64(&data["dailyBalance"]).unwrap_or(0.0).max(0.0);
+    let daily_balance_int = daily_balance.round() as i64;
     let mut today_daily_credit: i64 = 0;
     let mut has_today_daily_record = false;
 
@@ -635,27 +701,39 @@ fn parse_status_from_records(payload: &Value, today_bj: &str) -> CheckinStatus {
         }
     }
 
-    if daily_balance > 0.0 || has_today_daily_record {
+    // `GET /api/v1/points/records` 不返回顶层 `dailyCycleDate`，且服务端不落每日赠送流水。
+    // 跨零点后仅凭 `dailyBalance > 0` 无法区分昨日残余与今日已刷新，必须具备今日流水或
+    // 今日 `first-login` 服务端确认记录才判为已领取，避免 0 点直接误显「已签到」并跳过刷新。
+    let confirmed_today = confirmed.filter(|r| r.date == today_bj);
+    if has_today_daily_record || confirmed_today.is_some() {
+        let confirmed_quota = confirmed_today.map(|r| r.daily_quota).unwrap_or(0);
         let pts = if today_daily_credit > 0 {
             today_daily_credit
+        } else if confirmed_quota > 0 {
+            confirmed_quota
         } else {
-            daily_balance.round() as i64
+            daily_balance_int
         };
         CheckinStatus {
             state: ClaimState::Claimed,
             points: pts,
             streak_days: 0,
-            message: format!("今日每日积分已领取（当前今日剩余 {}）", daily_balance.round() as i64),
+            message: format!("今日每日积分已领取（当前今日剩余 {daily_balance_int}）"),
             day_index: None,
             bonus_points: 0,
             days: Vec::new(),
         }
     } else {
+        let message = if daily_balance_int > 0 {
+            format!("今日每日积分待刷新确认（每日池当前 {daily_balance_int}）")
+        } else {
+            "今日每日赠送积分待领取".to_string()
+        };
         CheckinStatus {
             state: ClaimState::Claimable,
-            points: 0,
+            points: daily_balance_int,
             streak_days: 0,
-            message: "今日每日赠送积分待领取".to_string(),
+            message,
             day_index: None,
             bonus_points: 0,
             days: Vec::new(),
@@ -663,33 +741,74 @@ fn parse_status_from_records(payload: &Value, today_bj: &str) -> CheckinStatus {
     }
 }
 
-fn parse_claim_outcome(payload: &Value, before: Option<(bool, i64)>) -> ClaimOutcome {
+fn extract_claim_daily_quota(payload: &Value) -> i64 {
     let data = payload.get("data").unwrap_or(payload);
+    json_f64(&data["dailyQuota"])
+        .or_else(|| json_f64(&data["data"]["dailyQuota"]))
+        .or_else(|| json_f64(&data["dailyBalance"]))
+        .or_else(|| json_f64(&data["data"]["dailyBalance"]))
+        .map(|n| n.round() as i64)
+        .unwrap_or(0)
+        .max(0)
+}
+
+fn parse_claim_outcome(
+    payload: &Value,
+    today_bj: &str,
+    before: Option<(bool, i64)>,
+) -> ClaimOutcome {
+    let data = payload.get("data").unwrap_or(payload);
+    let cycle_date = data["dailyCycleDate"]
+        .as_str()
+        .or_else(|| data["data"]["dailyCycleDate"].as_str())
+        .map(str::trim)
+        .unwrap_or("");
+    if !cycle_date.is_empty() && cycle_date != today_bj {
+        return ClaimOutcome::failed(format!(
+            "Loomy 服务端尚未切日（当前周期 {cycle_date}），请稍后重试"
+        ));
+    }
+
     let daily = json_f64(&data["dailyBalance"])
         .or_else(|| json_f64(&data["data"]["dailyBalance"]))
         .map(|n| n.round() as i64)
-        .unwrap_or(0);
+        .unwrap_or(0)
+        .max(0);
+    let quota = extract_claim_daily_quota(payload);
+    let already_processed = data["alreadyProcessed"]
+        .as_bool()
+        .or_else(|| data["data"]["alreadyProcessed"].as_bool())
+        .unwrap_or(false);
     let was_claimed = before.map(|(c, _)| c).unwrap_or(false);
-    let points = if daily > 0 {
+    let points = if quota > 0 {
+        quota
+    } else if daily > 0 {
         daily
     } else {
         before.map(|(_, p)| p).unwrap_or(0)
     };
-    let message = if was_claimed {
-        if daily > 0 {
+
+    if was_claimed {
+        let message = if daily > 0 {
             format!("今日已领取过每日赠送积分（当前今日剩余 {daily}）")
         } else {
             "今日已领取过每日赠送积分".to_string()
-        }
-    } else if daily > 0 {
-        format!("已领取每日赠送积分（当前今日剩余 {daily}）")
-    } else {
-        "每日赠送积分已刷新".to_string()
-    };
-    if was_claimed {
+        };
         ClaimOutcome::already(0, message)
-    } else {
+    } else if already_processed {
+        let message = if daily > 0 {
+            format!("今日每日积分已确认到账（当前今日剩余 {daily}）")
+        } else {
+            "今日每日积分已确认到账".to_string()
+        };
         ClaimOutcome::claimed(points, message)
+    } else if daily > 0 {
+        ClaimOutcome::claimed(
+            points,
+            format!("已领取每日赠送积分（当前今日剩余 {daily}）"),
+        )
+    } else {
+        ClaimOutcome::claimed(points, "每日赠送积分已刷新".to_string())
     }
 }
 
@@ -867,7 +986,7 @@ mod tests {
                 ]
             }
         });
-        let status = parse_status_from_records(&payload, "2026-12-22");
+        let status = parse_status_from_records(&payload, "2026-12-22", None);
         assert_eq!(status.state, ClaimState::Claimed);
         assert_eq!(status.points, 500);
 
@@ -945,9 +1064,21 @@ mod tests {
                 ]
             }
         });
-        let status = parse_status_from_records(&payload, "2026-12-24");
+        let confirmed = DailyClaimRecord {
+            date: "2026-12-24".to_string(),
+            daily_quota: 5000,
+        };
+        let status = parse_status_from_records(&payload, "2026-12-24", Some(&confirmed));
         assert_eq!(status.state, ClaimState::Claimed);
-        assert_eq!(status.points, 5000, "今日已领积分应取每日池余额，不能混入注册奖励");
+        assert_eq!(status.points, 5000, "今日已领积分应取每日池额度，不能混入注册奖励");
+
+        let unconfirmed = parse_status_from_records(&payload, "2026-12-24", None);
+        assert_eq!(
+            unconfirmed.state,
+            ClaimState::Claimable,
+            "无今日每日流水且未经 first-login 确认时，即使 dailyBalance > 0 也应待刷新确认"
+        );
+        assert_eq!(unconfirmed.points, 5000);
 
         let no_daily = json!({
             "code": "000000",
@@ -966,11 +1097,123 @@ mod tests {
                 ]
             }
         });
-        let pending = parse_status_from_records(&no_daily, "2026-12-24");
+        let pending = parse_status_from_records(&no_daily, "2026-12-24", None);
         assert_eq!(
             pending.state,
             ClaimState::Claimable,
             "非每日类入账不能把今日状态误判为已领取"
+        );
+    }
+
+    #[test]
+    fn 跨零点仅有昨日每日余额时判为待刷新_确认后判为已领取() {
+        let payload = json!({
+            "code": "000000",
+            "data": {
+                "balance": 6500,
+                "dailyBalance": 5000,
+                "availableBalance": 11500,
+                "list": [
+                    {
+                        "direction": "debit",
+                        "consumeSource": "daily",
+                        "description": "模型调用扣分",
+                        "pointsActual": 2,
+                        "dailyCycleDate": "2026-12-23",
+                        "createdAt": 1798012352
+                    }
+                ]
+            }
+        });
+        let yesterday = DailyClaimRecord {
+            date: "2026-12-25".to_string(),
+            daily_quota: 5000,
+        };
+        let midnight = parse_status_from_records(&payload, "2026-12-26", Some(&yesterday));
+        assert_eq!(
+            midnight.state,
+            ClaimState::Claimable,
+            "跨零点后昨日确认记录失效，不能直接显示今日已签到"
+        );
+        assert_eq!(midnight.points, 5000);
+
+        let today = DailyClaimRecord {
+            date: "2026-12-26".to_string(),
+            daily_quota: 5000,
+        };
+        let after = parse_status_from_records(&payload, "2026-12-26", Some(&today));
+        assert_eq!(after.state, ClaimState::Claimed);
+        assert_eq!(after.points, 5000);
+    }
+
+    #[test]
+    fn first_login解析区分首次刷新_已处理确认与服务端未切日() {
+        let fresh = json!({
+            "code": "000000",
+            "data": {
+                "alreadyProcessed": false,
+                "dailyBalance": 5000,
+                "dailyQuota": 5000,
+                "dailyCycleDate": "2026-12-26"
+            }
+        });
+        let o1 = parse_claim_outcome(&fresh, "2026-12-26", Some((false, 5000)));
+        assert_eq!(o1.state, ClaimState::Claimed);
+        assert_eq!(o1.points, 5000);
+
+        let confirmed = json!({
+            "code": "000000",
+            "data": {
+                "alreadyProcessed": true,
+                "dailyBalance": 5000,
+                "dailyQuota": 5000,
+                "dailyCycleDate": "2026-12-26"
+            }
+        });
+        let o2 = parse_claim_outcome(&confirmed, "2026-12-26", Some((false, 5000)));
+        assert_eq!(o2.state, ClaimState::Claimed);
+        assert_eq!(o2.points, 5000);
+        assert!(o2.message.contains("已确认到账"));
+
+        let repeat = parse_claim_outcome(&confirmed, "2026-12-26", Some((true, 5000)));
+        assert_eq!(repeat.state, ClaimState::Claimed);
+        assert_eq!(repeat.points, 0);
+
+        let not_rolled = json!({
+            "code": "000000",
+            "data": {
+                "alreadyProcessed": true,
+                "dailyBalance": 5000,
+                "dailyQuota": 5000,
+                "dailyCycleDate": "2026-12-25"
+            }
+        });
+        let o3 = parse_claim_outcome(&not_rolled, "2026-12-26", Some((false, 5000)));
+        assert_eq!(o3.state, ClaimState::Unknown);
+        assert!(o3.message.contains("尚未切日"));
+    }
+
+    #[test]
+    fn 当日确认记录能落盘并跨天覆盖() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("loomy_daily_claims.json");
+        assert!(load_daily_claims(&path).is_empty());
+
+        record_daily_claim_at(&path, "u1", "2026-12-25", 5000);
+        assert_eq!(
+            load_daily_claims(&path).get("u1"),
+            Some(&DailyClaimRecord {
+                date: "2026-12-25".to_string(),
+                daily_quota: 5000,
+            })
+        );
+        record_daily_claim_at(&path, "u1", "2026-12-26", 5000);
+        assert_eq!(
+            load_daily_claims(&path).get("u1"),
+            Some(&DailyClaimRecord {
+                date: "2026-12-26".to_string(),
+                daily_quota: 5000,
+            })
         );
     }
 
@@ -980,7 +1223,7 @@ mod tests {
             "code": "000000",
             "data": {"balance": 1000, "dailyBalance": 0, "availableBalance": 1000, "list": []}
         });
-        let status = parse_status_from_records(&payload, "2026-12-22");
+        let status = parse_status_from_records(&payload, "2026-12-22", None);
         assert_eq!(status.state, ClaimState::Claimable);
     }
 
@@ -1022,8 +1265,13 @@ mod tests {
             println!("  RAW identity={:?}", id_res);
             let rec_res = p.fetch_records(&session, &base_url).await;
             if let Ok(v) = &rec_res {
-                let s = v.to_string();
-                println!("  RAW records(trunc)={}", &s[..s.len().min(1000)]);
+                let mut meta = v.clone();
+                if let Some(d) = meta.get_mut("data").and_then(Value::as_object_mut) {
+                    let count = d.get("list").and_then(Value::as_array).map(|a| a.len()).unwrap_or(0);
+                    let first = d.get("list").and_then(Value::as_array).and_then(|a| a.first()).cloned();
+                    d.insert("list".to_string(), json!({"len": count, "first": first}));
+                }
+                println!("  RAW records_meta={}", meta);
             } else {
                 println!("  RAW records err={:?}", rec_res);
             }
